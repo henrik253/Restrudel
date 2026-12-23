@@ -42,13 +42,31 @@ export class JobManager extends EventEmitter {
   }
 
   /**
+   * Is there room for one more job of this visitor?
+   * @returns {null | {code: 'server_busy'|'job_busy', message: string}} the refusal
+   */
+  full(visitor) {
+    const { enabled, runningJobs, runningJobsPerVisitor } = this.config.limits;
+    if (!enabled) return null;
+    const running = [...this.jobs.values()].filter((j) => !TERMINAL.has(j.status));
+    if (running.length >= runningJobs) {
+      return { code: 'server_busy', message: 'Many conversions are running right now. Try again in a minute.' };
+    }
+    if (running.filter((j) => j.visitor === visitor).length >= runningJobsPerVisitor) {
+      return { code: 'job_busy', message: `only ${runningJobsPerVisitor} conversions at a time` };
+    }
+    return null;
+  }
+
+  /**
    * Either `wavBuffer` (already-cut 16 kHz mono WAV) or `source`
    * ({uploadId, startSec, endSec}) — with a source, the snippet is cut here
    * (A8), so re-selecting the same track costs no upload.
    */
-  createJob({ wavBuffer, source, prompt, bpmHint, snippet, codegen, model }) {
+  createJob({ wavBuffer, source, prompt, bpmHint, snippet, codegen, model, visitor }) {
     const job = {
       id: randomUUID(),
+      visitor: visitor ?? null, // whose running jobs this one counts to, see full()
       revision: 1,
       status: 'queued',
       message: null,
@@ -75,7 +93,7 @@ export class JobManager extends EventEmitter {
     return job;
   }
 
-  regenerate(jobId, { prompt, bpmOverride, codegen } = {}) {
+  regenerate(jobId, { prompt, bpmOverride, codegen, visitor } = {}) {
     const job = this.jobs.get(jobId);
     if (!job) throw Object.assign(new Error('job not found (it may have expired)'), { code: 'job_not_found' });
     if (!TERMINAL.has(job.status)) throw Object.assign(new Error('job is still running'), { code: 'job_busy' });
@@ -90,6 +108,10 @@ export class JobManager extends EventEmitter {
     if (Number.isFinite(bpmOverride) && bpmOverride >= 40 && bpmOverride <= 260) job.tempoBpm = Math.round(bpmOverride);
     job.error = null;
     job.finishedAt = null;
+    job.visitor = visitor ?? null;
+    // Running again from here on: a second regenerate has to wait, and cancel works.
+    job.status = 'generating';
+    job.message = null;
     job.abort = new AbortController();
     setImmediate(() => this.#generate(job).catch((e) => this.#fail(job, e)));
     return job;

@@ -131,6 +131,8 @@ export interface JobErrorMsg {
   revision?: number;
   code: string;
   message: string;
+  /** With code 'rate_limited'. */
+  retryAfterSec?: number;
 }
 
 export type ServerMsg = HelloMsg | JobAcceptedMsg | JobStatusMsg | JobResultMsg | JobErrorMsg;

@@ -494,6 +494,27 @@ Work packages, in dependency order:
         without re-uploading), and the backend owns the canonical audio that
         A5 (similarity) and A6 (opt-in storage) need anyway.
 
+- [x] **A11 — Sandbox + request limits for the public demo** (built
+      2026-12-23; active on the server after the next deploy):
+  - [x] The engine check no longer runs generated code in plain Node: it runs in
+        QuickJS (WebAssembly) inside a child process with an empty environment
+        and Node's permission flag; memory and time are limited
+        (`app/backend/src/sandbox/`). Same verdict and event count as the
+        old check on all 1,075 patterns tried (855 from the corpus, 200
+        generated, 20 own songs); one check takes about 0.5 s instead of 0.3 s.
+  - [x] Child processes (ffmpeg, the Python converter) no longer inherit API
+        keys; the `claude` CLI fallback runs without tools.
+  - [x] Limits per visitor and for all visitors together, on conversions,
+        regenerations, uploads and running jobs (`app/backend/src/limits.mjs`,
+        table in `deploy/README.md`); the UI says when to try again. The backend
+        listens on 127.0.0.1 only.
+  - [x] Fixed on the way: a regeneration stayed in state `done`, so it showed no
+        progress and could not be cancelled.
+  - [ ] Set a spending limit at RunPod and at Anthropic: the backend counts
+        requests, not dollars.
+  - [ ] Left open: hardening of the systemd unit (own user, `ProtectHome`), and
+        a newer Node in `setup_server.sh` (20 is out of support).
+
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
 > Track B closes the gap — the architecture doesn't change either way.

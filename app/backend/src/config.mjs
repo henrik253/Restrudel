@@ -27,6 +27,9 @@ export function loadConfig(env = process.env) {
   const repoRoot = env.REPO_ROOT ?? resolve(BACKEND_ROOT, '..', '..');
   return {
     version: '0.9.0-beta',
+    // Only this machine: visitors come through Caddy, which passes on their address
+    // (limits.mjs). LISTEN_HOST=0.0.0.0 opens the port to the network.
+    host: env.LISTEN_HOST ?? '127.0.0.1',
     port: int(env.PORT, 8787),
     logLevel: env.LOG_LEVEL ?? 'info',
     transcriber: env.TRANSCRIBER ?? 'mock',
@@ -91,6 +94,17 @@ export function loadConfig(env = process.env) {
       maxSnippetSec: 10,
       snippetToleranceSec: 0.05,
       maxPromptChars: 2000,
+      // How much may be used, see limits.mjs. LIMITS=off is for development.
+      enabled: env.LIMITS !== 'off',
+      conversionsPerHour: int(env.LIMIT_CONVERSIONS_PER_HOUR, 20), // one visitor
+      regenerationsPerHour: int(env.LIMIT_REGENERATIONS_PER_HOUR, 40), // one visitor
+      uploadsPerHour: int(env.LIMIT_UPLOADS_PER_HOUR, 30), // one visitor
+      conversionsPerDay: int(env.LIMIT_CONVERSIONS_PER_DAY, 300), // all visitors
+      regenerationsPerDay: int(env.LIMIT_REGENERATIONS_PER_DAY, 600), // all visitors
+      runningJobsPerVisitor: 3,
+      runningJobs: 8, // transcribed one after the other: more would only wait
+      parallelUploads: 4, // each is held in memory until it is complete
+      storedUploadBytes: 2 * 1024 ** 3,
     },
   };
 }

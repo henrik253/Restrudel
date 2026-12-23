@@ -2,9 +2,10 @@
 // subscription hub. Sockets are ephemeral (a job keeps running when its socket
 // drops); job.subscribe reattaches after a reconnect and gets the full current
 // state resent.
+import { visitorOf } from './limits.mjs';
 import { MSG, ERR, decodeBinaryJobFrame, parseWavHeader } from './protocol.mjs';
 
-export function createConnectionHandler({ config, jobManager, uploads, log }) {
+export function createConnectionHandler({ config, jobManager, uploads, limits, log }) {
   /** @type {Map<string, Set<import('ws').WebSocket>>} jobId -> sockets */
   const subscribers = new Map();
 
@@ -85,8 +86,15 @@ export function createConnectionHandler({ config, jobManager, uploads, log }) {
     return null;
   }
 
-  return function handleConnection(ws) {
-    const state = { activeJobId: null };
+  /** Refuse the request when there is no room for a job or the visitor has had enough. */
+  function refused(ws, visitor, what, ids) {
+    const refusal = jobManager.full(visitor) ?? limits.use(what, visitor);
+    if (refusal) send(ws, { type: MSG.JOB_ERROR, ...ids, ...refusal });
+    return refusal !== null;
+  }
+
+  return function handleConnection(ws, req) {
+    const state = { activeJobId: null, visitor: visitorOf(req) };
     send(ws, {
       type: MSG.HELLO,
       version: config.version,
@@ -131,7 +139,10 @@ export function createConnectionHandler({ config, jobManager, uploads, log }) {
       return send(ws, { type: MSG.JOB_ERROR, requestId, code: ERR.JOB_BUSY, message: 'a job is already running on this connection' });
     }
 
+    if (refused(ws, state.visitor, 'convert', { requestId })) return;
+
     const job = jobManager.createJob({
+      visitor: state.visitor,
       wavBuffer: Buffer.from(wav), // copy: detach from the ws frame buffer
       prompt: header.prompt,
       codegen: header.codegen, // unknown values fall back to the default
@@ -177,7 +188,10 @@ export function createConnectionHandler({ config, jobManager, uploads, log }) {
           return send(ws, { type: MSG.JOB_ERROR, requestId, code: ERR.JOB_BUSY, message: 'a job is already running on this connection' });
         }
 
+        if (refused(ws, state.visitor, 'convert', { requestId })) return;
+
         const job = jobManager.createJob({
+          visitor: state.visitor,
           source: { uploadId: upload.id, startSec, endSec },
           prompt: msg.prompt,
           codegen: msg.codegen,
@@ -200,9 +214,10 @@ export function createConnectionHandler({ config, jobManager, uploads, log }) {
         if (typeof msg.prompt === 'string' && msg.prompt.length > config.limits.maxPromptChars) {
           return send(ws, { type: MSG.JOB_ERROR, requestId, jobId, code: ERR.PROMPT_TOO_LONG, message: `prompt exceeds ${config.limits.maxPromptChars} characters` });
         }
+        if (refused(ws, state.visitor, 'regenerate', { requestId, jobId })) return;
         try {
           const job = jobManager.regenerate(jobId, {
-            prompt: msg.prompt, bpmOverride: msg.bpmOverride, codegen: msg.codegen,
+            prompt: msg.prompt, bpmOverride: msg.bpmOverride, codegen: msg.codegen, visitor: state.visitor,
           });
           state.activeJobId = job.id;
           subscribe(ws, job.id);

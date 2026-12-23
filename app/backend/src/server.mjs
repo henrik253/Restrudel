@@ -6,7 +6,9 @@ import { WebSocketServer } from 'ws';
 import { loadConfig } from './config.mjs';
 import { createConnectionHandler } from './connection.mjs';
 import { JobManager } from './jobs.mjs';
+import { RequestLimits, visitorOf } from './limits.mjs';
 import { createLlmClient } from './llm/client.mjs';
+import { validateStrudel } from './llm/validate.mjs';
 import { createLogger } from './lib/log.mjs';
 import { createTranscriber } from './transcribe/index.mjs';
 import { UploadStore } from './uploads.mjs';
@@ -57,11 +59,23 @@ export function createApp(config) {
   const transcriber = createTranscriber(config);
   const llm = createLlmClient(config);
   const uploads = new UploadStore({ config, log: log.child('uploads') });
+  const limits = new RequestLimits(config.limits);
+  let uploading = 0; // uploads being received right now, each held in memory
   const jobManager = new JobManager({ config, transcriber, llm, uploads, log: log.child('jobs') });
 
+  /** Uploads are held in memory while they arrive and on disk for an hour; both are finite. */
+  function noRoomForUpload(req) {
+    const { enabled, parallelUploads, storedUploadBytes } = config.limits;
+    if (!enabled) return null;
+    const announced = Number.parseInt(req.headers['content-length'] ?? '0', 10) || 0;
+    if (uploading < parallelUploads && uploads.bytes + announced <= storedUploadBytes) return null;
+    return { code: 'server_busy', message: 'Too many uploads right now. Try again in a minute.', retryAfterSec: 60 };
+  }
+
   const server = createServer((req, res) => {
-    const json = (status, body) => {
+    const json = (status, body, headers = {}) => {
       res.writeHead(status, {
+        ...headers,
         'content-type': 'application/json',
         // The SPA is served from a different origin in dev (Vite).
         'access-control-allow-origin': '*',
@@ -92,6 +106,14 @@ export function createApp(config) {
     // A8: the whole track is uploaded here once, right after the user picks a
     // file; selections are cut from it server-side afterwards.
     if (req.method === 'POST' && req.url === '/api/upload') {
+      const refusal = noRoomForUpload(req) ?? limits.use('upload', visitorOf(req));
+      if (refusal) {
+        req.resume(); // drain so the response can be written on a live socket
+        const { code, message, retryAfterSec } = refusal;
+        json(code === 'rate_limited' ? 429 : 503, { code, message }, { 'retry-after': String(retryAfterSec) });
+        return;
+      }
+      uploading += 1;
       readBody(req, config.uploads.maxBytes)
         .then(async (buffer) => {
           if (!buffer.length) throw Object.assign(new Error('empty upload'), { code: 'invalid_media' });
@@ -120,7 +142,8 @@ export function createApp(config) {
             : code === 'unsupported_media' || code === 'invalid_media' ? 415 : 500;
           if (status === 500) log.warn(`upload failed: ${e.message}`);
           json(status, { code, message: e.message });
-        });
+        })
+        .finally(() => { uploading -= 1; });
       return;
     }
 
@@ -129,7 +152,7 @@ export function createApp(config) {
   });
 
   const wss = new WebSocketServer({ server, path: '/ws', maxPayload: config.limits.maxPayloadBytes });
-  wss.on('connection', createConnectionHandler({ config, jobManager, uploads, log: log.child('ws') }));
+  wss.on('connection', createConnectionHandler({ config, jobManager, uploads, limits, log: log.child('ws') }));
 
   const close = () => {
     jobManager.close();
@@ -145,9 +168,14 @@ const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split
 if (isMain) {
   const config = loadConfig();
   const app = createApp(config);
-  app.server.listen(config.port, () => {
-    app.log.info(`listening on :${config.port} (ws: /ws, transcriber: ${config.transcriber}, llm: ${config.llm.provider === 'fake' ? 'fake' : config.llm.apiKey ? 'sdk' : 'cli'})`);
+  app.server.listen(config.port, config.host, () => {
+    app.log.info(`listening on ${config.host}:${config.port} (ws: /ws, transcriber: ${config.transcriber}, llm: ${config.llm.provider === 'fake' ? 'fake' : config.llm.apiKey ? 'sdk' : 'cli'})`);
   });
+  // Try the sandbox once: a broken install shows up here and not with the first
+  // visitor, who does not have to wait for the engine to be packed either.
+  validateStrudel('s("bd")', { config }).then((check) => (check.ok
+    ? app.log.info('sandbox ready')
+    : app.log.error(`generated code cannot be checked, so conversions will fail: ${check.error}`)));
   const shutdown = () => {
     app.log.info('shutting down …');
     app.close();

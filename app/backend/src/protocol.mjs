@@ -49,6 +49,8 @@ export const ERR = {
   UPLOAD_NOT_FOUND: 'upload_not_found',
   UNSUPPORTED_MEDIA: 'unsupported_media',
   JOB_BUSY: 'job_busy',
+  RATE_LIMITED: 'rate_limited', // too often: this visitor, or everybody together
+  SERVER_BUSY: 'server_busy', // too much at once
   TRANSCRIBER_FAILED: 'transcriber_failed',
   TRANSCRIBER_UNAVAILABLE: 'transcriber_unavailable',
   LLM_FAILED: 'llm_failed',
