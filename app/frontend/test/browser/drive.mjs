@@ -14,6 +14,7 @@
 //   {tap:"css selector"}                  a real click
 //   {again:true}                          a click where the last one was, on
 //                                         whatever is there now (a double tap)
+//   {type:"text"}  {key:"Ctrl+Enter"}     text and keys, to whatever has the focus
 //   {run:"js"}                            evaluate in the page
 //   {until:"js", timeout, label, soft}    poll every 100 ms until truthy
 //   {read:"label"}                        write stage/job/upload/text into the log
@@ -149,6 +150,18 @@ const click = async ([x, y]) => {
     await S('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
   }
 };
+/** "Ctrl+Enter", "Backspace", "Ctrl+." */
+const press = async (keys) => {
+  const parts = keys.split('+');
+  const key = parts.pop();
+  const [code, number] = {
+    Enter: ['Enter', 13], Escape: ['Escape', 27], Backspace: ['Backspace', 8], End: ['End', 35], '.': ['Period', 190],
+  }[key] ?? [`Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0)];
+  const modifiers = (parts.includes('Alt') ? 1 : 0) + (parts.includes('Ctrl') ? 2 : 0) + (parts.includes('Shift') ? 8 : 0);
+  for (const type of ['rawKeyDown', 'keyUp']) {
+    await S('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: number, modifiers });
+  }
+};
 try {
   for (const step of JSON.parse(readFileSync(file, 'utf8'))) {
     if (step.size) {
@@ -218,6 +231,14 @@ try {
       const hit = await evaluate(`document.elementFromPoint(${place[0]}, ${place[1]})?.closest('button')?.textContent.trim() ?? 'no button'`);
       await click(place);
       report.steps.push(`tap the same place again -> ${hit.value ?? hit.error}`);
+    }
+    if (step.type) {
+      await S('Input.insertText', { text: step.type });
+      report.steps.push(`type ${step.type}`);
+    }
+    if (step.key) {
+      await press(step.key);
+      report.steps.push(`key ${step.key}`);
     }
     if (step.until) {
       const deadline = Date.now() + (step.timeout ?? 30_000);

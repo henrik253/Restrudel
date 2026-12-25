@@ -523,6 +523,7 @@ function hearLive() {
 }
 
 $$('a[href^="#"]').forEach((l) => l.addEventListener('click', (e) => { e.preventDefault(); const to = $(l.getAttribute('href')); goTo(scenes.indexOf(to), true); }));
+if (converter.about) $('#about').textContent = converter.about;
 history.scrollRestoration = 'manual'; try { if (history.state) history.replaceState(null, ''); } catch { } edit('elise'); resize(true); converter.subscribe(heed); converter.open(); heed(); requestAnimationFrame((t) => { prev = t; frame(t); });
 // for my own test pictures
 window.sketch = {

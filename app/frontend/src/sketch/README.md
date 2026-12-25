@@ -1,9 +1,17 @@
 # The test page for the new look
 
 `../../sketch.html` plus these modules are a **second page** next to the app
-(`../../index.html`). Nothing here is used by the app, and the app is not changed
-by it. Start it with `scripts/try-the-new-frontend.sh`, then open
-`http://localhost:5173/sketch.html`.
+(`../../index.html`). It converts songs with the same server and the same rules
+as the app (`../lib/`), in a look of its own. The app does not use anything from
+here.
+
+Two ways to open it:
+
+- `scripts/try-the-new-frontend.sh`, then `http://localhost:5173/sketch.html`.
+  No server is needed: a small listener in the page writes the code of your own
+  song (`ALONE=1`). It misses many notes.
+- With a backend on port 8787 (see `app/README.md`): `npm run dev`, same address.
+  After a deploy it is at `/sketch.html` on the website; no page links to it.
 
 ## What it does
 
@@ -14,8 +22,11 @@ read about 25 properties out of its notes and choose one of seven shapes
 While a song plays, every step of about two seconds leaves a ring that grows
 outwards. **The same song always draws the same picture** — nothing is random.
 
-The page also carries the animation for the time a conversion takes, and, behind
-the "Strudel editor" button, Strudel's own editor on the code of the song.
+A song of your own goes through four steps: `home` (choose it), `pick` (mark a
+part), `fold` (the converter works, and the sheet folds) and `play` (the code
+stands on the sheet, in Strudel's own editor when there is room for it). The
+drawing follows the recording, or the code as it stands there: after every change
+the page asks Strudel which notes the code plays now.
 
 ## The modules, in the order they may use each other
 
@@ -33,14 +44,22 @@ the "Strudel editor" button, Strudel's own editor on the code of the song.
 | `scribble.js` | the sketched lines |
 | `forms.js` | the shapes of the waiting animation |
 | `write.js` | notes become Strudel code, with the place of every note in it |
-| `hear.js` | the small listener that finds notes in a recording in the browser |
+| `lead.ts` | which tones are the melody |
+| `score.ts` | the converter's result as a song this page can draw and follow |
+| `editor.ts` | Strudel's own editor: write, read, play, light up notes |
+| `rack.js` | the big window for that editor |
+| `converter.ts` | what the page knows about whoever turns a song into code |
+| `server.ts` | the Restrudel server as the converter, through `../lib/conversion.ts` |
+| `hear.js`, `listener.js` | the small listener as the converter, without a server |
 | `page.js` | the page: scenes, the tool, the player, the scrolling |
 | `songs.js` | builds the row of examples (runs before `page.js`) |
-| `strudel.js` | `@strudel/repl` behind the "Strudel editor" button |
-| `main.js` | the start: `songs.js`, `strudel.js`, `page.js`, in that order |
+| `with-server.ts` or `alone.js` | says which converter and which editor `page.js` gets |
+| `main.js` | the start: `songs.js`, `with-server.ts`, `page.js`, in that order |
 
-No library is imported by any of them. `@strudel/repl` is loaded only when the
-button is pressed, as a separate chunk, the same package the app uses.
+The only library is `@strudel/repl`, a separate chunk that is loaded when a song
+is being converted or the "Strudel editor" button is pressed. The tests are in
+`../../test/`: `score.test.ts` for the notes, and the runs `paper-*` in
+`browser/` for the whole page.
 
 ## Of other people
 

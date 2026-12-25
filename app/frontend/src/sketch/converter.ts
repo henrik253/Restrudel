@@ -1,9 +1,9 @@
 // converter.ts — what this page knows about whoever turns a song into code.
 //
 // Two can do it. server.ts asks the Restrudel server, like today's page.
-// listener.js is a small listener inside the page, for the packed sketch that
-// has no server. page.js knows neither of them, only what stands here. The
-// first module that the page's entry file loads says who it is (`use`).
+// listener.js is a small listener inside the page, for a machine without that
+// server. page.js knows neither of them, only what stands here. A module that
+// is loaded before page.js says who it is (`use`): with-server.ts or alone.js.
 import type { Part } from '../lib/keep.ts';
 import type { Score } from './score.ts';
 
@@ -46,6 +46,8 @@ export interface ConverterState {
 }
 
 export interface Converter {
+  /** What happens to a song, for the foot of the page, when it is not what stands there. */
+  readonly about?: string;
   /** Seconds a part may have. */
   readonly shortest: number;
   readonly longest: number;
