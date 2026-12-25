@@ -38,6 +38,17 @@ test('the job id comes back, once, for this tab', () => {
   assert.equal(map.size, 0);
 });
 
+test('the part of the song comes back with the job, unless it is nonsense', () => {
+  const { store } = fakeSession();
+  rememberJob({ jobId: 'job-7', part: { start: 2, end: 9.5 } });
+  assert.deepEqual(rememberedJob()?.part, { start: 2, end: 9.5 });
+  for (const part of [null, {}, { start: 'a', end: 3 }, { start: 5, end: 5 }]) {
+    store.setItem('restrudel.job', JSON.stringify({ jobId: 'job-7', savedAt: Date.now(), part }));
+    assert.equal(rememberedJob()?.jobId, 'job-7');
+    assert.equal(rememberedJob()?.part, null);
+  }
+});
+
 test('a job older than the TTL is forgotten instead of subscribed to', () => {
   const { store } = fakeSession();
   store.setItem('restrudel.job', JSON.stringify({ jobId: 'old', savedAt: 1000 }));

@@ -27,7 +27,7 @@ import {
 } from './jobstate.ts';
 import {
   forgetAll, forgetJob, forgetWhenStale, keepTrack, keepUploadId, keptTrack, rememberedJob, rememberedSong,
-  rememberJob, rememberSong, type ForgetTimer,
+  rememberJob, rememberSong, type ForgetTimer, type Part,
 } from './keep.ts';
 import { uploadTrack } from './upload.ts';
 import { encodeWavPcm16Mono } from './wav.ts';
@@ -48,7 +48,7 @@ export interface TrackState {
 }
 
 export interface ConvertRequest {
-  selection: { start: number; end: number };
+  selection: Part;
   prompt?: string;
   codegen: CodegenMode;
   model: ModelChoice;
@@ -108,6 +108,8 @@ export class Conversion {
   private wanted: ConvertRequest | null = null;
   /** The one repeated upload this song gets. */
   private sentAgain = false;
+  /** Which part of the song each job of this page is about. */
+  private readonly parts = new Map<string, Part>();
 
   constructor(deps: ConversionDeps = {}) {
     this.deps = deps;
@@ -203,6 +205,9 @@ export class Conversion {
     this.set({ repairing: false, job: jobReducer(job, { kind: 'letGo' }) });
   };
 
+  /** The part of the song this job is about; null when it is another tab's or too old. */
+  partOf = (jobId: string): Part | null => this.parts.get(jobId) ?? null;
+
   // ---------------------------------------------------------------- the state
 
   private set(part: Partial<ConversionState>) {
@@ -231,7 +236,11 @@ export class Conversion {
     // What a reload would come back to. Decided from the same state as the
     // screen, so the note can never name a job the screen has let go of.
     const effect = keepEffect(msg, job);
-    if (effect.kind === 'remember') rememberJob({ jobId: effect.jobId });
+    if (effect.kind === 'remember') {
+      // A repeated "write it again" is about the same part as the job itself.
+      if (this.wanted && !this.parts.has(effect.jobId)) this.parts.set(effect.jobId, this.wanted.selection);
+      rememberJob({ jobId: effect.jobId, part: this.partOf(effect.jobId) });
+    }
     if (effect.kind === 'forget') forgetJob();
 
     const next = jobReducer(job, { kind: 'server', msg });
@@ -249,8 +258,10 @@ export class Conversion {
    */
   private claimBack() {
     const { jobId: current, result } = this.state.job;
-    const jobId = current ?? (result ? null : rememberedJob()?.jobId ?? null);
+    const kept = current || result ? null : rememberedJob();
+    const jobId = current ?? kept?.jobId;
     if (!jobId) return;
+    if (kept?.part) this.parts.set(jobId, kept.part);
     if (!current) this.act({ kind: 'restore', jobId });
     this.socket?.send({ type: 'job.subscribe', jobId });
   }

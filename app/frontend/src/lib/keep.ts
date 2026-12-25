@@ -32,9 +32,17 @@
 /** How long a kept song and job stay usable. The server's upload TTL. */
 export const KEEP_TTL_MS = 60 * 60 * 1000;
 
+/** From where to where in the song, in seconds. */
+export interface Part {
+  start: number;
+  end: number;
+}
+
 export interface KeptJob {
   jobId: string;
   savedAt: number;
+  /** The part of the song this job is about, so that it can be played again. */
+  part: Part | null;
 }
 
 export interface KeptTrack {
@@ -155,11 +163,11 @@ function session(): Storage | null {
 }
 
 /** Remember the running job. Called the moment the server accepts it. */
-export function rememberJob(job: { jobId: string }): void {
+export function rememberJob(job: { jobId: string; part?: Part | null }): void {
   const store = session();
   if (!store || !job.jobId) return;
   try {
-    store.setItem(JOB_KEY, JSON.stringify({ jobId: job.jobId, savedAt: Date.now() }));
+    store.setItem(JOB_KEY, JSON.stringify({ jobId: job.jobId, savedAt: Date.now(), part: job.part ?? null }));
   } catch {
     // storage full or blocked — the job simply will not survive a reload
   }
@@ -183,7 +191,9 @@ export function rememberedJob(now = Date.now()): KeptJob | null {
       forgetJob();
       return null;
     }
-    return { jobId: kept.jobId, savedAt: kept.savedAt as number };
+    const { start, end } = kept.part ?? {};
+    const part = Number.isFinite(start) && Number.isFinite(end) && end! > start! ? { start: start!, end: end! } : null;
+    return { jobId: kept.jobId, savedAt: kept.savedAt as number, part };
   } catch {
     forgetJob();
     return null;

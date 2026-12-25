@@ -428,6 +428,33 @@ test('a reload brings back the song, its upload and its job, as often as the pag
   assert.equal(p.state.job.result?.code, 'code of job-1');
 });
 
+test('which part of the song a job is about is known, also after a reload and next to a newer job', async () => {
+  const before = await openPage();
+  before.page.pick(song('one.mp3'));
+  await before.uploads[0].done('up-1');
+  await before.page.convert(REQUEST);
+  await accept(before, 'job-1');
+  await before.server(result('job-1'));
+  assert.deepEqual(before.page.partOf('job-1'), { start: 12.5, end: 22.5 });
+  await before.page.convert({ ...REQUEST, selection: { start: 40, end: 48 } });
+  await accept(before, 'job-2');
+  assert.deepEqual(before.page.partOf('job-1'), { start: 12.5, end: 22.5 }, 'its result is still on the screen');
+  assert.deepEqual(before.page.partOf('job-2'), { start: 40, end: 48 });
+  before.page.close();
+
+  const after = await openPage();
+  assert.deepEqual(after.page.partOf('job-2'), { start: 40, end: 48 });
+  assert.equal(after.page.partOf('job-1'), null);
+  // "write it again" is accepted under the same name, and nobody has marked anything new
+  await after.server(result('job-2'));
+  after.page.regenerate({});
+  await after.server({
+    type: 'job.accepted', requestId: after.ofType('job.regenerate')[0].requestId, jobId: 'job-2', revision: 2, status: 'generating',
+  });
+  after.page.close();
+  assert.deepEqual((await openPage()).page.partOf('job-2'), { start: 40, end: 48 });
+});
+
 test('a reload in the middle of the upload sends the song again', async () => {
   const before = await openPage();
   before.page.pick(song('one.mp3'));
