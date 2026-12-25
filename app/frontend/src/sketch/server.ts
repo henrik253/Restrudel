@@ -28,7 +28,8 @@ const WORDS: Record<string, string> = {
   job_not_found: 'The server has forgotten this conversion. Try it again.',
   upload_not_found: 'The server has forgotten this song. Choose the file again.',
 };
-const inWords = (fault: Fault) => WORDS[fault.code] ?? sentenceFor(fault) ?? `Something went wrong. ${fault.message}`.trim();
+const inWords = (fault: Fault) =>
+  WORDS[fault.code] ?? sentenceFor(fault) ?? `Something went wrong. ${fault.message}`.trim();
 
 /** What is awaited while none of the three steps is running. */
 function awaited({ job, track, repairing, preparing }: ConversionState): string | null {
@@ -63,8 +64,12 @@ export class Server implements Converter {
     this.conversion = conversion;
   }
 
-  get shortest() { return this.conversion.getState().job.hello?.limits.minSnippetSec ?? 3; }
-  get longest() { return this.conversion.getState().job.hello?.limits.maxSnippetSec ?? 10; }
+  get shortest() {
+    return this.conversion.getState().job.hello?.limits.minSnippetSec ?? 3;
+  }
+  get longest() {
+    return this.conversion.getState().job.hello?.limits.maxSnippetSec ?? 10;
+  }
 
   open = () => {
     this.conversion.subscribe(() => this.tell());
@@ -81,19 +86,21 @@ export class Server implements Converter {
   convert = (part: Part, sound: AudioBuffer) => {
     this.own = null;
     this.asked = this.starting = part;
-    void this.conversion.convert({
-      selection: part,
-      codegen: 'm2s+polish',
-      model: 'auto',
-      peakDb: DEFAULT_PEAK_DB,
-      audioBuffer: sound,
-      maxWavBytes: this.conversion.getState().job.hello?.limits.maxWavBytes ?? 700_000,
-    }).then((problem) => {
-      if (this.starting !== part) return; // another song in the meantime
-      this.starting = null;
-      this.own = problem;
-      this.tell();
-    });
+    void this.conversion
+      .convert({
+        selection: part,
+        codegen: 'm2s+polish',
+        model: 'auto',
+        peakDb: DEFAULT_PEAK_DB,
+        audioBuffer: sound,
+        maxWavBytes: this.conversion.getState().job.hello?.limits.maxWavBytes ?? 700_000,
+      })
+      .then((problem) => {
+        if (this.starting !== part) return; // another song in the meantime
+        this.starting = null;
+        this.own = problem;
+        this.tell();
+      });
   };
 
   stop = () => this.conversion.cancel();
@@ -109,7 +116,7 @@ export class Server implements Converter {
     const { job, track, repairing, preparing } = state;
     const working = isWorking(job) || almostOver(job) || repairing || preparing || this.starting !== null;
     const said = awaited(state);
-    const step = preparing ? 0 : said ? null : STEPS[job.status as keyof typeof STEPS] ?? null;
+    const step = preparing ? 0 : said ? null : (STEPS[job.status as keyof typeof STEPS] ?? null);
     return {
       connected: job.connection === 'open',
       file: track.file,
@@ -120,11 +127,19 @@ export class Server implements Converter {
       said,
       problem: this.problemOf(this.own ?? (repairing ? null : job.error)),
       piece: this.pieceOf(job.result),
-      stage: job.restoring ? 'restoring'
-        : job.pendingRequestId ? 'sending'
-          : isWorking(job) ? job.status
-            : track.progress !== null ? 'uploading'
-              : job.result ? 'result' : track.file ? 'loaded' : 'idle',
+      stage: job.restoring
+        ? 'restoring'
+        : job.pendingRequestId
+          ? 'sending'
+          : isWorking(job)
+            ? job.status
+            : track.progress !== null
+              ? 'uploading'
+              : job.result
+                ? 'result'
+                : track.file
+                  ? 'loaded'
+                  : 'idle',
       job: job.jobId ?? '',
     };
   };

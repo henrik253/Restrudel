@@ -105,10 +105,16 @@ export function createRack(pen, { audio, now, opens, closed }) {
     pen.stop();
     show();
   });
-  return { get open() { return rack.open; }, show };
+  return {
+    get open() {
+      return rack.open;
+    },
+    show,
+  };
 }
 
 /** The address under which strudel.cc opens this code. */
+
 export function elsewhere(code) {
   try {
     return `https://strudel.cc/#${btoa(unescape(encodeURIComponent(code)))}`;

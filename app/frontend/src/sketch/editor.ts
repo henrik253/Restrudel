@@ -35,10 +35,12 @@ interface Scope {
   registerSoundfonts?: unknown;
   setAudioContext(context: AudioContext): void;
   initAudio(): Promise<void>;
-  getSound(name: string): undefined | {
-    data?: { type?: string };
-    onTrigger(at: number, value: object, onended: () => void): Promise<{ stop?: (at: number) => void } | undefined>;
-  };
+  getSound(name: string):
+    | undefined
+    | {
+        data?: { type?: string };
+        onTrigger(at: number, value: object, onended: () => void): Promise<{ stop?: (at: number) => void } | undefined>;
+      };
 }
 const scope = globalThis as unknown as Scope;
 
@@ -71,7 +73,9 @@ export const ready = () => mirror !== null;
 export const playing = () => mirror?.repl.scheduler.started ?? false;
 export const codeNow = () => mirror?.code ?? '';
 /** Called whenever the music starts or stops, or the text changes. */
-export const listen = (listener: () => void) => { onChange = listener; };
+export const listen = (listener: () => void) => {
+  onChange = listener;
+};
 
 /**
  * Fetches the editor; resolves with false when it does not come, and the next
@@ -79,11 +83,13 @@ export const listen = (listener: () => void) => { onChange = listener; };
  * one is unlocked by the first tap, and it wakes up after a locked screen.
  */
 export function load(audio: AudioContext): Promise<boolean> {
-  loading ??= make(audio).then(() => true).catch((e) => {
-    console.warn('Strudel\u2019s editor could not be loaded:', e);
-    loading = null;
-    return false;
-  });
+  loading ??= make(audio)
+    .then(() => true)
+    .catch((e) => {
+      console.warn('Strudel\u2019s editor could not be loaded:', e);
+      loading = null;
+      return false;
+    });
   return loading;
 }
 
@@ -100,7 +106,12 @@ async function make(audio: AudioContext) {
     holder.append(element);
     document.body.append(holder); // now the element makes its editor, next to itself
     const made = element.editor;
-    sounds = made.prebaked.then(() => { listed = true; }, (e) => console.warn('not all sounds are there:', e));
+    sounds = made.prebaked.then(
+      () => {
+        listed = true;
+      },
+      (e) => console.warn('not all sounds are there:', e),
+    );
     // Reading code needs only the functions, not the lists of all sounds.
     made.prebaked = functions();
     await made.prebaked;
@@ -166,7 +177,9 @@ export async function read(): Promise<Reading | { fault: string }> {
   const wrong = fault();
   const { pattern } = repl.state;
   if (wrong || !pattern) return { fault: wrong ?? 'This code plays nothing.' };
-  events = pattern.queryArc(0, LONGEST).filter((hap) => hap.whole)
+  events = pattern
+    .queryArc(0, LONGEST)
+    .filter((hap) => hap.whole)
     .map((hap) => ({ hap, from: Number(hap.whole!.begin), to: Number(hap.whole!.end) }));
   lit = '';
   marked = true;
@@ -203,10 +216,15 @@ export async function fetchSounds(limitMs = 6000) {
     const value = event.hap.value as { n?: unknown; note?: unknown };
     const key = `${s} ${value.n} ${value.note}`;
     const sound = scope.getSound(s);
-    if (asked.has(key) || asked.size > 99 || !sound || !['sample', 'soundfont'].includes(sound.data?.type ?? '')) continue;
+    if (asked.has(key) || asked.size > 99 || !sound || !['sample', 'soundfont'].includes(sound.data?.type ?? ''))
+      continue;
     // A note that is connected to nothing: it loads what it needs and stays silent.
-    asked.set(key, sound.onTrigger(context!.currentTime, { ...value, s, duration: 0.01 }, () => {})
-      .then((note) => note?.stop?.(context!.currentTime)));
+    asked.set(
+      key,
+      sound
+        .onTrigger(context!.currentTime, { ...value, s, duration: 0.01 }, () => {})
+        .then((note) => note?.stop?.(context!.currentTime)),
+    );
   }
   await Promise.race([Promise.allSettled(asked.values()), limit]);
 }
@@ -245,16 +263,23 @@ export function light(cycle: number | null) {
   const key = now.map((e) => events.indexOf(e)).join();
   if (key === lit) return;
   lit = key;
-  mirror.highlight(now.map((e) => e.hap), cycle ?? 0);
+  mirror.highlight(
+    now.map((e) => e.hap),
+    cycle ?? 0,
+  );
 }
 
 // ---------------------------------------------------------------- the text moves with the music
 
 let byHand = -Infinity;
 for (const kind of ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const) {
-  addEventListener(kind, (e) => {
-    if (mirror?.root.contains(e.target as Node)) byHand = performance.now();
-  }, { passive: true, capture: true });
+  addEventListener(
+    kind,
+    (e) => {
+      if (mirror?.root.contains(e.target as Node)) byHand = performance.now();
+    },
+    { passive: true, capture: true },
+  );
 }
 
 /** Scrolls the text so that this place can be seen, unless a hand has just moved it. */

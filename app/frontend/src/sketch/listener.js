@@ -5,8 +5,17 @@ import { hear } from './hear.js';
 import { writeCode } from './write.js';
 
 const IDLE = {
-  connected: true, file: null, sending: null, working: false, part: null, step: null, said: null,
-  problem: null, piece: null, stage: 'idle', job: '',
+  connected: true,
+  file: null,
+  sending: null,
+  working: false,
+  part: null,
+  step: null,
+  said: null,
+  problem: null,
+  piece: null,
+  stage: 'idle',
+  job: '',
 };
 const NOTHING = { text: 'No clear notes in this part. Try another one.' };
 const listeners = [];
@@ -28,12 +37,16 @@ function oneChannel(sound) {
 
 /** Keeps to the interface in converter.ts. */
 export const listener = {
-  about: 'This is a test page for the new look. A song you choose stays in this browser: '
-    + 'a small listener in the page writes down what it hears. The finished site asks a much better one, on the Restrudel server.',
+  about:
+    'This is a test page for the new look. A song you choose stays in this browser: ' +
+    'a small listener in the page writes down what it hears. The finished site asks a much better one, ' +
+    'on the Restrudel server.',
   shortest: 3,
   longest: 10,
   getState: () => state,
-  subscribe(tell) { listeners.push(tell); },
+  subscribe(tell) {
+    listeners.push(tell);
+  },
   open() {},
   pick(file) {
     jobs++;

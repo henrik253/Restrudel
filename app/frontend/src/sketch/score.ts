@@ -67,12 +67,28 @@ export function pitchOf(note: unknown): number | null {
 // The drums of this page: -1 bass drum, -2 snare, -3 closed hi-hat, -4 open
 // hi-hat, -5 clap, -6 rim or wood, -7 tom, -8 cymbal.
 const DRUMS: Record<string, number> = {
-  bd: -1, sd: -2, hh: -3, oh: -4, cp: -5, rim: -6, lt: -7, mt: -7, ht: -7, rd: -8, cr: -8,
+  bd: -1,
+  sd: -2,
+  hh: -3,
+  oh: -4,
+  cp: -5,
+  rim: -6,
+  lt: -7,
+  mt: -7,
+  ht: -7,
+  rd: -8,
+  cr: -8,
 };
 const OTHER_DRUM = -6;
 const GM_DRUMS: [drum: number, keys: number[]][] = [
-  [-1, [35, 36]], [-2, [38, 40]], [-3, [42, 44]], [-4, [46]], [-5, [39]], [-6, [37]],
-  [-7, [41, 43, 45, 47, 48, 50]], [-8, [49, 51, 52, 53, 55, 57, 59]],
+  [-1, [35, 36]],
+  [-2, [38, 40]],
+  [-3, [42, 44]],
+  [-4, [46]],
+  [-5, [39]],
+  [-6, [37]],
+  [-7, [41, 43, 45, 47, 48, 50]],
+  [-8, [49, 51, 52, 53, 55, 57, 59]],
 ];
 
 /** Which drum a key of the General MIDI drum kit is. */
@@ -94,9 +110,11 @@ function arrange(sounds: Sound[]): ScoreNote[] {
     else chords.push([tone]);
   }
   const melody = new Set([...leading(chords, 2)].map((tone) => tone.of));
-  const bass = new Set(chords
-    .map((chord) => chord.reduce((a, b) => (b.p < a.p ? b : a)).of)
-    .filter((tone) => tone.p < BASS && !melody.has(tone)));
+  const bass = new Set(
+    chords
+      .map((chord) => chord.reduce((a, b) => (b.p < a.p ? b : a)).of)
+      .filter((tone) => tone.p < BASS && !melody.has(tone)),
+  );
   return all.map((n) => [
     Math.round(n.at * 100),
     Math.max(1, Math.round(n.long * 100)),
@@ -135,7 +153,14 @@ export function drawn(events: NoteEvent[], tempoBpm: number): Score {
   }
   const notes = [...taken.values()];
   const end = Math.max(0, ...notes.map((n) => n.at + 1 / 4));
-  return { bars: Math.max(1, Math.ceil(end / BEATS)), beat: BEATS, bpm: tempoBpm, notes: arrange(notes), code: '', spots: [] };
+  return {
+    bars: Math.max(1, Math.ceil(end / BEATS)),
+    beat: BEATS,
+    bpm: tempoBpm,
+    notes: arrange(notes),
+    code: '',
+    spots: [],
+  };
 }
 
 // ---------------------------------------------------------------- the notes of the code
@@ -158,9 +183,14 @@ export const LONGEST = 16;
 
 /** What sounds, as this page understands it; null for a note without a tone (`~`, or only an effect). */
 function soundOf(hap: Hap): (Omit<Sound, 'spots'> & { name: string }) | null {
-  const v = (typeof hap.value === 'object' && hap.value !== null ? hap.value : { note: hap.value }) as Record<string, unknown>;
+  const v = (typeof hap.value === 'object' && hap.value !== null ? hap.value : { note: hap.value }) as Record<
+    string,
+    unknown
+  >;
   const s = String(v.s ?? '').split(':')[0];
-  const pitch = pitchOf(v.note) ?? (typeof v.freq === 'number' && v.freq > 0 ? Math.round(69 + 12 * Math.log2(v.freq / 440)) : null);
+  const pitch =
+    pitchOf(v.note) ??
+    (typeof v.freq === 'number' && v.freq > 0 ? Math.round(69 + 12 * Math.log2(v.freq / 440)) : null);
   const kit = s === 'gm_synth_drum'; // here the notes are the keys of a drum kit: so the converter writes drums
   const p = s in DRUMS ? DRUMS[s] : pitch === null ? (s ? OTHER_DRUM : null) : kit ? drumOf(pitch) : pitch;
   if (p === null) return null;
@@ -197,7 +227,8 @@ export function written(pattern: Pattern, code: string, cps: number): Score | nu
     if (!sound) continue;
     heard.push({ hap, sound });
     const cycle = Math.floor(sound.at / BEATS + 1e-9);
-    cycles[cycle] += `${(sound.at - cycle * BEATS).toFixed(4)} ${sound.long.toFixed(4)} ${sound.p} ${sound.loud.toFixed(3)};`;
+    cycles[cycle] +=
+      `${(sound.at - cycle * BEATS).toFixed(4)} ${sound.long.toFixed(4)} ${sound.p} ${sound.loud.toFixed(3)};`;
   }
   if (!heard.length) return null;
   const bars = periodOf(cycles);
@@ -210,8 +241,13 @@ export function written(pattern: Pattern, code: string, cps: number): Score | nu
 
   const chosen = round.map(({ hap, sound }) => {
     const places = placesOf(hap);
-    return places.find((l) => code.slice(l.start, l.end).toLowerCase() === sound.name.toLowerCase())
-      ?? places.reduce<(typeof places)[0] | null>((a, l) => (a && count.get(a.start)! <= count.get(l.start)! ? a : l), null);
+    return (
+      places.find((l) => code.slice(l.start, l.end).toLowerCase() === sound.name.toLowerCase()) ??
+      places.reduce<(typeof places)[0] | null>(
+        (a, l) => (a && count.get(a.start)! <= count.get(l.start)! ? a : l),
+        null,
+      )
+    );
   });
   // The places in the order of the code. One that begins inside another cannot be shown.
   const spots: number[] = [];

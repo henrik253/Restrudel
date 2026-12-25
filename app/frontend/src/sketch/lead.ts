@@ -35,11 +35,12 @@ export function leading<T extends Tone>(groups: T[][], twoBeats: number): Set<T>
     const highest = Math.max(...near.map((n) => n.p));
     const loudest = Math.max(...near.map((n) => n.y));
     const longer = group.map((n): Chain<T> => {
-      const gain = TASTE.base
-        + TASTE.loud * Math.log(n.y / loudest + 0.02)
-        - TASTE.above * group.filter((x) => x.p > n.p && x.y > 0.25 * n.y).length
-        - TASTE.below * (highest - n.p) / 12
-        - TASTE.low * Math.max(0, 57 - n.p) / 12;
+      const gain =
+        TASTE.base +
+        TASTE.loud * Math.log(n.y / loudest + 0.02) -
+        TASTE.above * group.filter((x) => x.p > n.p && x.y > 0.25 * n.y).length -
+        (TASTE.below * (highest - n.p)) / 12 -
+        (TASTE.low * Math.max(0, 57 - n.p)) / 12;
       let best: Chain<T> | null = null;
       for (const chain of chains) {
         const last = chain.tone;
