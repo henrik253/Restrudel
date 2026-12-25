@@ -3,6 +3,7 @@
 // that are really killed, are in restart.test.mjs.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import {
   chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
@@ -21,20 +22,23 @@ const HOUR = 60 * 60 * 1000;
 const closing = closeAfterEach();
 
 /** An app with its store in `dataDir` that converts in no time: nothing in it is real but the store. */
-async function startApp(dataDir, overrides = {}) {
-  const app = createApp(testConfig({
-    dataDir,
-    uploads: { dir: undefined }, // the one in `dataDir`
-    transcriber: 'mock',
-    defaultCodegen: 'm2s',
-    ...fakeM2S(),
-    dataGenDir: '/nonexistent', // no engine to check the code with
-    logLevel: 'error',
-    ...overrides,
-  }));
+const appIn = (dataDir, overrides = {}) => closing(createApp(testConfig({
+  dataDir,
+  uploads: { dir: undefined }, // the one in `dataDir`
+  transcriber: 'mock',
+  defaultCodegen: 'm2s',
+  ...fakeM2S(),
+  dataGenDir: '/nonexistent', // no engine to check the code with
+  logLevel: 'error',
+  ...overrides,
+})));
+
+/** Now it has its port, and goes on with what is on the disk. */
+async function started(app) {
   await new Promise((r) => { app.server.listen(0, '127.0.0.1', r); });
-  return closing(app);
+  return app;
 }
+const startApp = (...args) => started(appIn(...args));
 
 /** What a visitor sends, with everything in it that must not stay. */
 const request = (extra = {}) => ({
@@ -129,13 +133,17 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
 
   it('keeps the snippet from the browser only while it is needed', async () => {
     const app = await startApp(tempDir(), { mockDelayMs: 100 });
+    // Never hand audio to assert.equal: to show where two values differ, it compares
+    // them line by line, one line for each byte, and that takes gigabytes.
+    const kept = ({ id }) => app.store.clipOf(id) !== null;
     const job = app.jobManager.createJob(request());
     assert.ok(app.store.clipOf(job.id)?.equals(makeTestWav(4)));
     await until('the notes', () => job.events);
-    assert.equal(app.store.clipOf(job.id), null, 'it is transcribed');
+    assert.ok(!kept(job), 'it is transcribed');
     const cancelled = app.jobManager.createJob(request());
+    assert.ok(kept(cancelled));
     app.jobManager.cancel(cancelled.id);
-    assert.equal(app.store.clipOf(cancelled.id), null, 'nobody wants it any more');
+    assert.ok(!kept(cancelled), 'nobody wants it any more');
   });
 
   it('is written when something changes, not with every progress message', async () => {
@@ -266,6 +274,23 @@ describe('without a disk that works, conversions still do', () => {
     assert.match(log.lines[1], /^info .*works again/);
   });
 
+  it('but one the server has died with does not go on when that cannot be written down', { skip: noSqlite }, async () => {
+    const dir = tempDir();
+    const store = openStore({ dataDir: dir }, notebook());
+    const job = (await startApp(null)).jobManager.createJob(request()); // only its fields are of interest
+    store.saveJob({ ...job, status: 'transcribing', gpuJob: 'gpu-1', finishedAt: null });
+    store.close();
+
+    const app = appIn(dir);
+    app.store.saveJob = () => false;
+    const gpu = [];
+    app.jobManager.transcriber = { transcribe: async () => gpu.push('asked'), cancel: (id) => gpu.push(`cancel ${id}`) };
+    await started(app);
+    // Uncounted it would be tried after every crash, for ever, and it may be the reason for them.
+    assert.equal(app.jobManager.get(job.id).error?.code, 'interrupted');
+    assert.deepEqual(gpu, ['cancel gpu-1']);
+  });
+
   /** node:sqlite, and the opened file goes through our hands first. */
   function withFile(change) {
     return {
@@ -367,6 +392,22 @@ describe('a song whose file is gone', { skip: noSqlite }, () => {
 });
 
 describe('the data folder', () => {
+  it('belongs to the server that has the port: a second one, started by mistake, touches nothing', { skip: noSqlite }, async () => {
+    const dir = tempDir();
+    const first = await startApp(dir, { mockDelayMs: 60_000 });
+    const job = first.jobManager.createJob(request());
+    await until('the work to begin', () => job.status === 'transcribing');
+    const beingSaved = join(dir, 'uploads', `${randomUUID()}.mp3`); // so it is not on the list yet
+    writeFileSync(beingSaved, '');
+
+    const second = appIn(dir);
+    second.server.listen(first.server.address().port, '127.0.0.1');
+    const [error] = await once(second.server, 'error');
+    assert.equal(error.code, 'EADDRINUSE');
+    assert.equal(second.jobManager.jobs.size, 0, 'or both would work on it');
+    assert.ok(existsSync(beingSaved), 'or the first one would lose it');
+  });
+
   it('is DATA_DIR, else the one of systemd, else there is none', () => {
     const dirOf = (env) => loadConfig(env).dataDir;
     assert.equal(dirOf({}), null);

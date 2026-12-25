@@ -12,9 +12,11 @@ import { existsSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 
 import { runCommand } from '../src/lib/subprocess.mjs';
+import { readSteps } from '../src/store.mjs';
 import {
   encodeJobCreate, fakeM2S, makeTestWav, noSqlite, openTab, pcm16Peak, tempDir, until,
 } from './helpers.mjs';
@@ -55,7 +57,10 @@ async function fakeGpu() {
       gpu.peaks.push(pcm16Peak(Buffer.from(input.audio_b64, 'base64')));
       return send(200, { id: `gpu-${gpu.runs}`, status: 'IN_QUEUE' });
     }
-    if (verb === 'cancel') return send(200, gpu.cancelled.push(id));
+    if (verb === 'cancel') {
+      await delay(500); // the real one is far away: a process that does not wait for the answer is gone by then
+      return send(200, gpu.cancelled.push(id));
+    }
     gpu.asked.push(id);
     if (gpu.forgotten.has(id)) return send(404, { error: 'job not found' });
     return send(200, gpu.hold ? { status: 'IN_PROGRESS' } : { status: 'COMPLETED', output: OUTPUT });
@@ -277,6 +282,37 @@ describe('the server goes away in the middle of the work', { skip }, () => {
       assert.equal((await w.comeBack(own.id)).type, 'job.result');
       assert.equal(w.gpu.runs, 2, 'one for each');
       assert.deepEqual(w.gpu.cancelled, []);
+      // And in the numbers it is one conversion that worked, not three that failed.
+      const errors = (step) => readSteps(w.data, 0).filter((r) => r.job === id && r.step === step).map((r) => r.error);
+      assert.deepEqual(errors('transcribe'), ['server_stops', 'server_stops', 'server_stops', null]);
+      assert.deepEqual(errors('conversion'), [null]);
+    } finally {
+      await w.close();
+    }
+  });
+
+  it('a crash during the conversion does not count for a later rewrite', async () => {
+    const w = await world();
+    try {
+      w.gpu.hold = true;
+      await w.start();
+      const { id } = await w.convert();
+      await until('the GPU to work', () => w.gpu.asked.length);
+      await w.end('SIGKILL');
+      w.gpu.hold = false;
+      await w.start();
+      assert.equal((await w.comeBack(id)).type, 'job.result');
+
+      w.shut('code');
+      const tab = await openTab(w.port);
+      tab.ws.send(JSON.stringify({ type: 'job.regenerate', jobId: id }));
+      await tab.inbox.next((m) => m.status === 'generating' && m.revision === 2);
+      await w.end('SIGKILL');
+      w.open('code');
+      await w.start();
+      const last = await w.comeBack(id);
+      assert.equal(last.type, 'job.result', JSON.stringify(last));
+      assert.equal(last.revision, 2);
     } finally {
       await w.close();
     }

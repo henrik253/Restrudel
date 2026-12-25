@@ -451,17 +451,21 @@ describe('runpod adapter — the server is away for a moment', () => {
     });
   });
 
-  it('waits for a job it knows as for any other', async () => {
+  it('waits for a job it knows as for any other: only the first question comes at once', async () => {
+    const asked = [];
     await withFakeRunpod({
       run: (send) => send(500, {}),
       status: (send, n, { res }) => {
-        if (n === 0) return res.destroy();
+        asked.push(performance.now());
+        if (n === 1) return res.destroy();
         return send(200, n < 4 ? { status: 'IN_PROGRESS' } : { status: 'COMPLETED', output: WORKER_OUTPUT });
       },
-    }, async ({ baseUrl, seen }) => {
-      const result = await transcriberFor(baseUrl).transcribe(null, { gpuJob: 'job-before' });
+    }, async ({ baseUrl }) => {
+      const result = await transcriberFor(baseUrl, { pollIntervalMs: 50 }).transcribe(null, { gpuJob: 'job-before' });
       assert.equal(result.events.length, 2);
-      assert.equal(seen.statusPolls, 5);
+      const pauses = asked.slice(1).map((at, i) => Math.round(at - asked[i]));
+      assert.equal(pauses.length, 4);
+      assert.ok(pauses.every((ms) => ms >= 45), `a GPU that answers at once would be asked without end: ${pauses} ms`);
     });
   });
 
