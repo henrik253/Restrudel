@@ -82,9 +82,9 @@ export function createRunpodTranscriber(config) {
     baseUrl = 'https://api.runpod.ai/v2',
     pollIntervalMs = 1500,
     maxWaitMs = 5 * 60_000,
-    // One status request may hang for this long, and two failed ones are never
-    // retried faster than this. A hung request used to block the single
-    // transcription slot for every visitor until the socket gave up on its own.
+    // One status request may hang for this long; it is also the longest pause
+    // between two tries. A hung request used to block the single transcription
+    // slot for every visitor until the socket gave up on its own.
     requestTimeoutMs = 10_000,
     // The submit carries the clip itself (up to ~930 KB of base64), so it gets
     // its own, far longer limit: a slow uplink is not a hung request.

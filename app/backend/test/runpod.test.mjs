@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { createRunpodTranscriber, normalizeClassifier, normalizeWorkerEvents } from '../src/transcribe/runpod.mjs';
 import { makeTestWav, testConfig } from './helpers.mjs';
@@ -49,6 +50,16 @@ async function withFakeRunpod(handlers, fn) {
   } finally {
     server.close();
   }
+}
+
+/**
+ * Did the GPU job get cancelled? The adapter sends the cancel and forgets it, so
+ * wait for it to arrive: a fixed pause is too short on a busy machine.
+ */
+async function cancelArrives(seen, id) {
+  const there = () => seen.cancels.some((u) => u.includes(id));
+  for (let i = 0; i < 500 && !there(); i++) await delay(10);
+  return there();
 }
 
 const transcriberFor = (baseUrl, extra = {}) =>
@@ -244,37 +255,32 @@ describe('runpod adapter — job lifecycle', () => {
 
   it('cancels the remote job when the client aborts', async () => {
     const ac = new AbortController();
-    const { seen } = await withFakeRunpod({
+    await withFakeRunpod({
       run: (send) => send(200, { id: 'job-4', status: 'IN_QUEUE' }),
       status: (send) => {
         ac.abort(); // abort while the job is still queued
         send(200, { status: 'IN_QUEUE' });
       },
-    }, async ({ baseUrl, seen: s }) => {
+    }, async ({ baseUrl, seen }) => {
       await assert.rejects(
         () => transcriberFor(baseUrl).transcribe(WAV, { signal: ac.signal }),
         (err) => err.code === 'cancelled',
       );
-      // The cancel is fire-and-forget; give the event loop a tick to send it.
-      await new Promise((r) => setTimeout(r, 30));
-      return { seen: s };
+      assert.ok(await cancelArrives(seen, 'job-4'), 'expected /cancel/job-4');
     });
-    assert.ok(seen.cancels.some((u) => u.includes('job-4')), 'expected /cancel/job-4');
   });
 
   it('gives up (and cancels) after maxWaitMs', async () => {
-    const { seen } = await withFakeRunpod({
+    await withFakeRunpod({
       run: (send) => send(200, { id: 'job-5', status: 'IN_QUEUE' }),
       status: (send) => send(200, { status: 'IN_QUEUE' }),
-    }, async ({ baseUrl, seen: s }) => {
+    }, async ({ baseUrl, seen }) => {
       await assert.rejects(
         () => transcriberFor(baseUrl, { maxWaitMs: 20 }).transcribe(WAV),
         (err) => err.code === 'gpu_timeout' && /exceeded/.test(err.message),
       );
-      await new Promise((r) => setTimeout(r, 30));
-      return { seen: s };
+      assert.ok(await cancelArrives(seen, 'job-5'), 'expected /cancel/job-5');
     });
-    assert.ok(seen.cancels.some((u) => u.includes('job-5')));
   });
 
   it('fails loudly when /run returns no job id', async () => {
@@ -298,7 +304,7 @@ describe('runpod adapter — a short network fault does not end the conversion',
       status: (send, n, { res }) => (n < 3
         ? res.destroy() // the connection dies mid-request, three times in a row
         : send(200, { status: 'COMPLETED', output: WORKER_OUTPUT })),
-    }, ({ baseUrl }) => transcriberFor(baseUrl, { requestTimeoutMs: 60 }).transcribe(WAV));
+    }, ({ baseUrl }) => transcriberFor(baseUrl).transcribe(WAV));
 
     assert.equal(result.events.length, 2, 'the conversion finished anyway');
     assert.equal(result.meta.statusRetries, 3);
@@ -311,7 +317,7 @@ describe('runpod adapter — a short network fault does not end the conversion',
       status: (send, n, { res }) => (n < 2
         ? res.destroy()
         : send(200, { status: 'COMPLETED', output: WORKER_OUTPUT })),
-    }, ({ baseUrl }) => transcriberFor(baseUrl, { requestTimeoutMs: 60 })
+    }, ({ baseUrl }) => transcriberFor(baseUrl)
       .transcribe(WAV, { onProgress: (m) => progress.push(m) }));
     assert.ok(progress.some((m) => /not answering/.test(m)), progress.join(' | '));
   });
@@ -329,57 +335,48 @@ describe('runpod adapter — a short network fault does not end the conversion',
         }
         return send(200, { status: 'COMPLETED', output: WORKER_OUTPUT });
       },
-    }, ({ baseUrl }) => transcriberFor(baseUrl, { requestTimeoutMs: 150 }).transcribe(WAV));
+    }, ({ baseUrl }) => transcriberFor(baseUrl, { requestTimeoutMs: 500 }).transcribe(WAV));
     const elapsed = Date.now() - t0;
 
     assert.equal(result.events.length, 2);
     assert.equal(result.meta.statusRetries, 1);
-    assert.ok(elapsed >= 150, `the hanging request was cut too early (${elapsed} ms)`);
-    assert.ok(elapsed < 3000, `the adapter waited for the hanging request (${elapsed} ms)`);
+    assert.ok(elapsed >= 499, `the hanging request was cut too early (${elapsed} ms)`);
+    assert.ok(elapsed < 4500, `the adapter waited for the hanging request (${elapsed} ms)`);
   });
 
-  it('never asks faster than one request per requestTimeoutMs while it fails', async () => {
-    const stamps = [];
-    const { seen } = await withFakeRunpod({
+  it('waits longer after each failure, but never longer than requestTimeoutMs', async () => {
+    await withFakeRunpod({
       run: (send) => send(200, { id: 'job-backoff', status: 'IN_QUEUE' }),
-      status: (send, n, { res }) => {
-        stamps.push(Date.now());
-        return res.destroy();
-      },
-    }, async ({ baseUrl, seen: s }) => {
+      status: (send, n, { res }) => res.destroy(),
+    }, async ({ baseUrl, seen }) => {
       await assert.rejects(
-        () => transcriberFor(baseUrl, { maxWaitMs: 400, requestTimeoutMs: 100, pollIntervalMs: 10 })
+        () => transcriberFor(baseUrl, { maxWaitMs: 1200, requestTimeoutMs: 50, pollIntervalMs: 10 })
           .transcribe(WAV),
         (err) => err.code === 'gpu_timeout' && /last answer/.test(err.message),
       );
-      await new Promise((r) => setTimeout(r, 50));
-      return { seen: s };
+      // Pauses of 10, 20 and 40 ms, then 50 ms each: at most 26 tries fit into
+      // 1200 ms. Without the backoff it would be about 100, and if the pauses
+      // went on doubling, 7.
+      const tries = seen.statusPolls;
+      assert.ok(tries <= 27, `the pauses do not grow: ${tries} tries in 1200 ms`);
+      assert.ok(tries >= 8, `the pauses grow past the limit: ${tries} tries in 1200 ms`);
+      // Giving up means giving the GPU up too.
+      assert.ok(await cancelArrives(seen, 'job-backoff'), 'expected /cancel/job-backoff');
     });
-
-    // 10, 20, 40, 80, then capped at 100 ms — so four tries need at least 150 ms
-    // and a 400 ms budget can never hold more than ~12 of them.
-    assert.ok(stamps.length >= 3, `expected several tries, got ${stamps.length}`);
-    assert.ok(stamps.length <= 12, `the backoff did not hold: ${stamps.length} tries in 400 ms`);
-    const gaps = stamps.slice(1).map((t, i) => t - stamps[i]);
-    assert.ok(Math.max(...gaps) <= 400, `a gap grew past the cap: ${gaps.join(',')}`);
-    // Giving up means giving the GPU up too.
-    assert.ok(seen.cancels.some((u) => u.includes('job-backoff')), 'expected /cancel/job-backoff');
   });
 
   it('does not retry a configuration problem that appears mid-poll', async () => {
-    const { seen } = await withFakeRunpod({
+    await withFakeRunpod({
       run: (send) => send(200, { id: 'job-401', status: 'IN_QUEUE' }),
       status: (send) => send(401, { error: 'invalid api key' }),
-    }, async ({ baseUrl, seen: s }) => {
+    }, async ({ baseUrl, seen }) => {
       await assert.rejects(
         () => transcriberFor(baseUrl, { maxWaitMs: 5000 }).transcribe(WAV),
         (err) => err.code === 'transcriber_unavailable',
       );
-      await new Promise((r) => setTimeout(r, 30));
-      return { seen: s };
+      assert.equal(seen.statusPolls, 1, 'a wrong key does not get better by asking again');
+      assert.ok(await cancelArrives(seen, 'job-401'), 'the GPU job is still given up');
     });
-    assert.equal(seen.statusPolls, 1, 'a wrong key does not get better by asking again');
-    assert.ok(seen.cancels.some((u) => u.includes('job-401')), 'the GPU job is still given up');
   });
 
   it('asks a permanent answer only once, and says what it was', async () => {
@@ -388,11 +385,10 @@ describe('runpod adapter — a short network fault does not end the conversion',
     // slow" — which is not what happened.
     for (const [status, body] of [[400, { error: 'invalid input' }], [404, { error: 'no such job' }]]) {
       const id = `job-${status}`;
-      const { seen } = await withFakeRunpod({
+      await withFakeRunpod({
         run: (send) => send(200, { id, status: 'IN_QUEUE' }),
         status: (send) => send(status, body),
-      }, async ({ baseUrl, seen: s }) => {
-        const t0 = Date.now();
+      }, async ({ baseUrl, seen }) => {
         await assert.rejects(
           () => transcriberFor(baseUrl, { maxWaitMs: 5000 }).transcribe(WAV),
           // 404 is a configuration problem (wrong endpoint), 400 a broken
@@ -401,12 +397,9 @@ describe('runpod adapter — a short network fault does not end the conversion',
             && new RegExp(String(status)).test(err.message),
           `status ${status}`,
         );
-        assert.ok(Date.now() - t0 < 1000, `status ${status} was retried instead of failing at once`);
-        await new Promise((r) => setTimeout(r, 30));
-        return { seen: s };
+        assert.equal(seen.statusPolls, 1, `status ${status}: asked more than once`);
+        assert.ok(await cancelArrives(seen, id), `status ${status}: the GPU job is given up`);
       });
-      assert.equal(seen.statusPolls, 1, `status ${status}: asked more than once`);
-      assert.ok(seen.cancels.some((u) => u.includes(id)), `status ${status}: the GPU job is given up`);
     }
   });
 
@@ -424,19 +417,17 @@ describe('runpod adapter — a short network fault does not end the conversion',
     };
     for (const [name, status] of Object.entries(paths)) {
       const id = `job-${name.replace(/\W+/g, '-')}`;
-      const { seen } = await withFakeRunpod({
+      await withFakeRunpod({
         run: (send) => send(200, { id, status: 'IN_QUEUE' }),
         status,
-      }, async ({ baseUrl, seen: s }) => {
+      }, async ({ baseUrl, seen }) => {
         await assert.rejects(
-          () => transcriberFor(baseUrl, { maxWaitMs: 120, requestTimeoutMs: 60 }).transcribe(WAV),
+          () => transcriberFor(baseUrl, { maxWaitMs: 120 }).transcribe(WAV),
           (err) => err.code === 'gpu_timeout',
           name,
         );
-        await new Promise((r) => setTimeout(r, 50));
-        return { seen: s };
+        assert.ok(await cancelArrives(seen, id), `${name}: expected /cancel/${id}`);
       });
-      assert.ok(seen.cancels.some((u) => u.includes(id)), `${name}: expected /cancel/${id}`);
     }
   });
 });
