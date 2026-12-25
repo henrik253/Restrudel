@@ -9,54 +9,10 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { ReconnectingSocket, wsUrl } from '../src/lib/ws.ts';
+import { FakeSocket } from './fake_socket.ts';
 
 const FAST = { pingEveryMs: 20, pongWithinMs: 30 };
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-class FakeSocket {
-  readyState = 0; // CONNECTING
-  /** Answer every ping, the way a live server does. */
-  autoPong = false;
-  binaryType = '';
-  sent: unknown[] = [];
-  closedByUs = false;
-  onopen: ((ev: unknown) => void) | null = null;
-  onmessage: ((ev: { data: unknown }) => void) | null = null;
-  onclose: ((ev: unknown) => void) | null = null;
-  onerror: ((ev: unknown) => void) | null = null;
-
-  url: string;
-
-  constructor(url: string) {
-    this.url = url;
-  }
-
-  send(data: unknown) {
-    this.sent.push(data);
-    // After the caller has armed its pong timer, never before it.
-    if (this.autoPong && data === JSON.stringify({ type: 'ping' })) {
-      queueMicrotask(() => this.deliver({ type: 'pong' }));
-    }
-  }
-
-  close() {
-    this.closedByUs = true;
-    if (this.readyState === 3) return;
-    this.readyState = 3;
-    this.onclose?.({});
-  }
-
-  /** The connection is established. */
-  accept() { this.readyState = 1; this.onopen?.({}); }
-
-  /** A frame from the server. */
-  deliver(obj: unknown) { this.onmessage?.({ data: JSON.stringify(obj) }); }
-
-  /** The server hung up and the browser told us. */
-  drop() { this.readyState = 3; this.onclose?.({}); }
-
-  get pings() { return this.sent.filter((s) => s === JSON.stringify({ type: 'ping' })).length; }
-}
 
 /** A fresh fake device for each test; returns the handler firing helpers. */
 function device() {

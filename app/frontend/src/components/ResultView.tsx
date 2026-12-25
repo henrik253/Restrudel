@@ -2,7 +2,7 @@
 // regenerate-with-guidance (LLM only, no re-transcription) and a details
 // disclosure (BPM override, transcription grid, timings).
 import { useEffect, useRef, useState } from 'react';
-import type { JobState } from '../hooks/useJob';
+import type { JobState } from '../lib/jobstate';
 import { StrudelRepl, type StrudelReplHandle } from './StrudelRepl';
 import type { CodegenMode, JobResultMsg } from '../protocol';
 import styles from './ResultView.module.css';

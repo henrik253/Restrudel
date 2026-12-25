@@ -2,9 +2,8 @@
 // waveform stays mounted (dimmed) through converting/result so "adjust the
 // selection and reconvert" is always one step away.
 //
-// Everything that has to survive a reload lives in hooks/useConvert.ts; this
-// file only picks the screen and renders it (the new frontend replaces the
-// rendering, not the hooks).
+// Everything that has to survive a reload lives in lib/conversion.ts; this
+// file only picks the screen and renders it.
 import { useCallback, useMemo, useState } from 'react';
 import styles from './App.module.css';
 import { ConvertPanel } from './components/ConvertPanel';

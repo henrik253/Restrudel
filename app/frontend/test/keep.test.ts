@@ -13,24 +13,7 @@ import {
   msUntilStale, rememberJob, rememberedJob, rememberedSong, rememberSong,
 } from '../src/lib/keep.ts';
 import { fakeIndexedDb, noIndexedDb } from './fake_idb.ts';
-
-function fakeSession() {
-  const map = new Map<string, string>();
-  const store = {
-    getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => void map.set(k, String(v)),
-    removeItem: (k: string) => void map.delete(k),
-    clear: () => map.clear(),
-    key: (i: number) => [...map.keys()][i] ?? null,
-    get length() { return map.size; },
-  };
-  (globalThis as Record<string, unknown>).sessionStorage = store;
-  return { store, map };
-}
-
-function noSession() {
-  delete (globalThis as Record<string, unknown>).sessionStorage;
-}
+import { fakeSession, noSession } from './fake_session.ts';
 
 test('fresh means younger than the hour the server keeps an upload', () => {
   const now = 1_700_000_000_000;
