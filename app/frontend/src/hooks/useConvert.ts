@@ -24,6 +24,8 @@ export interface ConvertRequest {
   prompt?: string;
   codegen: CodegenMode;
   model: ModelChoice;
+  /** Peak level the snippet is brought to (dBFS), see lib/wav.ts. */
+  peakDb: number;
   /** Only needed when the upload is not through: then we cut here. */
   audioBuffer?: AudioBuffer | null;
   maxWavBytes: number;
@@ -48,6 +50,7 @@ export function useConvert() {
           prompt: req.prompt || undefined,
           codegen: req.codegen,
           model: req.model,
+          peakDb: req.peakDb,
           snippet: { selStartSec: req.selection.start, selEndSec: req.selection.end },
         });
         return null;
@@ -57,7 +60,7 @@ export function useConvert() {
       setPreparing(true);
       try {
         const samples = await sliceAndResample(req.audioBuffer, req.selection.start, req.selection.end);
-        const wav = encodeWavPcm16Mono(samples, TARGET_SAMPLE_RATE);
+        const wav = encodeWavPcm16Mono(samples, TARGET_SAMPLE_RATE, req.peakDb);
         if (wav.byteLength > req.maxWavBytes) return { code: 'payload_too_large', message: '' };
         createJob(
           {
@@ -65,6 +68,7 @@ export function useConvert() {
             prompt: req.prompt || undefined,
             codegen: req.codegen,
             model: req.model,
+            peakDb: req.peakDb,
             snippet: {
               selStartSec: req.selection.start,
               selEndSec: req.selection.end,
