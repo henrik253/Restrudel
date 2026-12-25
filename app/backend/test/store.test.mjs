@@ -68,6 +68,16 @@ function song(store, { age = 0, bytes = 128_044 } = {}) {
   return id;
 }
 
+/** A data folder as a killed server leaves it: these conversions are in it, and none of them is finished. */
+async function leftBehind(...jobs) {
+  const dir = tempDir();
+  const store = openStore({ dataDir: dir }, notebook());
+  const job = (await startApp(null)).jobManager.createJob(request()); // only its fields are of interest
+  for (const fields of jobs) store.saveJob({ ...job, finishedAt: null, ...fields }, { clip: makeTestWav(4) });
+  store.close();
+  return dir;
+}
+
 /** A log that can be read. */
 function notebook() {
   const lines = [];
@@ -88,6 +98,18 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     assert.equal(visitor, null, 'after a restart a job belongs to nobody');
     const { visitor: _, abort: __, ...before } = job;
     assert.deepEqual(back, JSON.parse(JSON.stringify(before)));
+  });
+
+  it('goes on after those the GPU has already: it does not keep their results for ever', async () => {
+    const app = appIn(await leftBehind(
+      { id: 'waits', status: 'queued', startedAt: Date.now() - 2000 },
+      { id: 'at the GPU', status: 'transcribing', startedAt: Date.now() - 1000, gpuJob: 'gpu-1' },
+    ));
+    const asked = [];
+    app.jobManager.transcriber = { transcribe: async (wav, { gpuJob }) => { asked.push(gpuJob); return { events: [] }; } };
+    await started(app);
+    await until('both to be asked for', () => asked.length === 2);
+    assert.deepEqual(asked, ['gpu-1', null]);
   });
 
   it('is gone after its hour, from every file; the visitor\'s address was never there', async () => {
@@ -129,6 +151,21 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     assert.notDeepEqual(filesWith(dead, TRACES[0]), [], 'the log of the database still has it');
     closing(openStore({ dataDir: dead }, notebook())).sweep(0);
     for (const trace of TRACES) assert.deepEqual(filesWith(dead, trace), [], `"${trace}" is still there`);
+  });
+
+  it('is gone a minute later when somebody was reading the file, as `npm run stats` does', async () => {
+    const dir = tempDir();
+    const app = await startApp(dir);
+    const job = app.jobManager.createJob(request());
+    await ended(job);
+    const reader = new sqlite.DatabaseSync(join(dir, 'restrudel.db'), { readOnly: true });
+    reader.exec('BEGIN; SELECT * FROM steps');
+    job.finishedAt -= HOUR + 1;
+    app.jobManager.sweep();
+    assert.notDeepEqual(filesWith(dir, TRACES[0]), [], 'the reader is in the way');
+    reader.close();
+    app.jobManager.sweep();
+    for (const trace of TRACES) assert.deepEqual(filesWith(dir, trace), [], `"${trace}" is still there`);
   });
 
   it('keeps the snippet from the browser only while it is needed', async () => {
@@ -275,19 +312,13 @@ describe('without a disk that works, conversions still do', () => {
   });
 
   it('but one the server has died with does not go on when that cannot be written down', { skip: noSqlite }, async () => {
-    const dir = tempDir();
-    const store = openStore({ dataDir: dir }, notebook());
-    const job = (await startApp(null)).jobManager.createJob(request()); // only its fields are of interest
-    store.saveJob({ ...job, status: 'transcribing', gpuJob: 'gpu-1', finishedAt: null });
-    store.close();
-
-    const app = appIn(dir);
+    const app = appIn(await leftBehind({ id: 'one', status: 'transcribing', gpuJob: 'gpu-1' }));
     app.store.saveJob = () => false;
     const gpu = [];
     app.jobManager.transcriber = { transcribe: async () => gpu.push('asked'), cancel: (id) => gpu.push(`cancel ${id}`) };
     await started(app);
     // Uncounted it would be tried after every crash, for ever, and it may be the reason for them.
-    assert.equal(app.jobManager.get(job.id).error?.code, 'interrupted');
+    assert.equal(app.jobManager.get('one').error?.code, 'interrupted');
     assert.deepEqual(gpu, ['cancel gpu-1']);
   });
 
@@ -315,13 +346,14 @@ describe('the uploaded songs', { skip: noSqlite }, () => {
     app = await startApp(dir);
     assert.equal(app.uploads.count, 1);
     assert.equal(app.uploads.bytes, 128_044, 'it counts for the room on the disk');
-    app.uploads.config.uploads.ttlMs = HOUR / 4;
-    app.uploads.sweep();
-    assert.equal(app.uploads.count, 0, 'half of its hour was over before the restart');
+    await app.close();
+
+    app = await startApp(dir, { uploads: { dir: undefined, ttlMs: HOUR / 4 } });
+    assert.equal(app.uploads.count, 0, 'half of its hour was over before: too old now, and a start cleans up at once');
     await until('the file to go', () => !existsSync(path));
     await app.close();
     app = await startApp(dir);
-    assert.equal(app.uploads.count, 0);
+    assert.equal(app.uploads.count, 0, 'it is off the list, too');
   });
 
   it('are used again: the hour begins anew, also on the disk', async () => {
