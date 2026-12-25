@@ -21,7 +21,7 @@ const HOUR = 60 * 60 * 1000;
 async function startApp(dataDir, overrides = {}) {
   const app = createApp(testConfig({
     dataDir,
-    uploads: { ...loadConfig({}).uploads, dir: undefined },
+    uploads: { dir: undefined }, // the one in `dataDir`
     transcriber: 'mock',
     defaultCodegen: 'm2s',
     ...fakeM2S(),
@@ -61,7 +61,7 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
   it('comes back as it was; a new field is kept, or left out on purpose', async () => {
     const dir = tempDir();
     let app = await startApp(dir);
-    const job = app.jobManager.createJob(request({ bpmHint: 98, model: 'base' }));
+    const job = app.jobManager.createJob(request({ bpmHint: 98, model: 'base', peakDb: -6 }));
     await ended(job);
     assert.equal(job.status, 'done', JSON.stringify(job.error));
     await app.close();

@@ -1,4 +1,5 @@
 // helpers.mjs — shared test utilities.
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -58,6 +59,14 @@ export function testConfig(overrides = {}) {
     ...overrides,
     llm: { ...config.llm, ...(overrides.llm ?? {}) },
     limits: { ...config.limits, ...(overrides.limits ?? {}) },
+    // A folder of its own for every app: UploadStore.close() removes the whole
+    // folder, and on the shared default the test files, which run at the same
+    // time, delete each other's uploads in the middle of a job.
+    uploads: {
+      ...config.uploads,
+      dir: join(tmpdir(), `restrudel-uploads-${randomUUID()}`),
+      ...(overrides.uploads ?? {}),
+    },
     runpod: { ...config.runpod, ...(overrides.runpod ?? {}) },
     m2s: { ...config.m2s, ...(overrides.m2s ?? {}) },
   };

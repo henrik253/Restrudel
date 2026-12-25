@@ -74,7 +74,7 @@ const SCHEMA = [
  * What the visitor asked for. A new option of a conversion belongs in this list,
  * otherwise a restart forgets it (test/store.test.mjs notices).
  */
-const REQUEST = ['prompt', 'codegen', 'model', 'bpmHint', 'snippet', 'source'];
+const REQUEST = ['prompt', 'codegen', 'model', 'peakDb', 'bpmHint', 'snippet', 'source'];
 
 const orNull = (value) => value ?? null; // `undefined` cannot be written
 const whole = (value) => (Number.isFinite(value) ? Math.round(value) : null);

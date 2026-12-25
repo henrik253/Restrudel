@@ -675,6 +675,33 @@ Work packages, in dependency order:
         because they touch the same files. The page is a test page, not a
         replacement; `index.html` stays the app.
 
+- [x] **A15 — The right level for the model** (pull request 15 from July 2026,
+      brought onto today's code 2026-12-25; active on the server after the next
+      deploy):
+  - [x] **Loud songs are no longer cut off.** Decoding a loud master gives
+        samples beyond full scale. Written straight to 16 bit, their tops were
+        flattened, and the model read the distortion as notes. The cut now stays
+        in float, and one linear gain brings the loudest sample to −1 dBFS
+        before it is rounded. A quiet selection is raised too, by at most 20 dB,
+        so near-silence does not become loud noise. The server
+        (`lib/audio.mjs`) and the browser (`lib/wav.ts`, when it cuts itself)
+        follow the same rule; a test compares their files byte by byte.
+  - [x] **"Input level" in the Developer part**, −24 to 0 dBFS, to hear how the
+        level changes the result. The waveform and the preview follow it.
+  - [x] ffmpeg now hands over bare samples instead of a WAV file. Older versions
+        write a different header for float WAVs (`WAVE_FORMAT_EXTENSIBLE`), and
+        with such a version every conversion would have ended in an error.
+  - [x] Found on the way: on a phone the whole page scrolled sideways, because
+        the zoom slider stuck out of its card.
+  - [x] Every test app has an upload folder of its own; on the shared one, test
+        files that ran at the same time deleted each other's uploads.
+  - [x] Proof: 129 backend tests, 60 frontend tests, and the browser run `level`:
+        with the slider at −12 and at −6 the snippet that reached the GPU peaked
+        at −12.0 and −6.0 dBFS, once cut by the server and once by the browser.
+        Eleven deliberate breaks of the rule, each one noticed.
+  - [ ] Not measured yet: how much better the transcription gets. That is the
+        first comparison for the command line (architecture step 8).
+
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
 > Track B closes the gap — the architecture doesn't change either way.
