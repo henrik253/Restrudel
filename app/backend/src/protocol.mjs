@@ -12,7 +12,13 @@ export const MSG = {
   JOB_REGENERATE: 'job.regenerate',
   JOB_CANCEL: 'job.cancel',
   JOB_SUBSCRIBE: 'job.subscribe',
+  // Is this socket still alive? A browser cannot send a WebSocket ping frame,
+  // so the page asks in a text frame every 25 s and expects PONG back. No
+  // answer means the connection died silently (a locked phone, a proxy that
+  // dropped an idle socket) and the page reconnects and subscribes again.
+  PING: 'ping',
   // server -> client
+  PONG: 'pong',
   HELLO: 'hello',
   JOB_ACCEPTED: 'job.accepted',
   JOB_STATUS: 'job.status',

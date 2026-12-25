@@ -233,11 +233,18 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
       }
       case MSG.JOB_CANCEL:
         return jobManager.cancel(jobId);
+      // Costs nothing and counts against no limit: the answer is the whole
+      // point (the page measures whether anything comes back at all).
+      case MSG.PING:
+        return send(ws, { type: MSG.PONG });
       case MSG.JOB_SUBSCRIBE: {
         const job = jobManager.get(jobId);
         if (!job) {
           return send(ws, { type: MSG.JOB_ERROR, requestId, jobId, code: ERR.JOB_NOT_FOUND, message: 'job not found (it may have expired)' });
         }
+        // The page is holding this job again — on a new socket after a reload,
+        // or on the same one after a reconnect. Subscribing never starts work
+        // and never counts a conversion; it only asks for the state again.
         state.activeJobId = job.id;
         subscribe(ws, jobId);
         for (const m of stateMessages(job)) send(ws, m);

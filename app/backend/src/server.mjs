@@ -37,19 +37,29 @@ function readBody(req, maxBytes) {
     const chunks = [];
     let size = 0;
     let over = false;
+    let done = false;
+    const settle = (fn, value) => { if (!done) { done = true; fn(value); } };
     req.on('data', (c) => {
-      if (over) return;
+      if (over || done) return;
       size += c.length;
       if (size > maxBytes) {
         over = true;
         chunks.length = 0; // release what we already buffered
-        reject(tooLarge());
+        settle(reject, tooLarge());
         return;
       }
       chunks.push(c);
     });
-    req.on('end', () => { if (!over) resolve(Buffer.concat(chunks)); });
-    req.on('error', reject);
+    req.on('end', () => { if (!over) settle(resolve, Buffer.concat(chunks)); });
+    req.on('error', (e) => settle(reject, e));
+    // A reload or a closed tab in the middle of an upload ends the request
+    // without 'end' and usually without 'error'. Without this the promise
+    // never settles, and the upload slot it holds is lost for good — four
+    // reloads during an upload and nobody can upload anything any more.
+    req.on('close', () => {
+      chunks.length = 0;
+      settle(reject, Object.assign(new Error('upload was interrupted'), { code: 'upload_aborted' }));
+    });
   });
 }
 
@@ -138,6 +148,8 @@ export function createApp(config) {
         })
         .catch((e) => {
           const code = e.code ?? 'internal';
+          // Nobody is listening any more; writing would only throw.
+          if (code === 'upload_aborted' || res.writableEnded || res.destroyed) return;
           const status = code === 'payload_too_large' ? 413
             : code === 'unsupported_media' || code === 'invalid_media' ? 415 : 500;
           if (status === 500) log.warn(`upload failed: ${e.message}`);
