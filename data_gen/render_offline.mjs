@@ -8,6 +8,7 @@
 // Usage:
 //   node render_offline.mjs --file song.js --out song.wav [--cycles 8] [--sr 44100] [--cps 0.5]
 //   node render_offline.mjs --code 'note("c3 e3").s("sawtooth")' --out out.wav
+//   node render_offline.mjs --file song.js --samples URL,URL    (other sample maps instead of the usual two banks)
 //
 // Tempo: the song's own setcpm()/setcps() is honored when present (else 0.5
 // cps); pass --cps to force one. Evaluation (incl. `$:` voices and
@@ -45,9 +46,15 @@ for (const cls of [webaudio.AudioScheduledSourceNode, webaudio.OscillatorNode, w
 globalThis.window ??= { addEventListener() {}, removeEventListener() {}, postMessage() {} };
 globalThis.document ??= { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
 
-const { setAudioContext, registerSynthSounds, registerZZFXSounds, samples, superdough, loadWorklets } = await import(
-  'superdough'
-);
+const {
+  setAudioContext,
+  setMaxPolyphony,
+  registerSynthSounds,
+  registerZZFXSounds,
+  samples,
+  superdough,
+  loadWorklets,
+} = await import('superdough');
 const { evalStrudel } = await import('./strudel_eval.mjs');
 
 const { values: args } = parseArgs({
@@ -60,6 +67,7 @@ const { values: args } = parseArgs({
     ch: { type: 'string', default: '2' }, // 1 = mono mixdown (e.g. training data)
     cps: { type: 'string' }, // force a tempo; default: song's setcpm/setcps, else 0.5
     tail: { type: 'string', default: '2' }, // seconds of release/reverb tail
+    samples: { type: 'string' }, // comma-separated sample maps, loaded instead of the usual two banks
   },
 });
 
@@ -77,6 +85,10 @@ const duration = cycles / cps + tail;
 
 const ctx = new webaudio.OfflineAudioContext(channels, Math.ceil(duration * sampleRate), sampleRate);
 setAudioContext(ctx);
+// Beyond 128 sounds superdough stops the oldest ones, for the sake of a live
+// performance. Here every event is there before the first one is heard, so that
+// would silence notes in the middle of a song that has more events than that.
+setMaxPolyphony(1_000_000);
 
 // Sounds: synths (sawtooth, square, ...) + the sample banks the corpus uses.
 await registerSynthSounds();
@@ -86,8 +98,11 @@ try {
 } catch (e) {
   console.warn('worklets unavailable, continuing without:', e.message);
 }
-await samples('github:tidalcycles/dirt-samples'); // bd/sd/hh/cp defaults
-await samples('https://raw.githubusercontent.com/felixroos/dough-samples/main/tidal-drum-machines.json'); // .bank("RolandTR909") etc.
+const sampleMaps = args.samples?.split(',') ?? [
+  'github:tidalcycles/dirt-samples', // bd/sd/hh/cp defaults
+  'https://raw.githubusercontent.com/felixroos/dough-samples/main/tidal-drum-machines.json', // .bank("RolandTR909") etc.
+];
+for (const map of sampleMaps) await samples(map);
 
 const haps = pattern.queryArc(0, cycles).filter((h) => h.hasOnset());
 console.log(
