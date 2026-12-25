@@ -46,11 +46,16 @@ export function createLlmClient(config) {
     };
   }
 
-  // Claude Code headless fallback — uses the local login, same model.
+  // Claude Code headless fallback — uses the local login, same model. The prompt
+  // contains the visitor's guidance, so the CLI starts with no tools (it cannot
+  // read files or run commands) and in safe mode (it does not know your CLAUDE.md
+  // or MCP servers): all it can do is write text.
   return {
     async complete(system, prompt, { signal } = {}) {
-      const { stdout } = await runCommand('claude', ['-p', '--model', model], {
-        input: `${system}\n\n${prompt}`,
+      const args = ['-p', '--model', model, '--tools', '', '--safe-mode', '--system-prompt', system];
+      const { stdout } = await runCommand('claude', args, {
+        env: process.env, // the login can be in there
+        input: prompt,
         timeoutMs,
         signal,
       });

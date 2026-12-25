@@ -27,6 +27,11 @@ export class UploadStore {
     return this.#entries.size;
   }
 
+  /** Bytes on disk, all uploads together. */
+  get bytes() {
+    return [...this.#entries.values()].reduce((sum, e) => sum + e.bytes, 0);
+  }
+
   /**
    * Persist an uploaded track and probe it.
    * @throws {{code: 'payload_too_large'|'unsupported_media'}}

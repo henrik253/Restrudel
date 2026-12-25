@@ -1,4 +1,5 @@
 // ErrorBanner — one consistent place for problems, in plain language.
+import { useEffect, useRef } from 'react';
 import styles from './ErrorBanner.module.css';
 
 const FRIENDLY: Record<string, string> = {
@@ -17,18 +18,25 @@ const FRIENDLY: Record<string, string> = {
   cancelled: 'Conversion cancelled.',
 };
 
+// The server's own sentence says how long to wait, so it is the better text.
+const SERVER_WORDS = new Set(['rate_limited', 'server_busy']);
+
 export function ErrorBanner({
-  code,
-  message,
+  error,
   onDismiss,
 }: {
-  code: string;
-  message: string;
+  error: { code: string; message: string };
   onDismiss: () => void;
 }) {
-  const friendly = FRIENDLY[code];
+  const { code, message } = error;
+  const friendly = SERVER_WORDS.has(code) ? message : FRIENDLY[code];
+  const banner = useRef<HTMLDivElement>(null);
+  // "Regenerate" is far below this banner: without scrolling, a refusal looks as if nothing happened.
+  useEffect(() => {
+    if (SERVER_WORDS.has(error.code)) banner.current?.scrollIntoView({ block: 'center' });
+  }, [error]);
   return (
-    <div className={styles.banner} role="alert">
+    <div className={styles.banner} role="alert" ref={banner}>
       <span>
         {friendly ?? 'Something went wrong.'}
         {!friendly && message ? <span className={styles.detail}> {message}</span> : null}

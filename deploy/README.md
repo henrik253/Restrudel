@@ -33,13 +33,39 @@ the result.
 # from your machine: sync the code, then re-run the script on the server
 rsync -avz --delete --exclude '.git' --exclude 'node_modules' --exclude '.venv' \
   --exclude 'models' --exclude 'datasets' --exclude 'dataset' --exclude 'runs' \
-  --exclude '*.wav' --exclude '*.mp3' --exclude '.claude' \
+  --include 'app/frontend/public/examples/*.mp3' \
+  --exclude '*.wav' --exclude '*.mp3' --exclude '.claude' --exclude '.env' \
   ./ user@server:/home/user/restrudel/
 ssh user@server 'cd restrudel && sudo DOMAIN=your.domain.com ./deploy/setup_server.sh'
 ```
 
-(`--delete` mirrors code but leaves the excluded, server-installed dirs —
-`node_modules`, `.venv` — untouched.)
+(`--delete` mirrors code but leaves everything excluded untouched: the
+server-installed dirs `node_modules` and `.venv`, and the server's own
+`app/backend/.env` with the keys.)
+
+## Limits
+
+Every conversion costs GPU and LLM time, so the backend limits how much is used.
+A visitor is a network address (IPv6: the /64 network). Counts live in memory and
+are never logged; a restart sets them to zero.
+
+| what | default | variable in `app/backend/.env` |
+|---|---|---|
+| conversions per visitor and hour | 20 | `LIMIT_CONVERSIONS_PER_HOUR` |
+| regenerations per visitor and hour | 40 | `LIMIT_REGENERATIONS_PER_HOUR` |
+| uploads per visitor and hour | 30 | `LIMIT_UPLOADS_PER_HOUR` |
+| conversions per day, all visitors | 300 | `LIMIT_CONVERSIONS_PER_DAY` |
+| regenerations per day, all visitors | 600 | `LIMIT_REGENERATIONS_PER_DAY` |
+| running at once: all / one visitor | 8 / 3 | – (`config.mjs`) |
+| uploads arriving at once / stored | 4 / 2 GB | – (`config.mjs`) |
+
+- Lower the two daily numbers if the bill is too high; `0` closes the demo.
+- The backend counts requests, not dollars. Set a **spending limit at RunPod and
+  at Anthropic** as well: that is the only hard stop.
+- The visitor's address comes from Caddy (`X-Forwarded-For`), so the backend
+  listens on 127.0.0.1 only. If you ever put another proxy in front of Caddy
+  (Cloudflare, for example), change `visitorOf` in `src/limits.mjs` too: it would
+  take all visitors for one.
 
 ## Operations
 

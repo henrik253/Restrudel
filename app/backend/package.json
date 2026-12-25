@@ -5,13 +5,16 @@
   "type": "module",
   "description": "Restrudel WebSocket backend: audio snippet -> note events -> Strudel code",
   "scripts": {
-    "dev": "node --watch src/server.mjs",
+    "dev": "LIMITS=off node --watch src/server.mjs",
     "start": "node src/server.mjs",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.57.0",
+    "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
     "@tonejs/midi": "^2.0.28",
-    "ws": "^8.18.0"
+    "esbuild": "^0.28.2",
+    "quickjs-emscripten-core": "^0.32.0",
+    "ws": "^8.23.4"
   }
 }

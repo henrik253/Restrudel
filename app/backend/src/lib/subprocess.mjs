@@ -1,7 +1,14 @@
 // subprocess.mjs — shared child-process runner: stdin input, timeout kill,
-// abort-signal kill, stderr tail in errors. Used by the local transcriber,
-// the LLM CLI fallback, and the Strudel validation worker.
+// abort-signal kill, stderr tail in errors. Used by ffmpeg, the local
+// transcriber, MIDI-To-Strudel, the LLM CLI fallback, and the sandbox.
 import { spawn } from 'node:child_process';
+
+/** Our environment without the API keys: no helper program needs them. */
+function envWithoutSecrets() {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([name]) => !/KEY|TOKEN|SECRET|PASSWORD/i.test(name)),
+  );
+}
 
 /**
  * @param {string} cmd
@@ -9,12 +16,13 @@ import { spawn } from 'node:child_process';
  * @param {{cwd?: string, env?: object, input?: string|Buffer, timeoutMs?: number,
  *          signal?: AbortSignal, onStderrLine?: (line: string) => void,
  *          encoding?: 'utf8'|'buffer'}} [opts]
+ *   env defaults to ours without the API keys.
  *   encoding 'buffer' keeps stdout as a Buffer — required for binary output
  *   (e.g. ffmpeg writing a WAV to stdout), which string concatenation corrupts.
  * @returns {Promise<{stdout: string|Buffer, stderr: string}>}
  */
 export function runCommand(cmd, args, opts = {}) {
-  const { cwd, env, input, timeoutMs = 120_000, signal, onStderrLine, encoding = 'utf8' } = opts;
+  const { cwd, env = envWithoutSecrets(), input, timeoutMs = 120_000, signal, onStderrLine, encoding = 'utf8' } = opts;
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     const binary = encoding === 'buffer';
@@ -65,6 +73,9 @@ export function runCommand(cmd, args, opts = {}) {
       resolve({ stdout: binary ? Buffer.concat(chunks) : stdout, stderr });
     });
 
+    // A program that ends before it has read its input breaks the pipe. The exit
+    // code already reports that; without a listener it would end our process.
+    child.stdin.on('error', () => {});
     if (input !== undefined) child.stdin.end(input);
     else child.stdin.end();
   });

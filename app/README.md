@@ -26,8 +26,8 @@ stage re-runs, so it is fast and costs no GPU/transcription time.
 ## Prerequisites
 
 - Node ≥ 20 and `npm install` run in **`data_gen/`** once (installs `@strudel/*`
-  and the kabelsalat patch) — the backend validates generated code by importing
-  `data_gen/strudel_eval.mjs` in a worker.
+  and the kabelsalat patch) — the backend packs `data_gen/strudel_eval.mjs` and
+  the engine into the sandbox in which it validates generated code.
 - For `TRANSCRIBER=local`: the repo `.venv` and `models/` (YourMT3) checkouts
   (see `scripts/fetch_yourmt3.py`).
 - For real code generation: `ANTHROPIC_API_KEY` in `app/backend/.env`, or a
@@ -76,9 +76,19 @@ progress UI.
   `scripts/midi_to_strudel.py` — per-voice 16th-note grid text, system prompt
   with measured corpus priors (`analysis/results/`), the user's guidance
   spliced in as a style-only block, engine validation + event-density gate
-  with up to 3 feedback retries. Validation executes LLM output in a
-  **killable child process** (30 s timeout) because it is arbitrary JS — this
-  is hang isolation, not a security sandbox.
+  with up to 3 feedback retries. The `claude` CLI fallback runs without tools
+  and in safe mode, because the visitor's guidance is part of its prompt.
+- **Sandbox** ([src/sandbox/](backend/src/sandbox/)): validation *executes* what
+  the LLM wrote, and the visitor's guidance influences that. The code therefore
+  runs in QuickJS, a JavaScript engine compiled to WebAssembly, where it finds
+  the Strudel engine and nothing else: no files, network, environment or
+  processes, at most 128 MB. Around it is a child process with an empty
+  environment and Node's permission flag, killed after 30 s. Never evaluate
+  generated code anywhere else on the server.
+- **Limits** ([src/limits.mjs](backend/src/limits.mjs)): per visitor (network
+  address) and for all visitors together, see the table in
+  [deploy/README.md](../deploy/README.md#limits). `npm run dev` switches them
+  off.
 - Tests: `npm test` (needs `data_gen/node_modules`; in a git worktree the
   tests fall back to the main checkout's `data_gen` automatically).
 

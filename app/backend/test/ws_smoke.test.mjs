@@ -187,3 +187,21 @@ test('codegen mode is selectable per job and per regenerate', {
     app.close();
   }
 });
+
+test('an invalid or oversized frame ends only its own connection', async () => {
+  const { app, port } = await startApp({ limits: { maxPayloadBytes: 1000 } });
+  const { ws: other, inbox } = await openSocket(port);
+  const invalid = Buffer.from([0xf2, 0x80, 0, 0, 0, 0]); // reserved bits are set
+  for (const breakIt of [(ws) => ws._socket.write(invalid), (ws) => ws.send(Buffer.alloc(1001))]) {
+    const { ws } = await openSocket(port);
+    ws.on('error', () => {});
+    breakIt(ws);
+    await once(ws, 'close');
+  }
+  assert.equal((await fetch(`http://127.0.0.1:${port}/healthz`)).status, 200);
+  const from = inbox.all.length;
+  other.send(JSON.stringify({ type: 'job.subscribe', jobId: 'unknown' }));
+  assert.equal((await inbox.next(() => true, { from })).type, 'job.error', 'the other visitor is still served');
+  other.close();
+  app.close();
+});

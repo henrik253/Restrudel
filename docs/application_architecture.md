@@ -128,8 +128,12 @@ user-facing).
 - Personal server: `docker-compose` (backend + reverse proxy, e.g. Caddy for
   HTTPS); frontend built to static files served by the proxy.
 - Secrets: RunPod API key + endpoint ID in server env only.
-- Limits: max upload size, max interval length (~60 s), per-IP rate limit —
-  every conversion costs real GPU cents.
+- Limits (implemented 2026-12-23, roadmap A11): max upload size and interval
+  length, conversions/regenerations/uploads per visitor and per day, running
+  jobs — every conversion costs real GPU cents. Defaults:
+  [deploy/README.md](../deploy/README.md#limits).
+- Generated code is untrusted input: the backend evaluates it only in the
+  sandbox (`app/backend/src/sandbox/`, see [app/README.md](../app/README.md)).
 
 ## Latency & cost budget (expectation-setting)
 - Warm request: interval cut (<1 s) + inference (~5–30 s for 8–16 bars) +

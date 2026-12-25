@@ -162,7 +162,7 @@ export default function App() {
       <main className={styles.page}>
         {error && (
           <div className={styles.idleError}>
-            <ErrorBanner code={error.code} message={error.message} onDismiss={() => { setLocalError(null); setErrorDismissed(true); }} />
+            <ErrorBanner error={error} onDismiss={() => { setLocalError(null); setErrorDismissed(true); }} />
           </div>
         )}
         <DropZone onFile={onFile} />
@@ -190,8 +190,7 @@ export default function App() {
 
       {error && (
         <ErrorBanner
-          code={error.code}
-          message={error.message}
+          error={error}
           onDismiss={() => {
             setLocalError(null);
             setErrorDismissed(true);
