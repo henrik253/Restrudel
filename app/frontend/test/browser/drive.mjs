@@ -21,7 +21,9 @@
 //   {read:"label"}                        write stage/job/upload/text into the log
 //   {gpu:"text"}                          the last snippet that reached the fake GPU
 //                                         must say this (its line in <out>/gpu.log)
-//   {hears:{events:[...]}}                from now on the fake GPU hears these notes
+//   {polls:60}                            from now on the fake GPU is asked so often
+//                                         before it is done (0: at the next question)
+//   {hears:{events:[...]}}                from now on it hears these notes
 //                                         ({events:[]}: none; null: its own four)
 //   {breaks:"FAILED"}                     from now on it breaks off instead, or runs
 //                                         out of time ("TIMED_OUT"; null: it works)
@@ -210,6 +212,10 @@ try {
       const r = await evaluate(step.run);
       report.steps.push(`run ${step.run.slice(0, 60)} -> ${JSON.stringify(r.value ?? r.error)}`);
     }
+    if ('polls' in step) {
+      gpu('gpu_polls', String(step.polls));
+      report.steps.push(`the GPU is done after ${step.polls} questions`);
+    }
     if ('hears' in step) {
       gpu('gpu_notes.json', step.hears && JSON.stringify(step.hears));
       report.steps.push(`the GPU hears ${step.hears ? `${step.hears.events.length} notes` : 'its own four notes'}`);
@@ -225,7 +231,7 @@ try {
     }
     if (step.tap) {
       const where = await evaluate(
-        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e)return null;const b=e.getBoundingClientRect(),v=visualViewport;return [b.left+b.width/2-v.offsetLeft,b.top+b.height/2-v.offsetTop]})()`,
+        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e?.getClientRects().length)return null;const b=e.getBoundingClientRect(),v=visualViewport;return [b.left+b.width/2-v.offsetLeft,b.top+b.height/2-v.offsetTop]})()`,
       );
       if (!where.value) throw new Error(`nothing to tap for ${step.tap}`);
       place = where.value;

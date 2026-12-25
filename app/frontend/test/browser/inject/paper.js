@@ -6,7 +6,11 @@ window.paper = {
   stage: () => document.querySelector('main')?.dataset.stage,
   /** Can one read this on the page right now? */
   says: (text) => document.body.innerText.includes(text),
-  can: (selector) => document.querySelector(selector)?.disabled === false,
+  /** Is this button there, and does it work? */
+  can: (selector) => {
+    const button = document.querySelector(selector);
+    return button?.disabled === false && button.getClientRects().length > 0;
+  },
   code: () => (document.querySelector('.sheet.typed .cm-content') ?? document.querySelector('.sheet pre')).innerText,
 };
 const small = setInterval(() => {

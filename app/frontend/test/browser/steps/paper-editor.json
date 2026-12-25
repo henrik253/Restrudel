@@ -11,7 +11,7 @@
  {"read":"code","save":"paper-editor-1.jpg"},
  {"tap":".sheet.typed .cm-line:last-child"},
  {"key":"Ctrl+End"},
- {"type":"("},
+ {"type":"]"},
  {"until":"paper.says('Strudel says:')","timeout":60000,"label":"a mistake is named"},
  {"read":"mistake","save":"paper-editor-2.jpg"},
  {"key":"Backspace"},

@@ -278,7 +278,7 @@ function go(where) {
 function home() { full = false; stop(); go('home'); try { if (history.state === 'tool') history.back(); } catch { } }
 addEventListener('popstate', () => { if (mode !== 'home') { full = false; stop(); go('home'); } }); $$('[data-home]').forEach((b) => b.addEventListener('click', home));
 $$('[data-tool], #open').forEach((b) => b.addEventListener('click', () => { jump(0); quietly(mode === 'home' ? $('.own') : $('#title')); }));
-$('#halt').addEventListener('click', () => { asked = null; converter.stop(); stop(); go('pick'); });      // one step back, and the marked part is still marked
+$('#halt').addEventListener('click', () => { asked = null; halted = true; converter.stop(); stop(); go('pick'); });      // one step back, and the marked part is still marked
 // one tap on an example: its drawing, its music and its code. The second tap stops it
 const mods = { fast: false, back: false, synth: false }, tidy = () => { for (const k in mods) mods[k] = false; own = false; };
 function choose(id, b) { if (b?.classList.contains('live')) return stop(); if (!inTool()) jump(0); starter = b ?? starter; stop(); tidy(); edit(id); go('play'); start(shown); }
@@ -380,8 +380,8 @@ function waiting(stamp) {
 // the wave of the marked part, bar by bar, for the drawing
 function ownWave() { const n = rays(), q = form.plan.slice(), half = Math.max(.2, (place.half - 8) / (Math.min(W, H) / 2)), high = Math.min(.46, half * .5), v = Array.from({ length: n }, (_, i) => { const t0 = (a + len * i / n) * 20, t1 = (a + len * (i + 1) / n) * 20; let m = .02; for (let k = Math.floor(t0); k <= t1 && k < mine.env.length; k++) m = Math.max(m, mine.env[k]); return m; }), top = Math.max(...v); for (let i = 0; i < n; i++) { const x = -half + 2 * half * (i + .5) / n, h = .02 + high * v[i] / top; q.set([x, -h, x, h], i * 4); } flower?.setPlan(q); }
 const later = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
-// asked: the part that is to be converted as soon as the converter is free. told: what the visitor has already seen, or has let go of
-let asked = null; const told = { problem: null, piece: null, step: null, since: 0 }, folding = (at) => mode === 'fold' && wait.at === at;
+// asked: the part that is to be converted as soon as the converter is free. halted: the visitor has stopped it, only the converter does not know it yet. told: what the visitor has already seen, or has let go of
+let asked = null, halted = false; const atWork = (c) => c.working && !halted, told = { problem: null, piece: null, step: null, since: 0 }, folding = (at) => mode === 'fold' && wait.at === at;
 $('#convert').addEventListener('click', () => { if (!mine) return; asked = { start: a, end: a + len }; const c = player.ready(); fold(); ask(); pen?.load(c); });
 function ask() { if (!asked || converter.getState().working) return; const part = asked; asked = null; converter.convert(part, mine.buffer); }
 // from here on the picture moves by itself, for as long as the work takes
@@ -393,7 +393,7 @@ function mark(i) { for (const l of $$('.folds')) [...l.children].forEach((x, k) 
 // Everything the converter has to say arrives here: how far it is, what went wrong, and the new piece
 function heed() {
   const c = converter.getState(), { dataset } = $('main'); dataset.stage = c.stage; dataset.job = c.job; dataset.upload = c.sending === null ? '' : c.sending.toFixed(2); dataset.restored = +back;
-  if (returns) setTimeout(comeBack, 55); $('#sent').hidden = c.sending === null; $('#sent').style.setProperty('--sent', c.sending ?? 0); $('#convert').disabled = !c.connected; goOnLine(c);
+  if (!c.working) halted = false; if (returns) setTimeout(comeBack, 55); $('#sent').hidden = c.sending === null; $('#sent').style.setProperty('--sent', c.sending ?? 0); $('#convert').disabled = !c.connected; goOnLine(c);
   const cut = !c.connected && performance.now() > 3000; if ($('#cut').hidden === cut) { $('#cut').hidden = !cut; findRoom(); }
   if (mode !== 'fold' || wait.ends === wait.at) return;
   if (c.problem !== told.problem) { told.problem = c.problem; if (c.problem) { asked = null; stop(); go('pick'); return complain(c.problem); } }
@@ -430,10 +430,10 @@ let back = false, brings = false, returns = false; try { returns = (sessionStora
 const line = $('#goon'); line.addEventListener('click', () => { if (taking) return; player.ready(); returns = false; goOn(); });
 function goOnLine(c) {
   const it = c.file && called(c.file), known = it && mine?.file === c.file; line.hidden = !it || mode !== 'home';
-  line.lastElementChild.textContent = brings || returns ? `Bringing back ${it}` : taking ? `Reading ${it}` : c.working ? `${it} is being converted` : c.piece && c.piece !== told.piece ? `${it} is ready` : `Go on with ${it}`;
-  $('#back').textContent = known && c.working ? 'Back to the conversion' : known && c.piece ? 'Back to the code' : 'Back';
+  line.lastElementChild.textContent = brings || returns ? `Bringing back ${it}` : taking ? `Reading ${it}` : atWork(c) ? `${it} is being converted` : c.piece && c.piece !== told.piece ? `${it} is ready` : `Go on with ${it}`;
+  $('#back').textContent = known && atWork(c) ? 'Back to the conversion' : known && c.piece ? 'Back to the code' : 'Back';
 }
-$('#back').addEventListener('click', () => { const c = converter.getState(); if (mine?.file === c.file && (c.working || c.piece)) goOn(); else home(); });
+$('#back').addEventListener('click', () => { const c = converter.getState(); if (mine?.file === c.file && (atWork(c) || c.piece)) goOn(); else home(); });
 // the song comes from this device, its conversion from the server: both must be there first
 function comeBack() { const c = converter.getState(); if (!returns || !c.file || !c.connected || c.stage === 'restoring') return; returns = false; goOn(); }
 async function goOn() {
@@ -445,7 +445,7 @@ async function goOn() {
     mine = { name: called(f), file: f, buffer, length: buffer.duration }; mine.env = envelope(mine); $('#song').textContent = mine.name; view = 0; back = true;
   }
   const c = converter.getState(); if (!inTool()) jump(0);
-  if (c.part) { a = c.part.start; len = c.part.end - a; } if (c.working) return fold();
+  if (c.part) { a = c.part.start; len = c.part.end - a; } if (atWork(c)) return fold();
   if (!c.piece) { go('pick'); if (c.problem) complain(c.problem); return; }
   tidy(); own = original = true; if (mine.piece !== c.piece) prepare(c.piece); told.piece = c.piece; show(false); if (pen && !mine.piece.written && await pen.load(player.ready()) && mine?.piece === c.piece) await readCode();
 }

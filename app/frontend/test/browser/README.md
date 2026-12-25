@@ -100,13 +100,13 @@ lived through it and only its socket had to come back.
 ## Steps the driver understands
 
 `{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{signal}` `{tap}` `{type}`
-`{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}` `{hears}` `{breaks}`
-`{reload}` `{save}` `{wait}` — the list with its arguments is at the top of
-`drive.mjs`. `signal` ends the backend that `backend.sh` has started. `hears`
-says which notes the fake GPU finds, and `breaks` lets it fail. `inject` puts a
-small script from `inject/` in front
-of the page's own, for what a fast machine never shows: answers that take a
-second, a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
+`{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}` `{polls}` `{hears}`
+`{breaks}` `{reload}` `{save}` `{wait}` — the list with its arguments is at the
+top of `drive.mjs`. `signal` ends the backend that `backend.sh` has started.
+`polls` says how long the fake GPU works, `hears` which notes it finds, and
+`breaks` lets it fail. `inject` puts a small script from `inject/` in front of
+the page's own, for what a fast machine never shows: answers that take a second,
+a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
 (`Page.setWebLifecycleState`), which is as close to a locked phone as a desktop
 browser gets: `document.visibilityState` is `hidden`, the page's timers stop,
 and its socket dies without an `onclose` the page can act on. `show` wakes it
