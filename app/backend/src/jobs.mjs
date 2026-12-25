@@ -423,7 +423,7 @@ export class JobManager extends EventEmitter {
     }
     this.store.sweep({
       jobs: [...this.jobs.keys()],
-      answers: this.examples.keys,
+      answers: this.examples.kept,
       stepsBefore: now - this.config.numbersTtlMs,
     });
   }

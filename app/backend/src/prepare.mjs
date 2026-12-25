@@ -76,14 +76,16 @@ const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split
 if (isMain) {
   const { values, positionals } = parseArgs({ options: { again: { type: 'boolean', default: false } }, allowPositionals: true });
   const config = loadConfig();
-  const { songs } = new Examples({ config, log: { warn: (text) => console.error(text) } });
-  const chosen = positionals.length ? songs.filter((song) => positionals.includes(song.id.replace('example:', ''))) : songs;
-  if (!chosen.length) console.error(`No such example. There are: ${songs.map((s) => s.id.replace('example:', '')).join(', ') || 'none'}`);
-  let ready = 0;
+  const { songs, leftOut } = new Examples({ config, log: { warn: (text) => console.error(text) } });
+  const names = songs.map((song) => song.id.replace('example:', ''));
+  const unknown = positionals.filter((name) => !names.includes(name));
+  if (unknown.length) console.error(`No such example: ${unknown.join(', ')}. There are: ${names.join(', ') || 'none'}`);
+  const chosen = positionals.length ? songs.filter((_, i) => positionals.includes(names[i])) : songs;
+  let missing = positionals.length ? unknown.length : leftOut;
   for (const song of chosen) { // one after the other: the GPU does it like that anyway
     const { ok, text } = await prepare(`ws://127.0.0.1:${config.port}/ws`, song, values.again ? ANSWER.NEW : ANSWER.CURRENT);
     console.log(`${song.title}: ${text}`);
-    if (ok) ready += 1;
+    if (!ok) missing += 1;
   }
-  if (!chosen.length || ready < chosen.length) process.exitCode = 1;
+  if (missing) process.exitCode = 1;
 }

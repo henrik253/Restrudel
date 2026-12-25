@@ -8,7 +8,9 @@
 //     GPU, the language model or a wait. Everything else (another part, guidance,
 //     another model) is a conversion like any other.
 //   * An answer belongs to one recording, one part and one way to convert: its
-//     key. When the list or the file changes, the old answer goes.
+//     key. It goes when its song has another recording or part by now, or is off
+//     the list. A mistake takes none away: while a file is missing or the list
+//     cannot be read, an answer without a song stays.
 //   * An answer from an older converter stays until `npm run examples`
 //     (prepare.mjs) has asked for a new one.
 import { createHash } from 'node:crypto';
@@ -47,7 +49,7 @@ function problemWith({ id, title, file, seconds, part }) {
 
 /** For a job manager on its own, without a list. */
 export const NO_EXAMPLES = Object.freeze({
-  keys: [], get: () => null, keyOf: () => null, answer: () => null, keep: () => {},
+  kept: [], get: () => null, keyOf: () => null, answer: () => null, keep: () => {},
 });
 
 export class Examples {
@@ -57,6 +59,8 @@ export class Examples {
   #answers = new Map();
   #store;
   #log;
+  /** How many entries of the list cannot be used (the log says why); 1 when the list itself cannot be read. */
+  leftOut = 0;
 
   constructor({ config, store = NO_STORE, log }) {
     this.#store = store;
@@ -69,16 +73,19 @@ export class Examples {
       list = JSON.parse(readFileSync(config.examples.list, 'utf8'));
     } catch (e) {
       log?.warn(`no examples: ${e.message}`);
+      this.leftOut = 1;
     }
     for (const entry of list) {
       const path = join(config.examples.dir, String(entry.file));
       const problem = problemWith(entry) ?? (existsSync(path) ? null : `there is no ${path}`);
       if (problem) {
         log?.warn(`the example "${entry.id}" is left out: ${problem}`);
+        this.leftOut += 1;
         continue;
       }
       const { id, title, part, seconds } = entry;
       const content = createHash('sha256').update(readFileSync(path)).digest('hex').slice(0, 16);
+      const about = [id, content, ...part].join(' ');
       this.#songs.set(`example:${id}`, {
         id: `example:${id}`,
         path,
@@ -86,7 +93,8 @@ export class Examples {
         durationSec: seconds,
         title,
         part,
-        key: [id, content, ...part, ...Object.values(USUAL), ...by].join(' '),
+        about,
+        key: [about, ...Object.values(USUAL), ...by].join(' '),
       });
     }
   }
@@ -98,12 +106,17 @@ export class Examples {
 
   /** How many are on the list, and how many of them open at once. For /healthz. */
   get count() {
-    return { listed: this.#songs.size, ready: this.#answers.size };
+    return { listed: this.#songs.size, ready: this.keys.filter((key) => this.#answers.has(key)).length };
   }
 
-  /** The keys that an answer may have. */
+  /** The keys that an answer needs to be opened. */
   get keys() {
     return this.songs.map((song) => song.key);
+  }
+
+  /** The keys of all answers that stay. The sweep of the store deletes the others. */
+  get kept() {
+    return [...this.#answers.keys()];
   }
 
   /** The song of this id, or null: not an example, or its file is gone. */
@@ -114,9 +127,12 @@ export class Examples {
 
   /** After a start: the answers from before, for the songs that still are what they were. */
   resume() {
-    const wanted = new Set(this.keys);
     for (const answer of this.#store.takeKept('answers')) {
-      if (wanted.has(answer.key)) this.#answers.set(answer.key, answer);
+      const song = this.#songs.get(`example:${answer.key.split(' ')[0]}`);
+      // Without a song: is it off the list, or only left out? As long as anything
+      // is left out, nobody knows, and a new answer would cost money.
+      const stays = song ? answer.key.startsWith(`${song.about} `) : this.leftOut > 0;
+      if (stays) this.#answers.set(answer.key, answer);
     }
   }
 

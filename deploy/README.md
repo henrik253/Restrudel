@@ -89,8 +89,9 @@ else about them (another part, guidance, another model) is a normal conversion.
 - Raise `CONVERTER` in `src/examples.mjs` when the code of the converter itself
   got better. Until the next `npm run examples` visitors keep the old answer.
 - A new recording, another part or an example that is taken off the list makes
-  its old answer go with the next start. How to add a song:
-  `app/frontend/public/examples/README.md`.
+  its old answer go with the next start. A missing file or a mistake in the list
+  does not: the log says what is left out, and after the repair the answer is
+  there again. How to add a song: `app/frontend/public/examples/README.md`.
 - `curl -s localhost:8787/healthz` says how many are on the list and how many
   open at once.
 
