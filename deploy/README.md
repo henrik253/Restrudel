@@ -59,10 +59,16 @@ count again in the limits below.
   time. The visitor reads that the server broke off and can start again.
 - **The first update to this version is the exception:** the version before it
   keeps conversions in memory and forgets them when it stops. Pick a quiet
-  moment. After that there is nothing to wait for.
+  moment.
+- Later updates lose nothing. Only while the script installs packages, a
+  conversion can come out without the language model's part: then the visitor
+  gets the code as the converter wrote it.
 - `curl -s localhost:8787/healthz` must say `"storage":"disk"`, and the script
-  checks it. With `"memory"` everything works, but a restart loses what is
-  running; `journalctl -u restrudel-backend | grep 'in memory only'` says why.
+  checks it. With `"memory"` conversions still work, but a restart loses what is
+  running, and the last conversions from before stay in `restrudel.db`. The log
+  says why: `journalctl -u restrudel-backend | grep -E 'in memory only|cannot write'`.
+  Repair it and restart, or stop the backend and delete the folder below.
+- On a full disk conversions fail: the converter needs a little room in `/tmp`.
 
 ## What is stored, and for how long
 
@@ -76,7 +82,10 @@ account of the backend can read it.
 | one row of numbers per step: which step, start, duration, error code, model, tokens, GPU time, estimated cost (`restrudel.db`) | after 90 days (`KEEP_NUMBERS_DAYS`) |
 | the visitor's network address | never stored |
 
-- What is deleted from the database is overwritten, not only marked as free.
+- What is deleted from the database is overwritten, not only marked as free. Its
+  log (`restrudel.db-wal`) is cut off within a minute.
+- What cannot be deleted at once is deleted a few minutes later. A damaged
+  database is deleted as a whole, and a new one begins.
 - A backend that is switched off deletes nothing. At its next start it first
   removes what is older than the hour.
 - The numbers hold nothing of a song. They name the conversion by its random id.

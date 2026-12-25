@@ -157,6 +157,22 @@ describe('the numbers of a conversion', { skip: noSqlite }, () => {
     ]);
     assert.equal(rows[1].usd_estimate, 0.001, 'the GPU has worked for it all the same');
   });
+
+  it('a step the visitor has cancelled is no failure, whatever the broken-off work throws', async () => {
+    const { app, dir, job } = await appWithGpu({ status: 'COMPLETED', output: { events: EVENTS, tempo_bpm: 120 } });
+    let asked = false;
+    app.jobManager.llm = {
+      complete: (system, prompt, { signal }) => new Promise((_, reject) => {
+        asked = true;
+        signal.addEventListener('abort', () => reject(new Error('Request was aborted.'))); // the SDK's own words, without a code
+      }),
+    };
+    await until('the question to the language model', () => asked);
+    app.jobManager.cancel(job.id);
+    const rows = () => readSteps(dir, 0).filter((r) => r.error).map((r) => [r.step, r.error]);
+    await until('its row', () => rows().length === 2);
+    assert.deepEqual(rows().sort(), [['conversion', 'cancelled'], ['llm', 'cancelled']]);
+  });
 });
 
 describe('npm run stats', () => {

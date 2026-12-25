@@ -131,10 +131,7 @@ export class JobManager extends EventEmitter {
     const now = Date.now();
     const unfinished = [];
     for (const kept of this.store.takeKept('jobs')) {
-      if (now - (kept.finishedAt ?? kept.startedAt) > this.config.jobTtlMs) {
-        this.store.deleteJob(kept.id);
-        continue;
-      }
+      if (now - (kept.finishedAt ?? kept.startedAt) > this.config.jobTtlMs) continue; // the sweep below deletes it
       const job = { ...kept, parked: false, visitor: null, message: null, abort: new AbortController() };
       this.jobs.set(job.id, job);
       if (TERMINAL.has(job.status)) continue;
@@ -156,6 +153,7 @@ export class JobManager extends EventEmitter {
       ));
     }
     if (this.jobs.size) this.log?.info(`back after a restart: ${this.jobs.size} conversions, ${this.activeCount} of them go on`);
+    this.sweep();
   }
 
   regenerate(jobId, { prompt, bpmOverride, codegen, visitor } = {}) {
@@ -361,7 +359,8 @@ export class JobManager extends EventEmitter {
   #measure(job) {
     const { id, revision, abort } = job;
     return measurer((row) => {
-      if (row.error && abort.signal.reason === SERVER_STOPS) row.error = SERVER_STOPS.code;
+      // Whatever the broken-off work threw: the reason is that it was to stop.
+      if (row.error && abort.signal.aborted) row.error = abort.signal.reason === SERVER_STOPS ? SERVER_STOPS.code : ERR.CANCELLED;
       this.store.addStep({ job: id, revision, ...row });
     });
   }
@@ -379,15 +378,13 @@ export class JobManager extends EventEmitter {
     }
   }
 
-  /** Once a minute: conversions go after their hour, numbers after their time. */
+  /** At the start and once a minute: conversions go after their hour, numbers after their time. */
   sweep() {
     const now = Date.now();
     for (const [id, job] of this.jobs) {
-      if (!job.finishedAt || now - job.finishedAt <= this.config.jobTtlMs) continue;
-      this.jobs.delete(id);
-      this.store.deleteJob(id);
+      if (job.finishedAt && now - job.finishedAt > this.config.jobTtlMs) this.jobs.delete(id);
     }
-    this.store.sweep(now - this.config.numbersTtlMs);
+    this.store.sweep({ jobs: [...this.jobs.keys()], stepsBefore: now - this.config.numbersTtlMs });
   }
 
   /**

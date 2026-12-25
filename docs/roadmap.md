@@ -715,12 +715,16 @@ Work packages, in dependency order:
         on, and no song is deleted. When the server has died twice during the
         same conversion, it does not try a third time; the page says so with an
         error of its own (`interrupted`).
-  - [x] **No conversion fails because of the disk.** With Node 20, a folder that
-        cannot be written, a damaged file or a full disk, the server says so in
-        one log line and works from memory. `/healthz` says `disk` or `memory`.
+  - [x] **No conversion fails because of the database.** With Node 20 or a folder
+        that cannot be written, the server says so in one log line and works from
+        memory. A damaged file is replaced by a new one. `/healthz` says `disk`
+        or `memory`. (On a full disk conversions fail as before, because the
+        converter needs a little room in `/tmp`.)
   - [x] **What is stored, and for how long** (table in `deploy/README.md`): song,
         name, guidance, notes and code are gone after the hour, and what was in
-        the database is overwritten. The visitor's address is never written.
+        the database is overwritten. When a delete fails, the next sweep tries it
+        again: what the server does not know any more goes from the disk, too.
+        The visitor's address is never written.
   - [x] **Measured:** one row for each step (`cut`, `queue`, `transcribe`,
         `convert`, `llm`, `check`) with its duration, error code, model version,
         tokens and `stop_reason`, the times of the GPU, and an estimated cost.
@@ -738,7 +742,7 @@ Work packages, in dependency order:
         folder. A song whose file is gone is sent again by the page instead of
         "Something went wrong on our side". Lists of listeners were never
         removed.
-  - [x] Proof: 185 backend tests on Node 22, 24 and 26 (on Node 20, which has no
+  - [x] Proof: 190 backend tests on Node 22, 24 and 26 (on Node 20, which has no
         `node:sqlite`, 153 pass and the rest is skipped), 63 frontend tests,
         `npm run build` clean. `test/restart.test.mjs` ends a real server
         process, once with SIGKILL and once with SIGTERM, while six conversions
@@ -747,15 +751,16 @@ Work packages, in dependency order:
         `server-restart` (phone size): the server is killed while the model
         works, and stopped while the code is written again and the page is
         loaded anew. The same conversion came back both times, without an error
-        on the page, and the GPU got the snippet once. And 42 deliberate breaks
-        of the code, each one noticed by a test; ten of them only after a new
+        on the page, and the GPU got the snippet once. And 50 deliberate breaks
+        of the code, each one noticed by a test; eleven of them only after a new
         test.
   - [ ] Not tested here: the real GPU endpoint, a real phone, and systemd on a
         real server (the unit passes `systemd-analyze verify`).
-  - [ ] Left open: when the server dies in the second between sending a snippet
+  - [ ] Left open: when the server dies, or is stopped, between sending a snippet
         and reading the id that the GPU gives it, that snippet is computed twice.
-        And an update installs into the folder the backend is running from; a new
-        folder for each version would close that gap.
+        A call to the language model that a restart breaks off is made again
+        (about one cent). And an update installs into the folder the backend is
+        running from; a new folder for each version would close that gap.
   - [ ] Next (architecture step 4): examples that are ready at once, and a limit
         in dollars.
 

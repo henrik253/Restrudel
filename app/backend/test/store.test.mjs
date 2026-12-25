@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 
 import { loadConfig } from '../src/config.mjs';
 import { createApp } from '../src/server.mjs';
@@ -112,6 +113,15 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     assert.deepEqual(asked, ['gpu-1', null]);
   });
 
+  it('does not go on when it began more than an hour ago: nobody waits for it any more', async () => {
+    const dir = await leftBehind({ id: 'too old', status: 'transcribing', startedAt: Date.now() - HOUR - 1, gpuJob: 'gpu-1' });
+    const app = appIn(dir);
+    app.jobManager.transcriber = { transcribe: async () => { throw new Error('the GPU was asked for it'); } };
+    await started(app);
+    assert.equal(app.jobManager.get('too old'), undefined);
+    for (const trace of TRACES) assert.deepEqual(filesWith(dir, trace), [], `"${trace}" is still there`);
+  });
+
   it('is gone after its hour, from every file; the visitor\'s address was never there', async () => {
     const dir = tempDir();
     const app = await startApp(dir);
@@ -137,19 +147,20 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
 
     app = await startApp(dir, { jobTtlMs: 0 });
     assert.equal(app.jobManager.get(job.id), undefined);
-    app.jobManager.sweep();
     for (const trace of TRACES) assert.deepEqual(filesWith(dir, trace), [], `"${trace}" is still there`);
   });
 
-  it('is gone too when the server died between the deletion and the next sweep', async () => {
+  it('is gone too when the server died after the deletion and before it was out of the log', async () => {
     const [dir, dead] = [tempDir(), tempDir()];
     const app = await startApp(dir);
     const job = app.jobManager.createJob(request());
     await ended(job);
-    app.store.deleteJob(job.id);
+    const other = new sqlite.DatabaseSync(join(dir, 'restrudel.db'));
+    other.exec('PRAGMA secure_delete = ON; PRAGMA foreign_keys = ON; DELETE FROM jobs');
+    other.close();
     cpSync(dir, dead, { recursive: true }); // as a killed server leaves it: nothing was closed
     assert.notDeepEqual(filesWith(dead, TRACES[0]), [], 'the log of the database still has it');
-    closing(openStore({ dataDir: dead }, notebook())).sweep(0);
+    closing(openStore({ dataDir: dead }, notebook())).sweep({ jobs: [], stepsBefore: 0 });
     for (const trace of TRACES) assert.deepEqual(filesWith(dead, trace), [], `"${trace}" is still there`);
   });
 
@@ -166,6 +177,28 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     reader.close();
     app.jobManager.sweep();
     for (const trace of TRACES) assert.deepEqual(filesWith(dir, trace), [], `"${trace}" is still there`);
+  });
+
+  it('is gone a minute later when the first try to delete it fails', async () => {
+    const dir = tempDir();
+    const app = await startApp(dir);
+    const job = app.jobManager.createJob(request());
+    await ended(job);
+    job.finishedAt -= HOUR + 1;
+
+    const other = new sqlite.DatabaseSync(join(dir, 'restrudel.db'));
+    other.exec('BEGIN IMMEDIATE'); // another program is writing: nobody else can
+    app.jobManager.sweep();
+    other.exec('ROLLBACK');
+    other.close();
+    assert.equal(app.jobManager.get(job.id), undefined, 'the server does not know it any more');
+    assert.notDeepEqual(filesWith(dir, TRACES[0]), [], 'but the disk still has it');
+
+    const going = app.jobManager.createJob(request({ prompt: 'one that stays' }));
+    app.jobManager.sweep();
+    for (const trace of TRACES.slice(0, 1)) assert.deepEqual(filesWith(dir, trace), [], `"${trace}" is still there`);
+    assert.notDeepEqual(filesWith(dir, 'one that stays'), []);
+    await ended(going);
   });
 
   it('keeps the snippet from the browser only while it is needed', async () => {
@@ -260,20 +293,25 @@ describe('without a disk that works, conversions still do', () => {
     refuses(dir, /readonly/);
   });
 
-  it('the file is damaged', { skip: noSqlite }, async () => {
-    const dir = tempDir();
-    const path = join(dir, 'restrudel.db');
-    writeFileSync(path, Buffer.alloc(8192, 'not a database '));
-    refuses(dir, /not a database/);
-    assert.match(readFileSync(path, 'latin1'), /^not a database/, 'it is left as it is');
-  });
-
-  it('the file is damaged further inside', { skip: noSqlite }, () => {
-    const dir = tempDir();
-    openStore({ dataDir: dir }, notebook()).close();
-    const path = join(dir, 'restrudel.db');
-    writeFileSync(path, readFileSync(path).fill(0xff, 4096)); // only the first page is still good
-    refuses(dir, /malformed|corrupt/);
+  it('the file is damaged: a new one begins, because nobody could delete from this one after the hour', { skip: noSqlite }, () => {
+    const good = tempDir();
+    openStore({ dataDir: good }, notebook()).close();
+    const firstPage = readFileSync(join(good, 'restrudel.db')).subarray(0, 4096);
+    for (const [bytes, why] of [
+      [Buffer.alloc(8192, 'My unreleased song.mp3 '), /not a database/],
+      [Buffer.concat([firstPage, Buffer.alloc(16_384, 'My unreleased song.mp3 ')]), /malformed|corrupt/],
+    ]) {
+      const dir = tempDir();
+      for (const end of ['', '-wal', '-shm']) writeFileSync(join(dir, `restrudel.db${end}`), bytes);
+      const log = notebook();
+      const store = closing(openStore({ dataDir: dir }, log));
+      assert.equal(store.onDisk, true);
+      assert.equal(log.lines.length, 1, log.lines.join('\n'));
+      assert.match(log.lines[0], /^error .*restrudel\.db was damaged/);
+      assert.match(log.lines[0], why);
+      assert.deepEqual(filesWith(dir, 'My unreleased song.mp3'), []);
+      assert.equal(store.addStep({ job: 'j', revision: 1, step: 'cut', startedAt: 1, ms: 1 }), true, 'and it works');
+    }
   });
 
   it('a newer version of the server has written the file', { skip: noSqlite }, () => {
@@ -366,6 +404,63 @@ describe('the uploaded songs', { skip: noSqlite }, () => {
     await app.close();
     const [kept] = openStore({ dataDir: dir }, notebook()).takeKept('uploads');
     assert.ok(Date.now() - kept.lastUsedAt < HOUR / 4);
+  });
+
+  it('are gone with a later sweep when the first try to delete them fails', async () => {
+    if (process.getuid?.() === 0) return; // root may delete anywhere
+    const dir = tempDir();
+    const folder = join(dir, 'uploads');
+    const store = openStore({ dataDir: dir }, notebook());
+    song(store);
+    store.close();
+    const app = await startApp(dir);
+    app.uploads.config = { ...app.uploads.config, uploads: { ttlMs: -1 } }; // now its hour is over
+
+    const other = new sqlite.DatabaseSync(join(dir, 'restrudel.db'));
+    other.exec('BEGIN IMMEDIATE'); // neither from the list …
+    chmodSync(folder, 0o500); // … nor from the folder
+    app.uploads.sweep();
+    await delay(50);
+    other.exec('ROLLBACK');
+    chmodSync(folder, 0o700);
+    const listed = () => other.prepare('SELECT count(*) AS n FROM uploads').get().n;
+    assert.deepEqual([app.uploads.count, listed(), readdirSync(folder).length], [0, 1, 1]);
+
+    app.uploads.sweep();
+    assert.deepEqual([app.uploads.count, listed(), readdirSync(folder).length], [0, 0, 0]);
+    other.close();
+  });
+
+  it('are gone when the server starts without its list: nobody could find them again', async () => {
+    const dir = tempDir();
+    const store = openStore({ dataDir: dir }, notebook());
+    song(store);
+    store.close();
+    const db = new sqlite.DatabaseSync(join(dir, 'restrudel.db'));
+    db.exec('PRAGMA user_version = 99'); // a newer version of the server wrote it
+    db.close();
+    writeFileSync(join(dir, 'uploads', 'notes.txt'), 'not ours');
+
+    const app = await startApp(dir);
+    assert.equal(app.store, NO_STORE);
+    assert.deepEqual(readdirSync(join(dir, 'uploads')), ['notes.txt']);
+  });
+
+  it('are safe while they arrive, and one that cannot be saved to its end leaves nothing', async () => {
+    const dir = tempDir();
+    const folder = join(dir, 'uploads');
+    const app = await startApp(dir);
+    let fail;
+    const full = new Promise((_, reject) => { fail = reject; });
+    const body = Object.assign((async function* bytes() { yield Buffer.alloc(1000); await full; })(), { length: 2000 });
+    const saving = app.uploads.save(body, { filename: 'song.mp3' });
+    await until('the first bytes', () => readdirSync(folder).length === 1);
+    app.uploads.sweep();
+    assert.equal(readdirSync(folder).length, 1, 'a sweep takes it for a song that nobody wants');
+    fail(Object.assign(new Error('no space left on device'), { code: 'ENOSPC' }));
+    await assert.rejects(saving, { code: 'ENOSPC' });
+    assert.deepEqual(readdirSync(folder), []);
+    assert.equal(app.uploads.count, 0);
   });
 
   it('list and folder say the same after a start', async () => {

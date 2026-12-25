@@ -3,19 +3,28 @@
 // which is part of Node from 22.13 on.
 //
 //   * A conversion never fails because of this file. If it cannot be opened (an
-//     old Node, no permission, a damaged file), the server says so once and works
+//     old Node, no permission, a full disk), the server says so once and works
 //     from memory. If a write fails later, the conversion goes on all the same.
+//     A damaged file goes and a new one begins: nobody could delete from it what
+//     has to go after the hour.
 //   * What belongs to a visitor is gone after the hour: the name of the song, the
 //     guidance, the snippet, the notes, the code. "Gone" means overwritten, not
 //     only marked as free. (The song is a file of its own, uploads.mjs deletes
-//     it.) The numbers stay longer, so they hold nothing of it.
+//     it.) What cannot be deleted at that moment goes with a later sweep: the
+//     list in the server's memory decides. The numbers stay longer, so they hold
+//     nothing of it.
 //   * The visitor's network address is never written down, not even hashed.
 //   * Writes are small and happen only when something changes. They block the
 //     process: a change of status for about 0.1 ms, a snippet for 5 ms.
-import { chmodSync, mkdirSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 const FILE = 'restrudel.db';
+/** SQLite's own codes for a file that is broken, or none of its own. */
+const DAMAGED = [11, 26];
+
+/** Where the songs are, in the data folder. */
+export const uploadsIn = (dataDir) => join(dataDir, 'uploads');
 
 /**
  * One entry per version of the file. An entry that has been on a server never
@@ -121,12 +130,13 @@ class DiskStore {
     this.#sql = {
       saveJob: db.prepare(upsert('jobs', ['id', 'status', 'revision', 'started_at', 'finished_at',
         'tempo_bpm', 'gpu_job', 'crashes', 'parked', 'request', 'error'])),
-      deleteJob: db.prepare('DELETE FROM jobs WHERE id = ?'),
       part: db.prepare('SELECT body FROM job_parts WHERE job = ? AND part = ?'),
       savePart: db.prepare('INSERT INTO job_parts VALUES (?, ?, ?) ON CONFLICT (job, part) DO UPDATE SET body = excluded.body'),
       deletePart: db.prepare('DELETE FROM job_parts WHERE job = ? AND part = ?'),
       saveUpload: db.prepare(upsert('uploads', ['id', 'file', 'filename', 'bytes', 'probe', 'last_used_at'])),
       deleteUpload: db.prepare('DELETE FROM uploads WHERE id = ?'),
+      keepJobs: db.prepare('DELETE FROM jobs WHERE id NOT IN (SELECT value FROM json_each(?))'),
+      keepUploads: db.prepare('DELETE FROM uploads WHERE id NOT IN (SELECT value FROM json_each(?))'),
       addStep: db.prepare(`INSERT INTO steps (job, revision, step, started_at, ms, error, model, tokens_in, tokens_out,
           stop_reason, gpu_delay_ms, gpu_execution_ms, worker, usd_estimate)
         VALUES (:job, :revision, :step, :started_at, :ms, :error, :model, :tokens_in, :tokens_out,
@@ -182,10 +192,6 @@ class DiskStore {
     return row ? Buffer.from(row.body) : null;
   }
 
-  deleteJob(jobId) {
-    return this.#write(`job ${jobId}`, () => this.#gone(this.#sql.deleteJob.run(jobId)));
-  }
-
   #readJobs() {
     const part = (job, name) => {
       const row = this.#sql.part.get(job, name);
@@ -230,6 +236,11 @@ class DiskStore {
 
   deleteUpload(id) {
     return this.#write(`upload ${id}`, () => this.#gone(this.#sql.deleteUpload.run(id)));
+  }
+
+  /** Every other upload goes: its hour is over, or its file is gone. */
+  keepUploads(ids) {
+    return this.#write('the list of uploads', () => this.#gone(this.#sql.keepUploads.run(json(ids))));
   }
 
   #readUploads() {
@@ -283,11 +294,15 @@ class DiskStore {
   // -------------------------------------------------------------- upkeep ---
 
   /**
-   * Once a minute: numbers from before `stepsBefore` go, and what was deleted
-   * since the last time leaves the write-ahead log as well.
+   * Once a minute: every conversion goes that is not one of `jobs` (their ids),
+   * and numbers from before `stepsBefore`. What was deleted since the last time
+   * leaves the write-ahead log as well.
    */
-  sweep(stepsBefore) {
-    this.#write('the sweep', () => this.#sql.deleteSteps.run(stepsBefore));
+  sweep({ jobs, stepsBefore }) {
+    this.#write('the sweep', () => {
+      this.#gone(this.#sql.keepJobs.run(json(jobs)));
+      this.#sql.deleteSteps.run(stepsBefore);
+    });
     if (!this.#remains) return;
     this.#attempt('the sweep', () => {
       // Somebody who is reading the file (npm run stats) is in the way: next minute, then.
@@ -345,9 +360,9 @@ export const NO_STORE = Object.freeze({
   uploadDir: null,
   saveJob: () => false,
   clipOf: () => null,
-  deleteJob: () => false,
   saveUpload: () => false,
   deleteUpload: () => false,
+  keepUploads: () => false,
   takeKept: () => [],
   addStep: () => false,
   sweep: () => {},
@@ -367,17 +382,33 @@ export function openStore(config, log, { sqlite = builtinSqlite() } = {}) {
     log?.info('conversions are kept in memory only: no DATA_DIR is set');
     return NO_STORE;
   }
-  let db;
+  const path = join(dir, FILE);
+  const open = () => {
+    let db;
+    try {
+      if (!sqlite) throw new Error(`Node ${process.version} has no node:sqlite, 22.13 and newer do`);
+      const uploadDir = uploadsIn(dir);
+      mkdirSync(uploadDir, { recursive: true, mode: 0o700 });
+      db = new sqlite.DatabaseSync(path);
+      chmodSync(path, 0o600); // its log gets the same rights
+      return new DiskStore(db, { uploadDir, log });
+    } catch (e) {
+      try { db?.close(); } catch { /* it never opened */ }
+      throw e;
+    }
+  };
   try {
-    if (!sqlite) throw new Error(`Node ${process.version} has no node:sqlite, 22.13 and newer do`);
-    const uploadDir = join(dir, 'uploads');
-    mkdirSync(uploadDir, { recursive: true, mode: 0o700 });
-    db = new sqlite.DatabaseSync(join(dir, FILE));
-    chmodSync(join(dir, FILE), 0o600); // its log gets the same rights
-    return new DiskStore(db, { uploadDir, log });
+    try {
+      return open();
+    } catch (e) {
+      if (!DAMAGED.includes(e.errcode & 0xff)) throw e;
+      for (const part of ['', '-wal', '-shm']) rmSync(path + part, { force: true });
+      const store = open();
+      log?.error(`${path} was damaged (${e.message}). A new one begins: the conversions of the last hour are lost, and the numbers`);
+      return store;
+    }
   } catch (e) {
-    try { db?.close(); } catch { /* it never opened */ }
-    log?.error(`conversions are kept in memory only, a restart loses them: cannot use ${join(dir, FILE)} (${e.message})`);
+    log?.error(`conversions are kept in memory only, a restart loses them: cannot use ${path} (${e.message})`);
     return NO_STORE;
   }
 }
