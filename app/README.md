@@ -89,8 +89,21 @@ progress UI.
   address) and for all visitors together, see the table in
   [deploy/README.md](../deploy/README.md#limits). `npm run dev` switches them
   off.
+- **Origin** ([src/lib/origin.mjs](backend/src/lib/origin.mjs)): `/ws` and
+  `/api/upload` only answer the page the backend serves itself, plus whatever
+  `ALLOWED_ORIGINS` lists. That default is empty in production and the two Vite
+  addresses outside it, which `npm run dev` needs. Programs that name no page
+  are allowed.
+- **Faults** ([src/protocol.mjs](backend/src/protocol.mjs) `ERR`): every failure
+  travels as a code, and
+  [ErrorBanner.tsx](frontend/src/components/ErrorBanner.tsx) turns each code
+  into one sentence. A new code needs a sentence there, or
+  `test/error_codes.test.mjs` fails. Messages stay full sentences, so a page
+  from before a deploy can show them unchanged.
 - Tests: `npm test` (needs `data_gen/node_modules`; in a git worktree the
-  tests fall back to the main checkout's `data_gen` automatically).
+  tests fall back to the main checkout's `data_gen` automatically). A suite
+  without its dependency skips itself, so a green `npm test` can mean nothing
+  ran: check the `skipped` line.
 
 ## Frontend
 
