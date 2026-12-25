@@ -56,7 +56,8 @@ either install both (see `app/README.md`) or pick "raw" in the Convert panel.
 
 | steps file | what it shows |
 | --- | --- |
-| `smoke` | the whole way: example → convert → result |
+| `smoke` | the whole way: choose a file → convert → result |
+| `example` | an example: the first conversion goes through the fake GPU, and from then on its answer opens at once, without an upload, with the GPU broken. Another part of it is a normal conversion |
 | `reload-uploading` | reload while the song is still going up (the uplink is throttled) |
 | `reload-cutting` | reload while the server is cutting |
 | `reload-transcribing` | reload while the model works |
@@ -77,7 +78,8 @@ the short names in `inject/paper.js`.
 
 | steps file | what it shows |
 | --- | --- |
-| `paper-smoke` | the whole way: example → part → code |
+| `paper-smoke` | the whole way: choose a file → part → code |
+| `paper-example` | the same as `example`, and after a reload the song and its code are still there |
 | `paper-reload` | reload while the model works, and again when the code is there |
 | `paper-reload-uploading` | reload while the song is still going up |
 | `paper-part` | two more parts of the same song, marked with the keys; "Stop" and "Back" bring back the first code |
@@ -86,7 +88,11 @@ the short names in `inject/paper.js`.
 | `paper-editor` | on a wide screen: type into the code, read about a mistake and about a sound that does not exist, play and stop with the keys; what was typed is still there after the connection broke |
 
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
-never inherits the previous one's song.
+never inherits the previous one's song. The two runs of the examples also start
+the backend with an empty data folder, because the server keeps the answers of
+the examples. All other runs choose a file of their own through the file input:
+the recording is one of the examples, but the server is not told so, and it
+converts it like the song of any visitor.
 
 What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
@@ -94,17 +100,22 @@ before and after the interruption, `reads[].stage` must end in `result`, and
 `replace-at-once`, `second-selection`, `level` and `paper-second`, three in
 `paper-part`, four in `paper-faults`. The server writes with every job which song
 and which part it is. `run.sh` also prints how many snippets went to the GPU,
-which is what costs money.
+which is what costs money. An example that opens at once is no created job: the
+server writes "opened" for it, and no snippet goes anywhere. In both runs,
+`steps` says how many milliseconds passed from the press to the code.
 `reads[].restored` tells the two recoveries apart: `1` means the page was
 reloaded and took the song back out of IndexedDB, `0` means the same page
 lived through it and only its socket had to come back.
 
 ## Steps the driver understands
 
-`{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{signal}` `{tap}` `{type}`
-`{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}` `{polls}` `{hears}`
-`{breaks}` `{reload}` `{save}` `{wait}` — the list with its arguments is at the
-top of `drive.mjs`. `signal` ends the backend that `backend.sh` has started.
+`{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{signal}` `{fresh}`
+`{tap}` `{file}` `{type}` `{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}`
+`{polls}` `{hears}` `{breaks}` `{reload}` `{save}` `{wait}` — the list with its
+arguments is at the top of `drive.mjs`. `signal` ends the backend that
+`backend.sh` has started, `fresh` also empties its data folder. `file` chooses a
+recording from `public/examples/`; with `big` it becomes a WAV file of 5 MB, so
+that a slow line needs a while for it.
 `polls` says how long the fake GPU works, `hears` which notes it finds, and
 `breaks` lets it fail. `inject` puts a small script from `inject/` in front of
 the page's own, for what a fast machine never shows: answers that take a second,

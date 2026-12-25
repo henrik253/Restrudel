@@ -4,7 +4,7 @@
  {"inject":"lost-upload.js"},
  {"reload":true,"wait":2500},
  {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":40000,"label":"idle page"},
- {"tap":"[class*=exampleChip]"},
+ {"file":"fur-elise-piano.mp3","big":true},
  {"until":"document.querySelector('main').dataset.stage==='loaded' && !document.querySelector('.btn-primary').disabled","timeout":90000,"label":"ready to convert"},
  {"net":{"upload":200000}},
  {"tap":".btn-primary"},

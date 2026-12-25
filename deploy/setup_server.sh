@@ -126,6 +126,13 @@ else
 fi
 systemctl is-active --quiet caddy && echo "caddy: OK" || { echo "caddy: NOT running"; exit 1; }
 
+# ---------------------------------------------------------------- examples ---
+# Has every example song converted that nobody has converted yet, or only an
+# older converter. Costs a few cents at most (deploy/README.md, "The examples").
+say "the examples (a sleeping GPU needs a few minutes)"
+sudo -u "$RUN_USER" bash -c "cd '$APP_DIR/app/backend' && npm run --silent examples" \
+  || echo "examples: not all of them open at once yet. Whoever takes one has to wait for it, as for any other song. Try again: npm run examples in app/backend"
+
 say "done — https://$DOMAIN (DNS A record must point here; Caddy fetches the cert on first hit)"
 echo "logs:   journalctl -u restrudel-backend -f"
 echo "update: rsync the repo, then re-run this script"

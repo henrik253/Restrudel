@@ -70,6 +70,30 @@ count again in the limits below.
   Repair it and restart, or stop the backend and delete the folder below.
 - On a full disk conversions fail: the converter needs a little room in `/tmp`.
 
+## The examples
+
+The start page offers a few recordings. The marked part of each is converted
+once; from then on it opens at once, without the GPU, the language model or a
+wait, also when a visitor has used up the limits or the GPU is down. Everything
+else about them (another part, guidance, another model) is a normal conversion.
+
+- `setup_server.sh` has them converted at its end: `npm run examples` in
+  `app/backend`, as the account of the backend. It asks for those that have no
+  answer yet, and for those that another checkpoint, language model or converter
+  has made, and prints what came of each one. An answer costs about 1 to 4 cents
+  (an estimate, most of it for waking up the GPU). When it fails, the deploy goes
+  on, and the first visitor waits as for any other song.
+- `npm run examples -- --again` asks for all of them again,
+  `npm run examples -- --again fur-elise` for one. **Look at the code after such a
+  run**, because every visitor gets it: open the example on the page.
+- Raise `CONVERTER` in `src/examples.mjs` when the code of the converter itself
+  got better. Until the next `npm run examples` visitors keep the old answer.
+- A new recording, another part or an example that is taken off the list makes
+  its old answer go with the next start. How to add a song:
+  `app/frontend/public/examples/README.md`.
+- `curl -s localhost:8787/healthz` says how many are on the list and how many
+  open at once.
+
 ## What is stored, and for how long
 
 Everything is in `/var/lib/restrudel`. systemd creates the folder, and only the
@@ -79,6 +103,7 @@ account of the backend can read it.
 |---|---|
 | uploaded songs (`uploads/`) | one hour after their last use |
 | conversions: name of the song, guidance, snippet, notes, code (`restrudel.db`) | one hour after they ended |
+| the answers of the example songs: notes and code (`restrudel.db`) | when the recording, its part or the answer is replaced |
 | one row of numbers per step: which step, start, duration, error code, model, tokens, GPU time, estimated cost (`restrudel.db`) | after 90 days (`KEEP_NUMBERS_DAYS`) |
 | the visitor's network address | never stored |
 
@@ -93,6 +118,9 @@ account of the backend can read it.
   hour. Nothing in it is needed to set up a new server.
 - Going back to a version from before December 25, 2026: delete the folder by
   hand. That version does not know it, so the last songs would stay there.
+- Going back to a version from before the examples had answers (the database says
+  `PRAGMA user_version` 2, that version knows 1): stop the backend and delete the
+  folder as well. Otherwise it works from memory only, and says so in the log.
 
 ## What a conversion takes and costs
 
@@ -100,8 +128,9 @@ account of the backend can read it.
 cd app/backend && npm run stats -- --days 7    # on the server
 ```
 
-prints a table per day (conversions, failed, rewrites, cost) and per step (how
-many, failed, median and 90th percentile), and the errors by their code. Run it
+prints a table per day (conversions, failed, rewrites, examples that opened at
+once, cost) and per step (how many, failed, median and 90th percentile), and the
+errors by their code. Run it
 as the account of the backend, at any time.
 
 The cost is an **estimate**: GPU seconds times `GPU_USD_PER_HOUR` (0.75), plus
@@ -120,12 +149,17 @@ are never logged or stored; a restart sets them to zero.
 | conversions per visitor and hour | 20 | `LIMIT_CONVERSIONS_PER_HOUR` |
 | regenerations per visitor and hour | 40 | `LIMIT_REGENERATIONS_PER_HOUR` |
 | uploads per visitor and hour | 30 | `LIMIT_UPLOADS_PER_HOUR` |
+| examples that open at once, per visitor and hour | 200 | `LIMIT_EXAMPLES_PER_HOUR` |
 | conversions per day, all visitors | 300 | `LIMIT_CONVERSIONS_PER_DAY` |
 | regenerations per day, all visitors | 600 | `LIMIT_REGENERATIONS_PER_DAY` |
 | running at once: all / one visitor | 8 / 3 | – (`config.mjs`) |
 | uploads arriving at once / stored | 4 / 2 GB | – (`config.mjs`) |
 
-- Lower the two daily numbers if the bill is too high; `0` closes the demo.
+- Lower the two daily numbers if the bill is too high; `0` closes the demo, and
+  only the examples still open.
+- An example that is converted already costs nothing and counts in none of the
+  other limits. It has a limit of its own because every opened one takes some room
+  for an hour.
 - The backend counts requests, not dollars. Set a **spending limit at RunPod and
   at Anthropic** as well: that is the only hard stop.
 - The visitor's address comes from Caddy (`X-Forwarded-For`), so the backend
@@ -161,6 +195,7 @@ deploy:
 | service status | `systemctl status restrudel-backend caddy` |
 | health check | `curl -s localhost:8787/healthz` |
 | numbers of the last week | `npm run stats` in `app/backend` |
+| examples: have the missing ones converted | `npm run examples` in `app/backend` |
 | Caddy/TLS logs | `journalctl -u caddy -f` |
 
 ## Files

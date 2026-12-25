@@ -3,7 +3,7 @@
  {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
  {"reload":true,"wait":2500},
  {"until":"!!document.querySelector('.here') && paper.can('#sample')","timeout":60000,"label":"page drawn"},
- {"tap":"#sample"},
+ {"file":"fur-elise-piano.mp3"},
  {"until":"paper.step()==='pick' && paper.can('#convert')","timeout":90000,"label":"ready to convert"},
  {"polls":90},
  {"tap":"#convert"},

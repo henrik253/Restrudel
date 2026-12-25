@@ -4,7 +4,7 @@
  {"reload":true,"wait":2500},
  {"until":"!!document.querySelector('.here') && paper.can('#sample')","timeout":60000,"label":"page drawn"},
  {"read":"start","save":"paper-0-start.jpg"},
- {"tap":"#sample"},
+ {"file":"fur-elise-piano.mp3"},
  {"until":"paper.step()==='pick' && paper.can('#convert')","timeout":90000,"label":"ready to convert"},
  {"read":"marked","save":"paper-1-part.jpg"},
  {"tap":"#convert"},
