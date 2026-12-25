@@ -1755,13 +1755,23 @@ let asked = null,
 const atWork = (c) => c.working && !halted,
   told = { problem: null, piece: null, step: null, since: 0 },
   folding = (at) => mode === 'fold' && wait.at === at;
+// Is this the marked part of an example? Then its code is there in a moment, and whatever is heavy comes after it
+const quick = () => {
+  const { marked } = converter.getState();
+  return !!marked && Math.abs(marked.start - a) < 0.01 && Math.abs(marked.end - a - len) < 0.01;
+};
+const MOMENT = 1200;
+// what has just changed on the page, one can see now. In a hidden page nothing is drawn, so nobody waits for it
+const painted = () =>
+  Promise.race([new Promise((r) => requestAnimationFrame(() => setTimeout(r))), later(document.hidden ? 0 : MOMENT)]);
 $('#convert').addEventListener('click', () => {
   if (!mine) return;
   asked = { start: a, end: a + len };
   const c = player.ready();
   fold();
   ask();
-  pen?.load(c);
+  if (quick()) later(MOMENT).then(() => pen?.load(c));
+  else pen?.load(c);
 });
 
 function ask() {
@@ -1786,7 +1796,7 @@ async function fold() {
   mark(0);
   $('#whatcode').textContent = mine.name;
   go('fold');
-  await later(300);
+  await later(quick() ? MOMENT : 300);
   if (folding(at))
     try {
       roughly(tonesOf(mine, a, a + len), len);
@@ -1877,8 +1887,8 @@ async function unfold(piece) {
   prepare(piece);
   const reads =
     pen &&
-    pen
-      .load(player.ready())
+    Promise.resolve(piece.ready && painted())
+      .then(() => pen.load(player.ready()))
       .then((there) => there && mine?.piece === piece && readCode())
       .then(() => void pen.fetchSounds());
   if (document.hidden) {

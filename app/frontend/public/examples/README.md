@@ -14,6 +14,11 @@ Nobody plays here: both were rendered by Strudel's own engine from the scores in
 sounds is the mixing. The piano is the one that `sound("piano")` plays in Strudel
 ([its licence there](https://github.com/felixroos/dough-samples#piano)).
 
+The notes of Für Elise are those of the public domain edition
+[no. 931](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=931) of the
+Mutopia Project. A program compared all 147 with its MIDI file: same pitch, same
+time.
+
 ## Make them again
 
 ```bash

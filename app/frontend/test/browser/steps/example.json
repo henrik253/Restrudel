@@ -10,9 +10,9 @@
  {"read":"open","save":"example-1-open.jpg"},
  {"tap":".btn-primary"},
  {"until":"document.querySelector('main').dataset.stage==='transcribing'","timeout":90000,"label":"the first time the model listens"},
- {"until":"example.took","timeout":180000,"label":"the first code"},
+ {"until":"example.drawn","timeout":180000,"label":"the first code"},
  {"until":"!document.body.innerText.includes('was converted before')","timeout":1000,"label":"nobody has converted it before"},
- {"run":"window.name = example.code(); `first time: ${example.took} ms, uploads: ${example.uploads}`"},
+ {"run":"window.name = example.code(); `first time: ${example.took} ms (drawn: ${example.drawn}), uploads: ${example.uploads}`"},
  {"read":"first code"},
  {"breaks":"FAILED"},
  {"run":"(()=>{[...document.querySelectorAll('.btn-ghost')].find(b=>b.textContent.includes('Replace')).setAttribute('data-replace','');return 'found'})()"},
@@ -21,9 +21,9 @@
  {"tap":"[class*=exampleChip]"},
  {"until":"document.querySelector('main').dataset.stage==='loaded' && !document.querySelector('.btn-primary').disabled","timeout":90000,"label":"open again"},
  {"tap":".btn-primary"},
- {"until":"example.took","timeout":20000,"label":"the code without the GPU"},
+ {"until":"example.drawn","timeout":20000,"label":"the code without the GPU"},
  {"until":"example.took < 1000 && example.code() === window.name && document.body.innerText.includes('was converted before')","timeout":1000,"label":"in less than a second, the same code, and the page says why"},
- {"run":"`second time, the GPU broken: ${example.took} ms, uploads: ${example.uploads}`"},
+ {"run":"`second time, the GPU broken: ${example.took} ms (drawn: ${example.drawn}), uploads: ${example.uploads}`"},
  {"read":"second code","save":"example-2-at-once.jpg"},
  {"reload":true,"wait":1500},
  {"until":"example.shown() && example.code() === window.name && !!document.querySelector('[class*=credit]')","timeout":60000,"label":"after a reload the song and its code are there"},
@@ -44,6 +44,6 @@
  {"read":"needs the GPU"},
  {"breaks":null},
  {"tap":".btn-primary"},
- {"until":"example.took","timeout":180000,"label":"and now it is converted"},
- {"run":"`the other one: ${example.took} ms, uploads: ${example.uploads}`"}
+ {"until":"example.drawn","timeout":180000,"label":"and now it is converted"},
+ {"run":"`the other one: ${example.took} ms (drawn: ${example.drawn}), uploads: ${example.uploads}`"}
 ]
