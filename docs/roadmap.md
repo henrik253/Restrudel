@@ -515,6 +515,50 @@ Work packages, in dependency order:
   - [ ] Left open: hardening of the systemd unit (own user, `ProtectHome`), and
         a newer Node in `setup_server.sh` (20 is out of support).
 
+- [x] **A13 — Nothing gets lost: reload, locked phone, second song**
+      (architecture step 2, built 2026-12-25; active on the server after the
+      next deploy):
+  - [x] **A reload keeps the conversion.** The page writes the job id down the
+        moment the server accepts it (`lib/keep.ts`, sessionStorage, per tab)
+        and subscribes to it again on the first connection after the reload.
+        The server side already allowed this; nobody used it — the page stored
+        the *request* id and never read it back.
+  - [x] **The song comes back too.** The picked file is kept in IndexedDB, so
+        the waveform is there after a reload and an upload the server has
+        forgotten is sent again — once — instead of the dead end "that upload
+        has expired". Both the song and the job id are dropped by "Replace
+        file" and after an hour, which is how long the server keeps an upload.
+        The page says so in one sentence.
+  - [x] **A dead connection is noticed.** A ping every 25 s with a pong
+        expected (new `ping`/`pong` in `protocol.mjs`), plus a reconnect on
+        `visibilitychange`, `online` and `pageshow` — a locked phone comes back
+        to a live socket and re-subscribes to its job.
+  - [x] **A new song never shows the old song's code.** Every answer is tied to
+        the job id (and revision) it belongs to; answers of a job that is no
+        longer current are dropped (`lib/jobstate.ts`, 17 tests). A second
+        pick aborts the first upload, and "Replace file" cancels the running
+        conversion.
+  - [x] `cutting` and `queued` count as working, so the page no longer flips
+        back to the convert button for a moment; the result of the last
+        selection stays up while the next one converts.
+  - [x] The logic lives in `lib/` and `hooks/` (`keep.ts`, `jobstate.ts`,
+        `ws.ts`, `useJob.ts`, `useTrack.ts`, `useConvert.ts`), not in the
+        screens, so the new frontend can take it over unchanged.
+  - [x] Fixed on the way: the browser cut its fallback snippet from an 8 kHz
+        decode (wavesurfer's default) and sent it to a model that listens at
+        16 kHz; an upload interrupted by a reload held one of the four upload
+        slots for ever.
+  - [x] Proof: the same conversion reloaded in each of its four stages
+        (uploading, cutting, transcribing, generating) in a real browser at
+        phone size — the same job came back 4 times out of 4, each run created
+        exactly one job on the server. Plus: the connection cut mid-conversion
+        at desktop size, found again by itself, same job finished. 96 of 96
+        backend tests, 17 frontend tests (`npm test` in `app/frontend`, no new
+        dependency), `npm run build` clean.
+  - [ ] Not tested here: a real phone, Safari, and the sound.
+  - [ ] Next (architecture step 3): conversions survive a server restart, and
+        every step is measured.
+
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
 > Track B closes the gap — the architecture doesn't change either way.
