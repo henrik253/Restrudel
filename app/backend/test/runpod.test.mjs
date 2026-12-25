@@ -171,6 +171,50 @@ describe('runpod adapter — job lifecycle', () => {
     }
   });
 
+  it('goes on with the fine-tuned model when the worker is older than the router', async () => {
+    // What the worker image of July 2026 answers (model_registry.py: resolve).
+    const old = {
+      error: "FileNotFoundError: model_version 'auto' not found at /runpod-volume/checkpoints/auto. "
+        + "Available: ['v2mix_s42-20260722']",
+      error_type: 'worker',
+    };
+    let asked = 0;
+    const submitted = [];
+    const { first, second, seen } = await withFakeRunpod({
+      run: (send) => send(200, { id: `rp-${++asked}`, status: 'IN_QUEUE' }),
+      status: (send) => send(200, { status: 'COMPLETED', output: asked === 1 ? old : WORKER_OUTPUT }),
+    }, async ({ baseUrl, seen: s }) => {
+      const gpu = transcriberFor(baseUrl);
+      return {
+        first: await gpu.transcribe(WAV, { onSubmitted: (id) => submitted.push(id) }),
+        second: await gpu.transcribe(WAV, { model: 'auto' }),
+        seen: s,
+      };
+    });
+
+    assert.equal(first.events.length, 2);
+    assert.equal(first.meta.modelVersion, 'v2mix_s42-20260722');
+    assert.equal(second.events.length, 2);
+    // Asked once, then remembered: only the first conversion after a start makes the detour.
+    assert.deepEqual(seen.runBodies.map((b) => b.input.model_version), ['auto', 'v2mix_s42-20260722', 'v2mix_s42-20260722']);
+    assert.deepEqual(submitted, ['rp-1', 'rp-2'], 'a restart asks for the job that counts');
+    assert.deepEqual(seen.cancels, []);
+  });
+
+  it('a missing base checkpoint is still an error, not a reason to take the other model', async () => {
+    await withFakeRunpod({
+      run: (send) => send(200, { id: 'rp-1', status: 'IN_QUEUE' }),
+      status: (send) => send(200, {
+        status: 'COMPLETED',
+        output: { error: "FileNotFoundError: model_version 'base-2024' not found at /x", error_type: 'worker' },
+      }),
+    }, async ({ baseUrl, seen }) => {
+      const gpu = transcriberFor(baseUrl, { baseModelVersion: 'base-2024' });
+      await assert.rejects(gpu.transcribe(WAV, { model: 'base' }), /base-2024/);
+      assert.equal(seen.runBodies.length, 1);
+    });
+  });
+
   it('surfaces the worker classifier decision in meta (auto mode)', async () => {
     const output = {
       ...WORKER_OUTPUT,

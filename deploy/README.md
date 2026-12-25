@@ -33,8 +33,17 @@ keeps conversions in memory there: `node:sqlite` needs 22.13.
 
 ## Updating
 
+Get the new code into the folder, then run the same script again. It keeps
+`app/backend/.env`. On a server with a git clone:
+
 ```bash
-# from your machine: sync the code, then re-run the script on the server
+cd ~/restrudel && git pull && sudo DOMAIN=your.domain.com ./deploy/setup_server.sh
+```
+
+Or from your machine, with rsync:
+
+```bash
+# sync the code, then re-run the script on the server
 rsync -avz --delete --exclude '.git' --exclude 'node_modules' --exclude '.venv' \
   --exclude 'models' --exclude 'datasets' --exclude 'dataset' --exclude 'runs' \
   --include 'app/frontend/public/examples/*.mp3' \
@@ -46,6 +55,27 @@ ssh user@server 'cd restrudel && sudo DOMAIN=your.domain.com ./deploy/setup_serv
 (`--delete` mirrors code but leaves everything excluded untouched: the
 server-installed dirs `node_modules` and `.venv`, and the server's own
 `app/backend/.env` with the keys.)
+
+### From a version of July 2026 or older
+
+Look at these once, before the first update:
+
+- **Copy `app/backend/.env` to a place outside the folder.** An `rsync --delete`
+  without the excludes above deletes it.
+- **Node:** the script replaces the server's Node by version 26. If other
+  programs on this server use Node, look at them first.
+- **Caddy:** when `/etc/caddy/Caddyfile` has other sites too, the script leaves it
+  as it is and says so. Otherwise it writes the file anew and keeps the old one as
+  `Caddyfile.before`.
+- **The GPU worker** has an image of its own (`app/gpu-worker/README.md`), and an
+  older one goes on working: the backend notices that it does not know the genre
+  router, asks for the fine-tuned model instead and says so in the log.
+- Conversions that run during this update are lost, later updates lose none (next
+  part).
+
+Then convert one song on the page. When it stays at "waiting for a GPU worker",
+look at the endpoint in the RunPod console: after two weeks without a request
+RunPod sets the number of its workers to 0, and only you can raise it again.
 
 ## A restart loses no conversion
 

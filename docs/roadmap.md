@@ -476,7 +476,8 @@ Work packages, in dependency order:
   - [ ] Deploy: upload the base checkpoint to the RunPod network volume as
         `base-2024/` **with its `model.json`** (released exp_id + project
         "2024" — see `app/gpu-worker/README.md`) and push the rebuilt worker
-        image.
+        image. Until then the backend copes by itself (2026-12-25): a worker
+        that does not know `auto` gets the fine-tuned checkpoint's name instead.
 - [x] **A8 — Upload-flow rework: backend-side snippet cutting** (done
       2026-07-24; supersedes A3's client-side slicing):
   - [x] Full song uploads to the backend **immediately on file select** via

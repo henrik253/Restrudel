@@ -103,8 +103,18 @@ systemctl restart restrudel-backend
 # -------------------------------------------------------------------- caddy ---
 say "Caddy vhost for $DOMAIN"
 mkdir -p /etc/caddy
-sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__APP_DIR__|$APP_DIR|g" \
-  "$APP_DIR/deploy/Caddyfile" > /etc/caddy/Caddyfile
+CADDYFILE=/etc/caddy/Caddyfile
+# Does this server serve anything else? The names of the sites in the file, without ours and the welcome page of the package.
+OTHER_SITES=$(grep -E '^[^[:space:]#{}(].*\{[[:space:]]*$' "$CADDYFILE" 2>/dev/null \
+  | sed -E 's/[[:space:]]*\{[[:space:]]*$//' | grep -vxF -e "$DOMAIN" -e ':80' || true)
+if [[ -n "$OTHER_SITES" ]]; then
+  echo "$CADDYFILE has other sites too, so it stays as it is: $(paste -sd' ' <<<"$OTHER_SITES")"
+  echo "compare its part for $DOMAIN with deploy/Caddyfile yourself"
+else
+  if [[ -f "$CADDYFILE" ]]; then cp -p "$CADDYFILE" "$CADDYFILE.before"; fi
+  sed -e "s|__DOMAIN__|$DOMAIN|g" -e "s|__APP_DIR__|$APP_DIR|g" \
+    "$APP_DIR/deploy/Caddyfile" > "$CADDYFILE"
+fi
 # The caddy user must be able to read the built frontend under /home/<user>/
 usermod -aG "$RUN_USER" caddy 2>/dev/null || true
 chmod g+x "/home/$RUN_USER"
