@@ -111,6 +111,10 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
       for (const set of subscribers.values()) set.delete(ws);
     });
 
+    // ws reports an invalid or oversized frame here and closes the connection
+    // itself. Without a listener the error would end the whole process.
+    ws.on('error', (e) => log.warn(`connection closed: ${e.message}`));
+
     ws.on('message', (data, isBinary) => {
       try {
         if (isBinary) onBinary(ws, state, data);

@@ -73,6 +73,9 @@ export function runCommand(cmd, args, opts = {}) {
       resolve({ stdout: binary ? Buffer.concat(chunks) : stdout, stderr });
     });
 
+    // A program that ends before it has read its input breaks the pipe. The exit
+    // code already reports that; without a listener it would end our process.
+    child.stdin.on('error', () => {});
     if (input !== undefined) child.stdin.end(input);
     else child.stdin.end();
   });

@@ -115,4 +115,17 @@ describe('helper programs', () => {
       delete process.env.RUNPOD_API_KEY;
     }
   });
+
+  const more = 'x'.repeat(3_000_000); // more than a pipe holds
+
+  it('may end without reading their input', async () => {
+    await assert.rejects(runCommand(process.execPath, ['-e', 'process.exit(3)'], { input: more }), /exited with code 3/);
+  });
+
+  it('can be cancelled while they still get their input', async () => {
+    const stop = new AbortController();
+    const running = runCommand(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { input: more, signal: stop.signal });
+    setTimeout(() => stop.abort(), 300);
+    await assert.rejects(running, { code: 'cancelled' });
+  });
 });

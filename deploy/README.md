@@ -33,13 +33,15 @@ the result.
 # from your machine: sync the code, then re-run the script on the server
 rsync -avz --delete --exclude '.git' --exclude 'node_modules' --exclude '.venv' \
   --exclude 'models' --exclude 'datasets' --exclude 'dataset' --exclude 'runs' \
-  --exclude '*.wav' --exclude '*.mp3' --exclude '.claude' \
+  --include 'app/frontend/public/examples/*.mp3' \
+  --exclude '*.wav' --exclude '*.mp3' --exclude '.claude' --exclude '.env' \
   ./ user@server:/home/user/restrudel/
 ssh user@server 'cd restrudel && sudo DOMAIN=your.domain.com ./deploy/setup_server.sh'
 ```
 
-(`--delete` mirrors code but leaves the excluded, server-installed dirs —
-`node_modules`, `.venv` — untouched.)
+(`--delete` mirrors code but leaves everything excluded untouched: the
+server-installed dirs `node_modules` and `.venv`, and the server's own
+`app/backend/.env` with the keys.)
 
 ## Limits
 
