@@ -49,16 +49,27 @@ button is pressed, as a separate chunk, the same package the app uses.
   SIL Open Font License 1.1, loaded from Google Fonts
   (`fonts.google.com/specimen/Gidole`, `fonts.google.com/specimen/Share+Tech+Mono`).
   The page falls back to system fonts without the internet.
-- The code of the four classical examples was written by hand from free scores,
-  most of them from the **Mutopia Project**. No recording is bundled: the sound
-  is made in the browser.
+- The code of the four classical examples was written by hand and compared note
+  by note with these editions of the **Mutopia Project**. All four are marked
+  "Public Domain" there (looked up on 2026-12-24):
+  - Für Elise: [no. 931](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=931), typeset by Stelios Samelis from Breitkopf & Härtel, 1888
+  - In the Hall of the Mountain King: [no. 1888](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1888), typeset by Coyau from The University Society, 1918
+  - Rondo alla Turca: [no. 108](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108), typeset by Rune Zedeler and Chris Sawer
+  - Gymnopédie No. 1: [no. 37](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37), typeset by Evin Robertson from the Dover edition
+- *Open Window* is our own. No recording is bundled: the sound is made in the browser.
 - `@strudel/repl` — Strudel, AGPL-3.0, already a dependency of this app.
 - `../../public/sketch/thumbs.webp` is made by this page's own drawing code.
 
-## Keeping it in step with the sketch
+## Changing it
 
-The 14 modules above `songs.js` are byte-for-byte the files of the working
-sketch outside the repository, `page.js` included. `songs.js` replaces the list
-of examples that the sketch's own build step wrote into the HTML, and
-`strudel.js` is new here. If a module is brought over again, keep that split, so
-the two stay comparable with `cmp`.
+This folder is the source. The page began as a one-file sketch outside the
+repository; a copy that somebody still has there is made from these files, never
+the other way round.
+
+- The rules that turn a song into a figure are in `traits.js` and `look.js`.
+  A change there changes the picture of every song, so look at several songs
+  before and after it.
+- `../../public/sketch/thumbs.webp` holds the small figures of the examples.
+  Make it again when the figures change.
+- `/sketch.html` is part of the build, so a deploy puts it online. No page links
+  to it.

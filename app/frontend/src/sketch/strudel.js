@@ -9,7 +9,8 @@ const what = document.getElementById('rackwhat');
 const playBtn = document.getElementById('rackplay');
 
 let element = null; // <strudel-editor>, once it is there
-let loading = null; // the one import of the package
+let loading = null; // the import of the package, while it runs or once it worked
+let instead = null; // what stands there when the editor could not be loaded
 
 // the bare component has no play button of its own, so this page brings one: a phone has no ctrl+enter
 function showPlaying(on) {
@@ -25,7 +26,10 @@ const titleNow = () =>
   'Strudel editor';
 
 function fallback(code) {
-  const box = document.createElement('div');
+  instead?.remove();
+  const box = (instead = document.createElement('div'));
+  box.className = 'instead';
+  rack.classList.add('without'); // the line below the editor explains an editor that is not there
   const said = document.createElement('p');
   said.className = 'small';
   said.textContent = 'Strudel\u2019s editor could not be loaded. Here is the code; strudel.cc plays it.';
@@ -45,7 +49,10 @@ function fallback(code) {
   racked.append(box);
 }
 
+// true once the editor is there. After a failure the next press tries again.
 function load(code) {
+  const said = document.getElementById('rackload');
+  if (said) said.hidden = false;
   return import('@strudel/repl')
     .then(() => {
       const el = document.createElement('strudel-editor');
@@ -56,12 +63,12 @@ function load(code) {
       });
       racked.append(el);
       element = el;
-      document.getElementById('rackload')?.remove();
       if (playBtn) playBtn.disabled = false;
+      return true;
     })
-    .catch(() => {
-      document.getElementById('rackload')?.remove();
-      fallback(code);
+    .catch(() => false)
+    .finally(() => {
+      if (said) said.hidden = true;
     });
 }
 
@@ -75,25 +82,40 @@ async function open() {
   what.textContent = titleNow();
   if (typeof rack.showModal === 'function') rack.showModal();
   else rack.setAttribute('open', '');
+  instead?.remove();
+  rack.classList.remove('without');
   loading ??= load(code);
-  await loading;
-  element?.setAttribute('code', code);
+  if (await loading) {
+    element.setAttribute('code', code);
+    return;
+  }
+  // no internet, or a blocked download: show the code of *this* song, and let the next press try again
+  loading = null;
+  fallback(code);
 }
 
-function shut() {
+function quiet() {
   try {
     void element?.editor?.stop?.();
   } catch {
     // the sound may already be gone
   }
   showPlaying(false);
+}
+
+function shut() {
+  quiet();
   if (rack?.open) rack.close();
   else rack?.removeAttribute('open');
 }
 
 document.querySelectorAll('[data-strudel]').forEach((b) => b.addEventListener('click', open));
 document.getElementById('rackshut')?.addEventListener('click', shut);
-rack?.addEventListener('close', shut); // Escape also stops the sound
+// Escape closes the window too, and then the sound must stop. The browser sends this event with the
+// next picture it draws: on a slow device that can be after the window was opened again.
+rack?.addEventListener('close', () => {
+  if (!rack.open) quiet();
+});
 playBtn?.addEventListener('click', () => {
   void element?.editor?.toggle?.();
 });
