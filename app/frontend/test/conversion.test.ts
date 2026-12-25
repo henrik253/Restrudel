@@ -129,6 +129,16 @@ const result = (jobId: string, revision = 1) => ({
   type: 'job.result', jobId, revision, code: `code of ${jobId}`, codegen: 'm2s', tempoBpm: 120, events: [], timings: {},
 });
 
+/** The page tries again by itself, and this time the server is there. */
+async function nextConnection(p: Awaited<ReturnType<typeof openPage>>) {
+  const before = p.sockets.length;
+  // The first wait is 500 ms.
+  for (let i = 0; i < 100 && p.sockets.length === before; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(p.sockets.length, before + 1, 'the page has not tried again');
+  p.sockets.at(-1)!.accept();
+  await settle();
+}
+
 test('a song goes up as soon as it is picked, and a conversion only names it', async () => {
   const p = await openPage();
   p.page.pick(song('one.mp3'));
@@ -347,6 +357,76 @@ test('"stop" for a running job is asked of the server, and its answer ends it', 
   assert.equal(tab.map.has('restrudel.job'), false);
 });
 
+test('"stop" without a connection: the page lets go at once, and the server hears of it later', async () => {
+  const p = await openPage();
+  p.page.pick(song('one.mp3'));
+  await p.uploads[0].done('up-1');
+  void p.page.convert(REQUEST);
+  await accept(p, 'job-1');
+  await p.server(result('job-1'));
+  void p.page.convert(REQUEST);
+  await accept(p, 'job-2');
+
+  p.sockets.at(-1)!.drop();
+  p.page.cancel();
+  assert.equal(p.state.job.status, 'done', 'the result of the selection before is back');
+  assert.equal(p.state.job.jobId, 'job-1');
+  assert.match(tab.map.get('restrudel.job')!, /job-1/, 'also for a reload');
+  assert.deepEqual(p.ofType('job.cancel'), [], 'nobody could hear it');
+
+  await nextConnection(p);
+  assert.deepEqual(p.messages().slice(-2), [
+    { type: 'job.cancel', jobId: 'job-2' }, { type: 'job.subscribe', jobId: 'job-1' },
+  ]);
+  p.sockets.at(-1)!.drop();
+  await nextConnection(p);
+  assert.equal(p.ofType('job.cancel').length, 1, 'once is enough');
+});
+
+test('"replace file" without a connection: the old job is stopped with the next one', async () => {
+  const p = await openPage();
+  p.page.pick(song('one.mp3'));
+  await p.uploads[0].done('up-1');
+  void p.page.convert(REQUEST);
+  await accept(p, 'job-1');
+  p.sockets.at(-1)!.drop();
+  p.page.replace();
+  assert.equal(tab.map.has('restrudel.job'), false);
+  await nextConnection(p);
+  assert.deepEqual(p.ofType('job.cancel').map((m) => m.jobId), ['job-1']);
+  assert.deepEqual(p.ofType('job.subscribe'), []);
+});
+
+test('a "stop" that got lost with its connection is said again', async () => {
+  const p = await openPage();
+  p.page.pick(song('one.mp3'));
+  await p.uploads[0].done('up-1');
+  void p.page.convert(REQUEST);
+  await accept(p, 'job-1');
+  p.page.cancel(); // sent, but the line is dead already and nobody has noticed
+  p.sockets.at(-1)!.drop();
+  await nextConnection(p);
+  assert.deepEqual(p.messages().slice(-2), [
+    { type: 'job.cancel', jobId: 'job-1' }, { type: 'job.subscribe', jobId: 'job-1' },
+  ]);
+  await p.server({ type: 'job.error', jobId: 'job-1', revision: 1, code: 'cancelled', message: 'stopped' });
+  assert.equal(p.state.job.status, 'error');
+});
+
+test('a "stop" that came too late does not stop the next rewrite', async () => {
+  const p = await openPage();
+  p.page.pick(song('one.mp3'));
+  await p.uploads[0].done('up-1');
+  void p.page.convert(REQUEST);
+  await accept(p, 'job-1');
+  p.page.cancel();
+  await p.server(result('job-1')); // the server was faster
+  p.page.regenerate({});
+  p.sockets.at(-1)!.drop();
+  await nextConnection(p);
+  assert.equal(p.ofType('job.cancel').length, 1, 'only the first one');
+});
+
 test('"stop" while the browser is cutting: nothing is sent at all', async () => {
   const p = await openPage();
   p.page.pick(song('one.mp3'));
@@ -473,11 +553,9 @@ test('a reconnect asks for the job on the screen; with only a result there is no
   await p.uploads[0].done('up-1');
   void p.page.convert(REQUEST);
   await accept(p, 'job-1');
-  const reconnect = async () => {
+  const reconnect = () => {
     p.sockets.at(-1)!.drop();
-    await new Promise((r) => setTimeout(r, 600)); // the first wait is 500 ms
-    p.sockets.at(-1)!.accept();
-    await settle();
+    return nextConnection(p);
   };
   await reconnect();
   assert.deepEqual(p.ofType('job.subscribe').map((m) => m.jobId), ['job-1']);

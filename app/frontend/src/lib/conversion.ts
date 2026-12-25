@@ -12,12 +12,14 @@
 //   3. A new song and "Replace file" stop the running conversion and take the
 //      old song off the device, so a new song can never show the old one's code.
 //
-// Four races live here, all of which could show the wrong song:
+// Five races live here. They could show the wrong song, or let the server work for nobody:
 //   * a second file is picked while the first is still going up: the first
 //     upload is aborted, and its late answer is dropped by the pick number;
 //   * the visitor stops, or picks another song, before the server has named the
 //     job: it is cancelled as soon as it is named;
 //   * the same while the browser is still cutting: then nothing is sent at all;
+//   * the visitor stops while there is no connection: the page lets go at once,
+//     and the server hears of it with the next connection;
 //   * a second tab picks another song: this tab leaves that one alone, and does
 //     not take it for its own after a reload (lib/keep.ts, savedAt).
 import { encodeJobCreate, type CodegenMode, type ModelChoice, type ServerMsg } from '../protocol.ts';
@@ -108,6 +110,8 @@ export class Conversion {
   private wanted: ConvertRequest | null = null;
   /** The one repeated upload this song gets. */
   private sentAgain = false;
+  /** Jobs the visitor has stopped, until the server has heard of it. */
+  private readonly unwanted = new Set<string>();
   /** Which part of the song each job of this page is about. */
   private readonly parts = new Map<string, Part>();
 
@@ -130,7 +134,11 @@ export class Conversion {
     const socket = new ReconnectingSocket(this.deps.url ?? wsUrl(), { open: this.deps.openSocket });
     socket.onMessage = (msg) => this.receive(msg);
     socket.onState = (state) => this.act({ kind: 'connection', state });
-    socket.onOpen = () => this.claimBack();
+    socket.onOpen = () => {
+      for (const jobId of this.unwanted) socket.send({ type: 'job.cancel', jobId });
+      this.unwanted.clear();
+      this.claimBack();
+    };
     this.socket = socket;
     socket.connect();
     void this.bringSongBack(socket);
@@ -194,12 +202,17 @@ export class Conversion {
     this.wanted = null;
     const { job } = this.state;
     if (job.jobId && !job.pendingRequestId && isWorking(job)) {
+      this.unwanted.add(job.jobId);
       // The server has the last word ("cancelled"): until then its place is
       // taken, and a new conversion would be refused.
-      this.socket?.send({ type: 'job.cancel', jobId: job.jobId });
-      return;
+      if (this.socket?.send({ type: 'job.cancel', jobId: job.jobId })) return;
+      // No connection, so nobody waits for that word. A reload comes back to
+      // the result before, if there is one.
+      const last = job.result?.jobId;
+      if (last) rememberJob({ jobId: last, part: this.partOf(last) });
+      else forgetJob();
     }
-    // The server has not named the job yet: when it does, the answer is not
+    // Or the server has not named the job yet: when it does, the answer is not
     // ours any more, and the job is cancelled then (see receive). Or there is
     // no job, because the song is still on its way up again.
     this.set({ repairing: false, job: jobReducer(job, { kind: 'letGo' }) });
@@ -233,6 +246,7 @@ export class Conversion {
       this.socket?.send({ type: 'job.cancel', jobId: msg.jobId });
       return;
     }
+    if ((msg.type === 'job.error' || msg.type === 'job.result') && msg.jobId) this.unwanted.delete(msg.jobId);
     // What a reload would come back to. Decided from the same state as the
     // screen, so the note can never name a job the screen has let go of.
     const effect = keepEffect(msg, job);
