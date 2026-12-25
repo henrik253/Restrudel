@@ -174,23 +174,32 @@ function findRoom() {
 
 // ---------------------------------------------------------------- where on the page are we?
 let lift = 0,
-  keys = false;
+  keys = false,
+  soon = 0;
 const seen = [];
 
 // While the keyboard of a phone is open, the browser moves the page as it likes, to show the field one writes in. The
-// tool stays, and stands where it was when the keyboard has gone
+// tool stays, and stands where it was when the keyboard has gone. An iPhone moves the page first and tells of its
+// keyboard later: until then (soon) the tap into the field is enough
+const writes = () => {
+  const e = document.activeElement;
+  return !!e?.matches('input, [contenteditable="true"]') && !!e.closest('#bench, dialog');
+};
 window.visualViewport?.addEventListener('resize', () => {
   const { height, scale } = window.visualViewport,
-    open = root.clientHeight - height * scale > 144 && (keys || (inTool() && document.activeElement !== document.body));
+    open = root.clientHeight - height * scale > 144 && (keys || writes());
   if (keys && !open) scrollTo(0, 0);
   keys = open;
+});
+document.addEventListener('focusin', () => {
+  if (writes() && matchMedia('(pointer: coarse)').matches) soon = performance.now() + 1200;
 });
 
 function position() {
   // below the last scene the drawing leaves with the page
   const y = scrollY;
   lift = (Math.max(0, y - at[final]) * 2) / H;
-  if (y <= 0 || keys) return 0;
+  if (y <= 0 || keys || performance.now() < soon) return 0;
   for (let i = 0; i < final; i++) if (y < at[i + 1]) return i + (y - at[i]) / (at[i + 1] - at[i]);
   return final;
 }
@@ -1096,7 +1105,7 @@ document.addEventListener('keydown', (e) => {
     else if (inTool() && mode !== 'home') home();
     else stop();
   }
-  // the space bar plays and stops, as in today's app
+  // the space bar plays and stops
   if (e.key === ' ' && inTool() && !shownConcert && !e.target.closest('button, input, a')) {
     e.preventDefault();
     if (mode === 'pick') $('#listen').click();
@@ -1555,7 +1564,7 @@ async function take(f, known = null) {
   openSong({ name: called(f), file: f, buffer, length: buffer.duration });
 }
 
-// a file may be dropped anywhere, as in today's app
+// a file may be dropped anywhere
 for (const k of ['dragover', 'drop'])
   addEventListener(k, (e) => {
     e.preventDefault();
@@ -2159,7 +2168,13 @@ let penned = null,
 
 function stand() {
   const typed = own && !!mine.piece && !!pen?.ready() && roomy.matches && !rack.open;
-  sheet.classList.toggle('typed', typed);
+  if (typed !== sheet.classList.contains('typed')) {
+    sheet.classList.toggle('typed', typed);
+    // what was marked in the plain text is not marked in the editor
+    chosen = null;
+    pencil.clear();
+    ask.show();
+  }
   if (!typed) return;
   if (penned !== mine.piece) {
     penned = mine.piece;

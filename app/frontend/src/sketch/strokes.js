@@ -32,7 +32,8 @@ export function createStrokes(kind, { stays = false } = {}) {
   layer.className = `strokes ${kind}`;
   layer.setAttribute('aria-hidden', 'true');
   let timer = 0,
-    fade = null;
+    fade = null,
+    home = null; // the box they are drawn in
 
   function clear() {
     clearTimeout(timer);
@@ -65,6 +66,7 @@ export function createStrokes(kind, { stays = false } = {}) {
         );
       at += wide * slow;
     }
+    home = box;
     box.append(layer);
     if (stays) return parseFloat(layer.firstChild.style.top);
     if (still) timer = setTimeout(clear, STANDS);
@@ -78,8 +80,8 @@ export function createStrokes(kind, { stays = false } = {}) {
   return {
     clear,
     draw,
-    /** The text in this box has been written anew, and is the same: the strokes belong there again. */
-    back: (box) => layer.childNodes.length > 0 && box.append(layer),
+    /** The text in this box has been written anew, and is the same: the strokes that were there belong there again. */
+    back: (box) => box === home && layer.childNodes.length > 0 && box.append(layer),
     get shown() {
       return layer.childNodes.length;
     },

@@ -1157,6 +1157,7 @@ mark {
 }
 
 #asks.wrong {
+  flex-basis: 100%;
   color: var(--red);
 }
 

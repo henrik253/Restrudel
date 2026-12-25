@@ -164,7 +164,7 @@ test('every problem is told once, in the words of this page', async () => {
   for (const [code, words] of [
     ['nothing_heard', /^No clear notes in this part\./], // this page's own words
     ['server_busy', /^Many conversions/], // the server's
-    ['forbidden_origin', /not allowed to use the Restrudel server/], // those of today's page
+    ['forbidden_origin', /not allowed to use the Restrudel server/], // those of the earlier page
     ['of_tomorrow', /^Something went wrong\. Many conversions/], // nobody's
   ] as const) {
     p.page.convert(PART, SOUND);

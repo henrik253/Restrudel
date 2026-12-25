@@ -1,5 +1,5 @@
 // editor.ts — Strudel's own editor on this page: the same <strudel-editor>
-// (@strudel/repl) as on today's page. There is exactly one. It stands on the
+// (@strudel/repl) as on the earlier page. There is exactly one. It stands on the
 // sheet of a converted song, and in the big window when somebody opens that.
 //
 // It is a big download (a text editor and a whole sound engine), so it is only
@@ -87,6 +87,8 @@ let onChange: () => void = () => {};
 let onSelect: () => void = () => {};
 /** The code is being changed: until that is done one can read it, but not type into it. */
 let held = false;
+/** What the editor was filled with last. What its own Undo knows from before that is another song. */
+let origin = '';
 
 export const ready = () => mirror !== null;
 export const playing = () => mirror?.repl.scheduler.started ?? false;
@@ -182,7 +184,8 @@ interface Extension {
  * editor inside Strudel's file, and are only to be had from the editor itself:
  * it does not take those of a second copy.
  */
-function extend({ editor }: Mirror) {
+function extend(made: Mirror) {
+  const { editor, root } = made;
   const View = editor.constructor as unknown as { updateListener: Extension; scrollIntoView(pos: number): object };
   const State = editor.state.constructor as unknown as { changeFilter: Extension };
   const Effect = View.scrollIntoView(0).constructor as unknown as { appendConfig: Extension };
@@ -194,6 +197,29 @@ function extend({ editor }: Mirror) {
       }),
     ]),
   });
+  // The editor's own Undo and Redo do not ask that filter.
+  for (const kind of ['keydown', 'beforeinput']) {
+    root.addEventListener(
+      kind,
+      (e) => {
+        const way = wayOf(e as KeyboardEvent & InputEvent);
+        if (!way || !(held || (way === 'back' && made.code === origin))) return;
+        e.preventDefault();
+        e.stopPropagation();
+      },
+      true,
+    );
+  }
+}
+
+/** Is this the editor's own Undo or Redo? By a key, or out of a menu. */
+function wayOf({ key, ctrlKey, metaKey, altKey, shiftKey, inputType }: KeyboardEvent & InputEvent) {
+  if (inputType) return inputType === 'historyUndo' ? 'back' : inputType === 'historyRedo' ? 'forth' : null;
+  const letter = key?.toLowerCase();
+  if (altKey) return letter === 'u' ? 'forth' : null;
+  if (!ctrlKey && !metaKey) return null;
+  if (letter === 'y') return 'forth';
+  return letter !== 'z' && letter !== 'u' ? null : shiftKey ? 'forth' : 'back';
 }
 
 /** From now on one can only read the text, or type again. */
@@ -210,8 +236,10 @@ export function standIn(box: Element) {
   mirror.editor.requestMeasure();
 }
 
+/** The code of another song. */
 export function write(code: string) {
   if (!mirror || mirror.code === code) return;
+  origin = code;
   stop();
   swap(code);
   mirror.editor.scrollDOM.scrollTop = 0;

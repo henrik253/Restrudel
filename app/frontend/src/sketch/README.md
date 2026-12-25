@@ -1,17 +1,20 @@
-# The test page for the new look
+# The start page, on paper
 
-`../../sketch.html` plus these modules are a **second page** next to the app
-(`../../index.html`). It converts songs with the same server and the same rules
-as the app (`../lib/`), in a look of its own. The app does not use anything from
-here.
+`../../index.html` plus these modules are the **start page**. It converts songs
+with the same server and the same rules (`../lib/`) as the earlier page, the React
+app in `../App.tsx`, which is still there at `/classic.html`. The earlier page does
+not use anything from here.
 
 Two ways to open it:
 
-- `scripts/try-the-new-frontend.sh`, then `http://localhost:5173/sketch.html`.
+- `scripts/try-the-new-frontend.sh`, then `http://localhost:5173/`.
   No server is needed: a small listener in the page writes the code of your own
   song (`ALONE=1`). It misses many notes.
 - With a backend on port 8787 (see `app/README.md`): `npm run dev`, same address.
-  After a deploy it is at `/sketch.html` on the website; no page links to it.
+
+On the website it is at `/`. Until December 2026 it was a test page at
+`/sketch.html`; that address leads here too, because the server answers every
+address it does not know with this page.
 
 ## What it does
 
@@ -28,6 +31,25 @@ part), `fold` (the converter works, and the sheet folds) and `play` (the code
 stands on the sheet, in Strudel's own editor when there is room for it). The
 drawing follows the recording, or the code as it stands there: after every change
 the page asks Strudel which notes the code plays now.
+
+The code belongs to the visitor, who can change it in three ways:
+
+- **by typing.** What is typed is kept at once, in this tab, for the hour of the
+  song.
+- **in words**, in the line below the code. The server changes the text that stands
+  on the sheet, not the notes it began with, so nothing that was typed gets lost.
+  A marked piece: only that can change. Meanwhile the music goes on and nobody can
+  type; then the highlighter shows what is different.
+- **by its tempo**, "− 96 +" beside *Play*. That is one number in the code, and
+  needs no server.
+
+Every answer of the server is a version of its own, and *Undo* and *Redo* say what
+they take away or bring back. The rules for this are in `../lib/versions.ts`,
+`../lib/keep.ts` and `../lib/conversion.ts`. What nobody needs for the first try is
+behind the words *More* and *Details*.
+
+Without a server there is no language model: the line for words is not there, and
+nothing on the page speaks of it.
 
 ## The modules, in the order they may use each other
 
@@ -47,8 +69,15 @@ the page asks Strudel which notes the code plays now.
 | `write.js` | notes become Strudel code, with the place of every note in it |
 | `lead.ts` | which tones are the melody |
 | `score.ts` | the converter's result as a song this page can draw and follow |
+| `tempo.ts` | the tempo line of a code: read it, change it, put one in |
+| `changes.ts` | which words of a code are different from the one before |
+| `details.ts` | how a code came about, in words |
 | `editor.ts` | Strudel's own editor: write, read, play, light up notes |
 | `rack.js` | the big window for that editor |
+| `strokes.js` | the strokes of the highlighter, and of the pencil over a marked piece |
+| `ask.js` | the line below the code: the field for words, what became of them, *Undo* and *Redo* |
+| `speed.js` | the two buttons for the tempo, also when somebody keeps one pressed |
+| `slips.js` | the slips of paper behind *More* and *Details* |
 | `converter.ts` | what the page knows about whoever turns a song into code |
 | `server.ts` | the Restrudel server as the converter, through `../lib/conversion.ts` |
 | `hear.js`, `listener.js` | the small listener as the converter, without a server |
@@ -86,16 +115,17 @@ The modules hand a song to each other as a *score*:
 
 The only library is `@strudel/repl`, a separate chunk that is loaded when a song
 is being converted or the "Strudel editor" button is pressed. The tests are in
-`../../test/`: `score.test.ts` for the notes, and the runs `paper-*` in
-`browser/` for the whole page.
+`../../test/`: `score`, `tempo`, `changes`, `details` and `paper_server` for these
+modules, `versions`, `keep` and `conversion` for the rules, and the runs `paper-*`
+in `browser/` for the whole page.
 
 ## Of other people
 
 - Fonts **Gidole** (Andreas Larsen / The Gidole Project Authors) and
   **Share Tech Mono** (Carrois Apostrophe, Ralph du Carrois), both under the
-  SIL Open Font License 1.1, loaded from Google Fonts
-  (`fonts.google.com/specimen/Gidole`, `fonts.google.com/specimen/Share+Tech+Mono`).
-  The page falls back to system fonts without the internet.
+  SIL Open Font License 1.1. They are part of the site (`fonts.css`, packages
+  `@fontsource/gidole` and `@fontsource/share-tech-mono`), so opening the page asks
+  no other server for anything.
 - The code of the four classical examples was written by hand and compared note
   by note with these editions of the **Mutopia Project**. All four are marked
   "Public Domain" there (looked up on 2026-12-24):
@@ -104,7 +134,7 @@ is being converted or the "Strudel editor" button is pressed. The tests are in
   - Rondo alla Turca: [no. 108](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108), typeset by Rune Zedeler and Chris Sawer
   - Gymnopédie No. 1: [no. 37](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37), typeset by Evin Robertson from the Dover edition
 - *Open Window* is our own. The sound of the examples is made in the browser.
-- "Take a sample recording" takes the recordings that today's page offers as well:
+- "Take a sample recording" takes the recordings that the earlier page offers as well:
   [`public/examples`](../../public/examples/README.md) says where they come from.
   Without them (a page that may not load anything) the browser makes one itself.
 - `@strudel/repl` — Strudel, AGPL-3.0, already a dependency of this app.
@@ -123,6 +153,4 @@ the other way round.
   Make it again when the figures change.
 - The files are formatted with Prettier; the settings are in
   `../../.prettierrc.json`. In `app/frontend`:
-  `npx prettier@3 --write sketch.html "src/sketch/*.{js,ts,css}"`.
-- `/sketch.html` is part of the build, so a deploy puts it online. No page links
-  to it.
+  `npx prettier@3 --write index.html "src/sketch/*.{js,ts,css}"`.

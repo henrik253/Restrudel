@@ -35,6 +35,8 @@
 //   {llm:{answer:"...", wait:3000}}       from now on the fake language model answers
 //                                         a wish with this, after so many ms;
 //                                         {breaks:400}: with this HTTP error instead
+//   {asked:"text"}                        the last question to the language model must
+//                                         say this (its line in <out>/gpu.log)
 //   {reload:true}                         Page.reload, like the visitor's reload
 //   {save:"name.jpg"}                     screenshot into <out>/img/
 // Everything read, plus every console message, lands in <out>/NAME.json.
@@ -305,6 +307,11 @@ try {
       const got = readFileSync(join(out, 'gpu.log'), 'utf8').split('\n').filter((l) => l.includes(' run -> ')).pop();
       report.steps.push(`the GPU got: ${got?.split(' run -> ')[1] ?? 'nothing'}`);
       if (!got?.includes(step.gpu)) throw new Error(`the last snippet at the GPU should say "${step.gpu}"`);
+    }
+    if (step.asked) {
+      const got = readFileSync(join(out, 'gpu.log'), 'utf8').split('\n').filter((l) => l.includes(' language model: ')).pop();
+      report.steps.push(`the language model was asked: ${got?.split(' language model: ')[1] ?? 'nothing'}`);
+      if (!got?.includes(step.asked)) throw new Error(`the last question to the language model should say "${step.asked}"`);
     }
     if (step.save) {
       const r = await S('Page.captureScreenshot', { format: 'jpeg', quality: 88 });

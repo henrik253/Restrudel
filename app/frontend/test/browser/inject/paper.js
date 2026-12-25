@@ -1,4 +1,4 @@
-// For the runs of the paper page (/sketch.html): short names for what the steps
+// For the runs of the start page: short names for what the steps
 // ask, and the drawing in its smallest form, so that a machine without a
 // graphics chip has time left for the page.
 window.paper = {
@@ -11,7 +11,41 @@ window.paper = {
     const button = document.querySelector(selector);
     return button?.disabled === false && button.getClientRects().length > 0;
   },
-  code: () => (document.querySelector('.sheet.typed .cm-content') ?? document.querySelector('.sheet pre')).innerText,
+  /** Where the code stands: in the big window, in the editor on the sheet, or there as plain text. */
+  sheet: () =>
+    ['#rack[open] .cm-content', '.sheet.typed .cm-content', '.sheet pre'].map((s) => document.querySelector(s)).find(Boolean),
+  code: () => paper.sheet().innerText,
+  /** The row below the field for words: what is going on, and the names on Undo and Redo. */
+  said: () => document.querySelector('#asks').textContent,
+  undo: () => (document.querySelector('#undo').hidden ? null : document.querySelector('#undo').textContent),
+  redo: () => (document.querySelector('#redo').hidden ? null : document.querySelector('#redo').textContent),
+  wish: () => document.querySelector('#wish').value,
+  /** Marks a piece of the code, from these words to the end of those, as one does it with the mouse. */
+  mark: (from, to) => {
+    const texts = document.createTreeWalker(paper.sheet(), NodeFilter.SHOW_TEXT);
+    const nodes = [];
+    while (texts.nextNode()) nodes.push(texts.currentNode);
+    const all = nodes.map((node) => node.data).join('');
+    const begin = all.indexOf(from);
+    const end = all.indexOf(to, begin) + to.length;
+    if (begin < 0 || end < to.length) return 'not there';
+    const place = (at) => {
+      for (const node of nodes) {
+        if (at <= node.length) return [node, at];
+        at -= node.length;
+      }
+    };
+    if (paper.sheet().isContentEditable) paper.sheet().focus();
+    getSelection().setBaseAndExtent(...place(begin), ...place(end));
+    return getSelection().toString();
+  },
+  /** The strokes of the highlighter stay, because one picture can take longer here than they do. false: they go. */
+  stay: true,
+  /** So many of them can be seen. */
+  strokes: () => {
+    const layer = document.querySelector('.news');
+    return layer?.firstChild?.getClientRects().length && getComputedStyle(layer).opacity === '1' ? layer.childElementCount : 0;
+  },
   /** Drops a file on the page: a tone of so many seconds, or, with 0, something that is no sound. */
   drop: (name, seconds) => {
     const rate = 22050;
@@ -33,6 +67,9 @@ window.paper = {
     dispatchEvent(new DragEvent('drop', { dataTransfer: carried, cancelable: true }));
   },
 };
+new MutationObserver(() => {
+  if (paper.stay) document.querySelector('.news')?.getAnimations().forEach((fade) => fade.pause());
+}).observe(document, { childList: true, subtree: true });
 /** From now on the browser needs so many milliseconds more to read a file. */
 let slower = 0;
 window.paper.readsSlower = (ms) => { slower = ms; };

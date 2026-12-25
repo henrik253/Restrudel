@@ -130,7 +130,7 @@ export function createSlips(converter, { song, code }) {
       $(id).querySelector('pre').textContent = text ?? '';
     }
     $('lay').disabled = converter.getState().changing || details.before === code();
-    $('elsewhere').href = elsewhere(code());
+    $('strudelcc').href = elsewhere(code());
     story.showModal();
     story.scrollTop = 0;
   });

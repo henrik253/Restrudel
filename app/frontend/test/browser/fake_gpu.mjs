@@ -70,7 +70,12 @@ async function write({ model, messages }) {
   const { answer, wait = 0, breaks } = JSON.parse(told('llm.json') || '{}');
   const question = messages[0].content;
   const wish = /<wish>\n([\s\S]*?)\n<\/wish>/.exec(question)?.[1];
-  log(`language model: ${wish ? `the wish "${wish}"${question.includes('<marked>') ? ', about a marked piece' : ''}` : 'write code'}`);
+  const style = /^User guidance.*\n(.*)/m.exec(question)?.[1];
+  log(`language model: ${
+    wish
+      ? `the wish "${wish}"${question.includes('<marked>') ? ', about a marked piece' : ''}`
+      : `write code${style ? `, "${style}"` : ''}`
+  }`);
   if (wish) await new Promise((go) => setTimeout(go, wait));
   if (wish && breaks) {
     return [breaks, { type: 'error', error: { type: 'invalid_request_error', message: 'told to break off' } }];
