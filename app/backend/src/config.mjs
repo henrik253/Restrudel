@@ -1,5 +1,5 @@
 // config.mjs — env-driven configuration. Reads app/backend/.env when present
-// (tiny parser; Node 20's --env-file flag errors when the file is missing).
+// (tiny parser; Node's --env-file flag errors when the file is missing).
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,7 @@ function loadDotEnv(path) {
 }
 
 const int = (v, fallback) => (v !== undefined && v !== '' ? Number.parseInt(v, 10) : fallback);
+const decimal = (v, fallback) => (v !== undefined && v !== '' ? Number.parseFloat(v) : fallback);
 
 // `npm run dev` serves the page on another port than the backend
 // (app/frontend/src/lib/upload.ts), so the two Vite addresses have to be
@@ -55,6 +56,12 @@ export function loadConfig(env = process.env) {
       env.ALLOWED_ORIGINS ?? (isProduction(env) ? '' : DEV_ORIGINS),
     ),
     logLevel: env.LOG_LEVEL ?? 'info',
+    // The folder where conversions, uploads and numbers outlive a restart
+    // (store.mjs): ours, or the one systemd makes for the service
+    // (StateDirectory=). Neither of them: everything stays in memory.
+    dataDir: env.DATA_DIR || env.STATE_DIRECTORY?.split(':')[0] || null,
+    // How long the numbers of `npm run stats` stay. They hold nothing of a visitor.
+    numbersTtlMs: int(env.KEEP_NUMBERS_DAYS, 90) * 24 * 60 * 60 * 1000,
     transcriber: env.TRANSCRIBER ?? 'mock',
     mockDelayMs: int(env.MOCK_DELAY_MS, 0),
     // m2s+polish | m2s | llm — per-job overridable from the client.
@@ -91,6 +98,8 @@ export function loadConfig(env = process.env) {
       requestTimeoutMs: int(env.RUNPOD_REQUEST_TIMEOUT_MS, 10_000),
       // The submit carries the audio, so it gets its own limit.
       submitTimeoutMs: int(env.RUNPOD_SUBMIT_TIMEOUT_MS, 60_000),
+      // What an hour of the endpoint's GPU costs, for the estimate in the numbers.
+      usdPerHour: decimal(env.GPU_USD_PER_HOUR, 0.75),
     },
     m2s: {
       // Pinned submodule (GPL-3.0) invoked as a subprocess — see codegen/m2s.mjs.
@@ -107,7 +116,7 @@ export function loadConfig(env = process.env) {
     pythonBin: env.PYTHON_BIN ?? join(repoRoot, '.venv', 'bin', 'python'),
     uploads: {
       // A8: the full track is uploaded once and cut server-side per selection.
-      dir: env.UPLOAD_DIR, // default: <tmp>/restrudel-uploads
+      dir: env.UPLOAD_DIR || undefined, // default: <dataDir>/uploads, without one <tmp>/restrudel-uploads
       maxBytes: int(env.MAX_UPLOAD_BYTES, 60 * 1024 * 1024), // ~60 min of mp3
       ttlMs: int(env.UPLOAD_TTL_MS, 60 * 60 * 1000),
       maxDurationSec: int(env.MAX_UPLOAD_SECONDS, 30 * 60),

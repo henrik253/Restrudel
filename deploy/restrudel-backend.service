@@ -18,8 +18,22 @@ Restart=on-failure
 RestartSec=3
 Environment=NODE_ENV=production
 
-# Hardening — nothing here needs privileges; uploads/scratch live in /tmp,
-# which PrivateTmp scopes to this service.
+# Conversions and uploads that are less than an hour old, and the numbers behind
+# `npm run stats`, live in /var/lib/restrudel, which only this account can read.
+# systemd creates it and tells the backend where it is (STATE_DIRECTORY). It is
+# outside the folder of the app, so an update cannot delete it.
+StateDirectory=restrudel
+StateDirectoryMode=0700
+
+# A stop: only the backend itself gets the signal (mixed). It writes down what
+# was running, ends its helper programs and exits, normally within a second.
+# Without `mixed`, ffmpeg and the converter would get the signal as well, and a
+# conversion could end as failed a moment before the backend hears of the stop.
+KillMode=mixed
+TimeoutStopSec=30
+
+# Hardening — nothing here needs privileges; scratch files live in /tmp, which
+# PrivateTmp scopes to this service and empties when it stops.
 NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full

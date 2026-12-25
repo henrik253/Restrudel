@@ -278,6 +278,34 @@ test('when the next one fails, a reload still comes back to the result', () => {
   assert.equal(on(s, failed).result?.code, 'SONG ONE');
 });
 
+test('when a rewrite fails, a reload comes back to the code from before', () => {
+  const running = on(pending(finished('job-1'), 'r2', 'job-1'), accepted('job-1', 'r2', 'generating', 2));
+  const failed = { type: 'job.error', jobId: 'job-1', revision: 2, code: 'codegen_failed', message: 'no' };
+  assert.deepEqual(keepEffect(failed, running), { kind: 'remember', jobId: 'job-1' });
+
+  // What the server sends to the page after the reload: the code, then the error.
+  let s = jobReducer(initialJobState, { kind: 'restore', jobId: 'job-1' });
+  s = on(s, result('job-1', 'SONG ONE'));
+  assert.deepEqual(keepEffect(failed, s), { kind: 'remember', jobId: 'job-1' }, 'and the next reload as well');
+  s = on(s, failed);
+  assert.equal(s.result?.code, 'SONG ONE');
+  assert.equal(s.error?.code, 'codegen_failed');
+  assert.equal(isWorking(s), false);
+});
+
+test('a reload during a rewrite shows the code from before, and that the next one is made', () => {
+  let s = jobReducer(initialJobState, { kind: 'restore', jobId: 'job-1' });
+  s = on(on(s, result('job-1', 'SONG ONE')), status('job-1', 'generating', 2));
+  assert.equal(isWorking(s), true);
+  assert.equal(s.result?.code, 'SONG ONE');
+  assert.equal(on(s, result('job-1', 'REWRITTEN', 2)).result?.code, 'REWRITTEN');
+});
+
+test('a job the server does not know any more is not worth coming back to', () => {
+  const gone = { type: 'job.error', jobId: 'job-1', code: 'job_not_found', message: 'expired' };
+  assert.deepEqual(keepEffect(gone, finished('job-1')), { kind: 'forget' });
+});
+
 test('a refused rewrite does not make a reload forget the song', () => {
   const s = pending(finished('job-1'), 'r2', 'job-1');
   const refusal = { type: 'job.error', jobId: 'job-1', requestId: 'r2', code: 'rate_limited', message: 'enough' };

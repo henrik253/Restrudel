@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { measurer } from '../src/lib/measure.mjs';
 import { validateStrudel } from '../src/llm/validate.mjs';
 import { findDataGenDir, testConfig } from './helpers.mjs';
 
@@ -13,10 +14,12 @@ test('valid code evaluates and counts onsets', { skip }, async () => {
   assert.equal(v.events, 16); // 4 onsets x 4 cycles
 });
 
-test('syntax garbage fails with the engine error', { skip }, async () => {
-  const v = await validateStrudel('this is not (( valid js', { config });
+test('syntax garbage fails with the engine error, and in the numbers', { skip }, async () => {
+  const rows = [];
+  const v = await validateStrudel('this is not (( valid js', { config, measure: measurer((row) => rows.push(row)) });
   assert.equal(v.ok, false);
   assert.ok(v.error.length > 0);
+  assert.deepEqual(rows.map((r) => [r.step, r.error]), [['check', 'not_valid']]);
 });
 
 test('density gate catches a missing .slow (message mentions it)', { skip }, async () => {

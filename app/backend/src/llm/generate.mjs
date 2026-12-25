@@ -17,7 +17,7 @@ let systemCache = null;
  * @returns {Promise<{code, attempts, describeText, nBars, llm: {model, source}}>}
  * @throws {{code: 'llm_failed'|'validation_exhausted'|'cancelled'}}
  */
-export async function generateStrudel({ events, bpm, userPrompt, onProgress, config, llm, signal }) {
+export async function generateStrudel({ events, bpm, userPrompt, onProgress, config, llm, signal, measure }) {
   const { grids, nBars } = toStepGrid(events, bpm);
   const describeText = describeGrids(grids, nBars, bpm);
   const expectedPerCycle = events.length / nBars;
@@ -39,7 +39,7 @@ export async function generateStrudel({ events, bpm, userPrompt, onProgress, con
       throw Object.assign(new Error(`LLM call failed: ${String(e.message).slice(0, 300)}`), { code: 'llm_failed' });
     }
     const code = extractCode(text);
-    const v = await validateStrudel(code, { expectedPerCycle, config, signal });
+    const v = await validateStrudel(code, { expectedPerCycle, config, signal, measure });
     if (v.ok) {
       return { code, attempts: attempt, describeText, nBars, llm: { model, source } };
     }

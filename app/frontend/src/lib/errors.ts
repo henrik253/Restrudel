@@ -32,6 +32,7 @@ const FRIENDLY: Record<string, string> = {
   codegen_failed: 'The Strudel code for this snippet could not be written. Try again, or another selection.',
   codegen_unavailable: 'The code writer is not available right now.',
   cancelled: 'Conversion cancelled.',
+  interrupted: 'The server broke off while it was working on this. Try it again.',
   internal: 'Something went wrong on our side. Try again in a minute.',
 };
 

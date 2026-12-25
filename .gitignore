@@ -25,6 +25,8 @@ app/frontend/dist/
 # what a browser test run writes (pictures, logs, chrome profile)
 app/frontend/test/browser/out/
 app/backend/.env
+# conversions and uploads of a local backend (DATA_DIR=data)
+app/backend/data/
 
 # TS incremental build info
 app/frontend/*.tsbuildinfo

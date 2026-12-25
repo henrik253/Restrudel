@@ -20,7 +20,7 @@ set -euo pipefail
 DOMAIN="${DOMAIN:?usage: sudo DOMAIN=your.domain.com $0}"
 RUN_USER="${RUN_USER:-${SUDO_USER:?run with sudo}}"
 APP_DIR="${APP_DIR:-/home/$RUN_USER/restrudel}"
-NODE_MAJOR=20
+NODE_MAJOR=26   # at least 22.13: older versions have no node:sqlite, and conversions would live in memory only
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 
@@ -113,11 +113,16 @@ systemctl reload caddy 2>/dev/null || systemctl restart caddy
 
 # ------------------------------------------------------------------- verify ---
 say "verifying"
-sleep 1
-if curl -fsS http://127.0.0.1:8787/healthz | grep -q '"ok":true'; then
+HEALTH=$(curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:8787/healthz || true)
+if [[ "$HEALTH" == *'"ok":true'* ]]; then
   echo "backend: OK (http://127.0.0.1:8787/healthz)"
 else
   echo "backend: NOT healthy — check: journalctl -u restrudel-backend -n 50"; exit 1
+fi
+if [[ "$HEALTH" == *'"storage":"disk"'* ]]; then
+  echo "storage: OK (a restart loses no conversion)"
+else
+  echo "storage: conversions are in memory only, a restart loses them — check: journalctl -u restrudel-backend -n 50"
 fi
 systemctl is-active --quiet caddy && echo "caddy: OK" || { echo "caddy: NOT running"; exit 1; }
 

@@ -23,13 +23,13 @@ export function normalizeMode(mode) {
  * @returns {Promise<{code, mode, tempoBpm, meta, describeText?, attempts?, llm?}>}
  */
 export async function generateCode({
-  mode, events, tempoBpm, userPrompt, config, llm, signal, onProgress,
+  mode, events, tempoBpm, userPrompt, config, llm, signal, onProgress, measure,
 }) {
   const chosen = normalizeMode(mode);
 
   if (chosen === 'llm') {
     const g = await generateStrudel({
-      events, bpm: tempoBpm, userPrompt, config, llm, signal, onProgress,
+      events, bpm: tempoBpm, userPrompt, config, llm, signal, onProgress, measure,
     });
     return {
       code: g.code,
@@ -42,7 +42,7 @@ export async function generateCode({
     };
   }
 
-  const tool = await generateWithM2S({ events, tempoBpm, config, signal, onProgress });
+  const tool = await generateWithM2S({ events, tempoBpm, config, signal, onProgress, measure });
 
   if (chosen === 'm2s') {
     return {
@@ -63,6 +63,7 @@ export async function generateCode({
     llm,
     signal,
     onProgress,
+    measure,
   });
 
   return {

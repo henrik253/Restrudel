@@ -2,12 +2,21 @@
 // The code is evaluated with the real engine in a sandbox (src/sandbox); the
 // density gate catches the classic failure of a multi-bar string missing
 // .slow(n), exactly like scripts/midi_to_strudel.py.
+import { unmeasured } from '../lib/measure.mjs';
 import { evaluateInSandbox } from '../sandbox/index.mjs';
 
 /**
  * @returns {Promise<{ok: true, events: number} | {ok: false, error: string}>}
  */
-export async function validateStrudel(code, { expectedPerCycle, config, cycles = 4, signal } = {}) {
+export function validateStrudel(code, { measure = unmeasured, ...options } = {}) {
+  return measure('check', async (row) => {
+    const verdict = await check(code, options);
+    if (!verdict.ok) row.error = 'not_valid';
+    return verdict;
+  });
+}
+
+async function check(code, { expectedPerCycle, config, cycles = 4, signal }) {
   let result;
   try {
     result = await evaluateInSandbox(code, { cycles, config, signal });
