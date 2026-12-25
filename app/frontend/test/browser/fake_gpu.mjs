@@ -45,10 +45,23 @@ const OUT = {
   timings: { infer_s: 0.1, device: 'none' },
 };
 
+/** The loudest sample of the snippet the backend sent, in dBFS. */
+const levelOf = (body) => {
+  try {
+    const wav = Buffer.from(JSON.parse(body).input.audio_b64, 'base64');
+    let peak = 0;
+    for (let i = 44; i + 1 < wav.length; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
+    return peak ? `${(20 * Math.log10(peak / 32767)).toFixed(1)} dBFS` : 'silent';
+  } catch {
+    return 'unreadable';
+  }
+};
+
 const jobs = new Map(); // id -> polls so far
 
 const server = createServer(async (req, res) => {
-  for await (const c of req) void c; // drain
+  const chunks = [];
+  for await (const c of req) chunks.push(c);
   const send = (payload) => {
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify(payload));
@@ -56,7 +69,7 @@ const server = createServer(async (req, res) => {
   if (req.url.endsWith('/run')) {
     const id = `fake-${jobs.size + 1}`;
     jobs.set(id, 0);
-    log(`run -> ${id} (will report IN_PROGRESS ${pollsWanted()} times)`);
+    log(`run -> ${id}, snippet peaks at ${levelOf(Buffer.concat(chunks))} (will report IN_PROGRESS ${pollsWanted()} times)`);
     return send({ id, status: 'IN_QUEUE' });
   }
   if (req.url.includes('/status/')) {

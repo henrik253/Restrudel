@@ -1,18 +1,8 @@
-// audio.ts — client-side audio: decode the dropped file (also feeds the
-// waveform) and slice+resample the selected region to what the model expects
-// (16 kHz mono). The backend never needs ffmpeg because of this.
+// audio.ts — cuts the selection in the browser and brings it to what the model
+// expects (16 kHz mono). Only the fallback, for a song whose upload is not
+// through: normally the server cuts (app/backend/src/lib/audio.mjs).
 
 export const TARGET_SAMPLE_RATE = 16000;
-
-export async function decodeAudioFile(file: File): Promise<AudioBuffer> {
-  const bytes = await file.arrayBuffer();
-  const ctx = new AudioContext();
-  try {
-    return await ctx.decodeAudioData(bytes);
-  } finally {
-    void ctx.close();
-  }
-}
 
 /**
  * Slice [startSec, endSec) out of the buffer, downmix to mono and resample to

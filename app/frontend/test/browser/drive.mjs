@@ -17,6 +17,8 @@
 //   {run:"js"}                            evaluate in the page
 //   {until:"js", timeout, label, soft}    poll every 100 ms until truthy
 //   {read:"label"}                        write stage/job/upload/text into the log
+//   {gpu:"text"}                          the last snippet that reached the fake GPU
+//                                         must say this (its line in <out>/gpu.log)
 //   {reload:true}                         Page.reload, like the visitor's reload
 //   {save:"name.jpg"}                     screenshot into <out>/img/
 // Everything read, plus every console message, lands in <out>/NAME.json.
@@ -55,6 +57,8 @@ const SNAPSHOT = `(() => {
     upload: m?.dataset.upload || null,
     restored: m?.dataset.restored ?? null,
     visibility: document.visibilityState,
+    // more than 0: the page is wider than the screen and scrolls sideways
+    tooWide: Math.round(document.documentElement.scrollWidth - visualViewport.width * visualViewport.scale),
     text: document.body.innerText.split('\\n').map(s => s.trim()).filter(Boolean).slice(0, 8),
   };
 })()`;
@@ -185,7 +189,7 @@ try {
     }
     if (step.tap) {
       const where = await evaluate(
-        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e)return null;const b=e.getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2]})()`,
+        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e)return null;const b=e.getBoundingClientRect(),v=visualViewport;return [b.left+b.width/2-v.offsetLeft,b.top+b.height/2-v.offsetTop]})()`,
       );
       if (!where.value) throw new Error(`nothing to tap for ${step.tap}`);
       place = where.value;
@@ -215,6 +219,11 @@ try {
       const snap = await evaluate(SNAPSHOT);
       report.reads.push({ label: step.read, ...(snap.value ?? { error: snap.error }) });
       console.log(step.read, JSON.stringify(snap.value));
+    }
+    if (step.gpu) {
+      const got = readFileSync(join(out, 'gpu.log'), 'utf8').split('\n').filter((l) => l.includes(' run -> ')).pop();
+      report.steps.push(`the GPU got: ${got?.split(' run -> ')[1] ?? 'nothing'}`);
+      if (!got?.includes(step.gpu)) throw new Error(`the last snippet at the GPU should say "${step.gpu}"`);
     }
     if (step.save) {
       const r = await S('Page.captureScreenshot', { format: 'jpeg', quality: 88 });

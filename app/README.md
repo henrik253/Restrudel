@@ -13,8 +13,9 @@ app/
 The pipeline per conversion:
 
 ```
-browser: decode file → select 3–10 s → resample to 16 kHz mono → WAV over WS (~320 KB)
-backend: transcribe (mock | local | runpod) → note events
+browser: pick a song → it is uploaded once → select 3–10 s
+backend: cut the selection with ffmpeg (16 kHz mono WAV, loudest sample at −1 dBFS)
+         → transcribe (mock | local | runpod) → note events
          → 16th-grid text description (+ corpus priors + your guidance prompt)
          → LLM writes Strudel code → validated in the real engine (retry ≤3)
 browser: code in an embedded <strudel-editor> — play, edit, copy, regenerate
@@ -28,6 +29,7 @@ stage re-runs, so it is fast and costs no GPU/transcription time.
 - Node ≥ 20 and `npm install` run in **`data_gen/`** once (installs `@strudel/*`
   and the kabelsalat patch) — the backend packs `data_gen/strudel_eval.mjs` and
   the engine into the sandbox in which it validates generated code.
+- `ffmpeg` and `ffprobe` on the `PATH`: the backend cuts the selection with them.
 - For `TRANSCRIBER=local`: the repo `.venv` and `models/` (YourMT3) checkouts
   (see `scripts/fetch_yourmt3.py`).
 - For real code generation: `ANTHROPIC_API_KEY` in `app/backend/.env`, or a
@@ -70,8 +72,8 @@ progress UI.
   queue (the local adapter is CPU-heavy).
 - **Transcribers** ([src/transcribe/](backend/src/transcribe/)): `mock`
   (deterministic events), `local` (subprocess
-  `scripts/yourmt3_transcribe.py`), `runpod` (interface stub for A1; the
-  RunPod contract is documented in the file).
+  `scripts/yourmt3_transcribe.py`), `runpod` (the GPU worker in
+  `gpu-worker/`; the contract is documented in the file).
 - **LLM stage** ([src/llm/](backend/src/llm/)): port of
   `scripts/midi_to_strudel.py` — per-voice 16th-note grid text, system prompt
   with measured corpus priors (`analysis/results/`), the user's guidance
@@ -107,10 +109,12 @@ progress UI.
 
 ## Frontend
 
-- Audio is decoded **in the browser** (wavesurfer), the selected region is
-  sliced + downmixed + resampled to 16 kHz mono with `OfflineAudioContext` and
-  encoded as PCM16 WAV client-side — the backend needs no ffmpeg and never
-  sees the full song.
+- The song is decoded in the browser (wavesurfer) for the waveform and the
+  preview, and uploaded once, so every further selection is only a time range.
+  The backend cuts it and deletes the song after an hour. While the upload is
+  still running, or when it failed, the browser cuts the selection itself
+  (`OfflineAudioContext`, 16 kHz mono PCM16 WAV) and sends only that. Both cuts
+  bring the snippet to the same level (`lib/wav.ts` here, `lib/audio.mjs` there).
 - Selection: wavesurfer v7 regions plugin, one region, drag/resize with
   min/max length 3–10 s enforced twice (plugin options + clamp on
   `region-updated`); loop playback via the `region-out` re-seek; space bar

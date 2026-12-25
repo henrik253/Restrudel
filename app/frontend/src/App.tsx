@@ -17,6 +17,7 @@ import { TimeLabels } from './components/TimeLabels';
 import { WaveformEditor, type Selection } from './components/WaveformEditor';
 import { useConvert } from './hooks/useConvert';
 import { isWorking } from './lib/jobstate';
+import { DEFAULT_PEAK_DB } from './lib/wav';
 
 type LocalError = { code: string; message: string } | null;
 
@@ -28,6 +29,8 @@ export default function App() {
   const [codegen, setCodegen] = useState<CodegenMode>('m2s+polish');
   // Debug/beta: transcription model override ('auto' = server default).
   const [model, setModel] = useState<ModelChoice>('auto');
+  // Debug/beta: target peak (dBFS) for the snippet normalization.
+  const [peakDb, setPeakDb] = useState<number>(DEFAULT_PEAK_DB);
   const [localError, setLocalError] = useState<LocalError>(null);
   const [errorDismissed, setErrorDismissed] = useState(false);
 
@@ -95,11 +98,12 @@ export default function App() {
       prompt,
       codegen,
       model,
+      peakDb,
       audioBuffer,
       maxWavBytes: limits.maxWavBytes,
     });
     if (problem) setLocalError(problem);
-  }, [track.file, convert, selection, prompt, codegen, model, audioBuffer, limits.maxWavBytes]);
+  }, [track.file, convert, selection, prompt, codegen, model, peakDb, audioBuffer, limits.maxWavBytes]);
 
   const onReplaceFile = useCallback(() => {
     setAudioBuffer(null);
@@ -168,6 +172,7 @@ export default function App() {
         // Stays interactive while a result is shown: play the selection, move
         // it, and hit "Transform selection" — no separate reset step.
         active={mode === 'loaded' || mode === 'result'}
+        peakDb={peakDb}
         onReady={onWaveReady}
         onDecodeError={onDecodeError}
         onSelectionChange={setSelection}
@@ -186,6 +191,8 @@ export default function App() {
           codegen={codegen}
           onCodegenChange={setCodegen}
           model={model}
+          peakDb={peakDb}
+          onPeakDbChange={setPeakDb}
           onModelChange={setModel}
           onConvert={startConvert}
           disabled={!audioBuffer || job.connection !== 'open'}
