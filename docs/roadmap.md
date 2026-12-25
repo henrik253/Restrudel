@@ -515,6 +515,51 @@ Work packages, in dependency order:
   - [ ] Left open: hardening of the systemd unit (own user, `ProtectHome`), and
         a newer Node in `setup_server.sh` (20 is out of support).
 
+- [x] **A12 — Faults stay small** (architecture step 1, built 2026-12-24;
+      active on the server after the next deploy):
+  - [x] One broken or oversized frame ends only its own connection, and a helper
+        program that exits before reading its input no longer takes the server
+        with it (merged in #16).
+  - [x] **A short network fault at the GPU no longer ends a conversion.**
+        `transcribe/runpod.mjs` rides out dropped, hanging and 5xx status
+        requests and keeps asking — backing off 1.5 s → 10 s — until the
+        existing 5-minute budget is spent. One status request may hang 10 s
+        (`RUNPOD_REQUEST_TIMEOUT_MS`); the submit, which carries the audio, gets
+        60 s of its own. A hung request used to hold the single transcription
+        slot for every visitor.
+  - [x] **`/cancel` on every error path**, from one place in the adapter, so no
+        path can forget it: a GPU job nobody waits for cannot keep billing. A
+        job that is already finished on RunPod's side is left alone.
+  - [x] **Own error codes instead of raw text:** `gpu_timeout`, `gpu_failed`,
+        `nothing_heard` in `protocol.mjs`, one clear sentence each in
+        `ErrorBanner.tsx` — which now has a sentence for *every* code of the
+        protocol, not for twelve of nineteen. Backwards compatible: no code was
+        removed, and every message on the wire stays a full sentence, so a page
+        from before the deploy still shows something a visitor can read.
+  - [x] **`/ws` and `/api/upload` check the origin** (`src/lib/origin.mjs`):
+        `Origin` must match the `Host` the request was addressed to, otherwise
+        403 — another website cannot run conversions on our budget from its
+        visitors' browsers. `ALLOWED_ORIGINS` keeps `npm run dev` working
+        (default: Vite on :5173); CORS now echoes the allowed origin instead of
+        `*`. Needs Caddy to pass the Host header through, which it does.
+  - [ ] **GitHub runs the whole suite itself** on every push and pull request,
+        on Node 20, 22 and 24, with ffmpeg, the Strudel engine, the converter
+        submodule and python installed — and a gate that fails the job when a
+        test skipped itself. The trap it closes: a skipped `describe` does not
+        raise Node's `# skipped` counter at all, so the gate has to read the TAP
+        directives; and without the dependencies a "green" run tested nothing
+        (measured: the upload suite without ffmpeg exits 0 with "tests 0").
+        **Written and tested, but not in this branch yet:** GitHub refuses a
+        workflow file from a token without the *Workflows* permission, so the
+        commit that adds `.github/workflows/test.yml` and
+        `scripts/ci/assert_no_skipped_tests.mjs` is waiting locally.
+  - [ ] Not provable on this machine: the retry behaviour against the real
+        RunPod endpoint (no GPU here; it is measured against a fake endpoint),
+        and the first green CI run — the workflow runs for the first time on
+        this branch's pull request.
+  - [ ] Next (architecture step 2): a reload or a locked phone keeps the
+        conversion; a new song never shows the old song's code.
+
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
 > Track B closes the gap — the architecture doesn't change either way.
