@@ -67,6 +67,22 @@ are never logged; a restart sets them to zero.
   (Cloudflare, for example), change `visitorOf` in `src/limits.mjs` too: it would
   take all visitors for one.
 
+## Who may open a socket
+
+Another website could otherwise run conversions on our budget from its own
+visitors' browsers: a WebSocket handshake is not stopped by the browser and has
+no CORS preflight. So `/ws` and `/api/upload` compare the request's `Origin`
+with the `Host` it was addressed to and refuse a mismatch with **403**
+(`src/lib/origin.mjs`). Three things follow:
+
+- **Caddy must pass the Host header through** — it does by default. A proxy that
+  rewrites `Host` to `127.0.0.1:8787` would refuse every visitor; the log line
+  then reads `refused a socket on /ws from origin https://…`.
+- `ALLOWED_ORIGINS` adds exceptions (default: Vite's dev server on :5173, which
+  `npm run dev` needs). `ALLOWED_ORIGINS=` drops them on a production server.
+- Requests without an `Origin` stay allowed — `curl`, the health check and the
+  tests are programs, and a browser always sends one.
+
 ## Operations
 
 | what | how |
