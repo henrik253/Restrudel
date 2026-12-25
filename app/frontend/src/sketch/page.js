@@ -7,7 +7,7 @@ import { look, move } from './look.js';
 import { createMarks } from './marks.js';
 import { createForms } from './forms.js';
 import { scribbles, bowl } from './scribble.js';
-import { parts } from './write.js';
+import { parts, poem } from './write.js';
 import { converter, pen } from './converter.ts';
 import { written as readNotes } from './score.ts';
 import { createRack } from './rack.js';
@@ -163,9 +163,12 @@ function touring(dt) {
 
 // ---------------------------------------------------------------- the clock
 // Too slow? Then fewer points, later fewer pixels. If that does not help (a phone that saves power shows 30 pictures a second whatever we do), take it back.
-const speed = { n: 0, t: 0, before: 0, slow: 0, done: false };
+// Less than two pictures a second is a machine without a graphics chip: it gets the smallest picture, and if that does not help, one that holds still. The button that pauses the motion starts it again.
+const speed = { n: 0, t: 0, before: 0, slow: 0, stuck: 0, done: false };
 function pace(raw) {
-  if (speed.done || raw > .7) return; speed.n++; if ((speed.t += raw) < 1.2) return;
+  if (speed.done) return; if (raw <= .7) speed.stuck = 0; else if (++speed.stuck < 4) return;      // a single long wait is a hidden page, or Strudel that is being loaded
+  if (speed.stuck) { speed.stuck = 0; if (level > 0) { level = 0; canvas.width *= .6; canvas.height *= .6; } else { still = speed.done = true; showStill(); } return; }
+  speed.n++; if ((speed.t += raw) < 1.2) return;
   const fps = speed.n / speed.t; speed.n = speed.t = 0; if (time < 1.3) return;
   if (speed.before && fps < speed.before * 1.1) { level = Math.min(FINE.length - 1, level + speed.step); speed.done = true; return; }
   speed.before = 0; if (fps > 42) { speed.slow = 0; return; } if (fps > 24 && ++speed.slow < 2) return; speed.slow = 0;
@@ -205,11 +208,11 @@ function frame(now) {
 }
 
 // ---------------------------------------------------------------- the code that sounds
-// Writes the code into a box, one element per note. verse: one line of code is one line of a poem, without its indentation.
+// Writes the code into a box, one element per note. verse: as a poem, line by line, see write.js.
 function write(box, s, verse) {
-  const v = { box, verse, id: s, tokens: [], rows: [], rowOf: [], on: new Set(), row: -1 }; let line; const next = () => { line = verse ? document.createElement('p') : line ?? document.createDocumentFragment(); if (verse) v.rows.push(line); };
-  next(); for (const [t, i, changed] of parts(s)) t.split('\n').forEach((x, k) => { if (k) { if (verse) next(); else line.append('\n'); } if (verse && !line.childNodes.length) x = x.trimStart(); if (!x) return; if (i < 0 && !changed) return line.append(x); const e = document.createElement(changed ? 'mark' : 'i'); e.textContent = x; line.append(e); if (i >= 0) { v.tokens[i] = e; v.rowOf[i] = v.rows.length - 1; } });
-  box.replaceChildren(...(verse ? v.rows : [line])); return v;
+  const v = { box, verse, id: s, tokens: [], rows: [], rowOf: [], on: new Set(), row: -1 };
+  for (const pieces of verse ? poem(s) : [parts(s)]) { const line = verse ? document.createElement('p') : document.createDocumentFragment(); v.rows.push(line); for (const [x, i, changed] of pieces) { if (i < 0 && !changed) { line.append(x); continue; } const e = document.createElement(changed ? 'mark' : 'i'); e.textContent = x; line.append(e); if (i >= 0) { v.tokens[i] = e; v.rowOf[i] = v.rows.length - 1; } } }
+  box.replaceChildren(...v.rows); return v;
 }
 const lines = $('#lines'), tick = $('#tick'), meter = $('#meter'), name = $('#name'), pre = $('#code'); let verse = null, editor = null, byHand = 0, rollTo = null, rollAt = 0;
 for (const k of ['wheel', 'touchmove', 'pointerdown']) pre.addEventListener(k, () => { byHand = performance.now(); rollTo = null; }, { passive: true });
@@ -218,7 +221,7 @@ function roll(k) { if (rollTo === null) return; rollAt += (rollTo - rollAt) * k;
 function follow(s, t) {
   if (t < 0) return null; const on = new Set(); let lead = null, any = null; for (const n of s.list) { if (n.t > t) break; if (n.lead) lead = n; if (n.p >= 0) any = n; if (t < n.t + Math.max(.16, n.d * .92)) for (const i of n.spots) on.add(i); } if (lead && t < lead.t + 1.6) for (const i of lead.spots) on.add(i); lead ??= s.list.find((n) => n.lead) ?? any ?? s.list[0]; if (!lead?.spots.length) return null;
   for (const v of [editor, verse]) {
-    if (v?.id !== s) continue; for (const i of v.on) if (!on.has(i)) v.tokens[i]?.classList.remove('on'); for (const i of on) if (!v.on.has(i)) v.tokens[i]?.classList.add('on'); v.on = on; const spot = Math.min(...lead.spots);
+    if (v?.id !== s || (v.verse && !shownConcert)) continue; for (const i of v.on) if (!on.has(i)) v.tokens[i]?.classList.remove('on'); for (const i of on) if (!v.on.has(i)) v.tokens[i]?.classList.add('on'); v.on = on; const spot = Math.min(...lead.spots);
     if (v.verse) { const row = v.rowOf[spot]; if (row !== v.row) { v.rows[v.row]?.classList.remove('now'); v.rows[row].classList.add('now'); v.row = row; const h = v.rows[0].offsetHeight; lines.style.transform = `translateY(${lines.parentElement.clientHeight / 2 - (row + .5) * h}px)`; } }
     else if (spot !== v.row) { v.row = spot; const y = v.tokens[spot].offsetTop - pre.offsetTop, h = pre.clientHeight; const top = rollTo ?? pre.scrollTop; if (performance.now() - byHand > 4200 && (y < top + 21 || y > top + h - 55)) { rollTo = clamp(y - h * .38, 0, pre.scrollHeight - h); rollAt = pre.scrollTop; } }
   }
@@ -269,7 +272,7 @@ const file = $('#file'); let mine = null, shown = null, source = null, analyser 
 const seenNow = (e) => !!e?.getClientRects().length;
 // from one step to the next. All steps but the first are one step in the browser's history: Back leads to the beginning
 function go(where) {
-  if (mode !== where) { const from = mode; mode = where; bench.dataset.step = where; $$('[data-on]', bench).forEach((e) => { e.hidden = !e.dataset.on.split(' ').includes(where); }); if (where === 'pick') drawPart(); try { sessionStorage.setItem('restrudel.step', where === 'play' && !own ? 'home' : where); if (from === 'home') history.pushState('tool', ''); } catch { } }
+  if (mode !== where) { const from = mode; mode = where; bench.dataset.step = where; $$('[data-on]', bench).forEach((e) => { e.hidden = !e.dataset.on.split(' ').includes(where); }); if (where === 'pick') { $('#whatcode').textContent = mine.name; drawPart(); } try { sessionStorage.setItem('restrudel.step', where === 'play' && !own ? 'home' : where); if (from === 'home') history.pushState('tool', ''); } catch { } }
   $('#oops').hidden = $('#nothing').hidden = $('#forgotten').hidden = true; returns = false; heed(); findRoom(); dirty = 3; const f = document.activeElement; if (f !== document.body && !seenNow(f)) quietly($(`[data-on~="${where}"] h2, [data-on~="${where}"] h1`, bench)); showBar();
 }
 function home() { full = false; stop(); go('home'); try { if (history.state === 'tool') history.back(); } catch { } }
@@ -342,7 +345,7 @@ async function take(f) {
 }
 for (const k of ['dragover', 'drop']) addEventListener(k, (e) => { e.preventDefault(); if (k === 'drop') take(e.dataTransfer?.files[0]); });      // a file may be dropped anywhere, as in today's app
 // no file at hand? A short recording, made here in the browser
-$('#sample').addEventListener('click', async () => { player.ready(); const b = await player.record(song('elise', { rounds: 2 })), l = b.getChannelData(0), r = b.getChannelData(1); take(new File([encodeWavPcm16Mono(l.map((x, i) => (x + r[i]) / 2), b.sampleRate)], 'F\u00fcr Elise, a recording.wav', { type: 'audio/wav' })); });
+$('#sample').addEventListener('click', async ({ currentTarget: it }) => { if (it.disabled) return; it.disabled = true; player.ready(); const b = await player.record(song('elise', { rounds: 2 })).finally(() => { it.disabled = false; }), l = b.getChannelData(0), r = b.getChannelData(1); take(new File([encodeWavPcm16Mono(l.map((x, i) => (x + r[i]) / 2), b.sampleRate)], 'F\u00fcr Elise, a recording.wav', { type: 'audio/wav' })); });
 const listen = $('#listen'); listen.dataset.label = 'Listen';
 function hear() { stop(); starter = listen; startLive(); set(listen, true); }
 listen.addEventListener('click', () => (busy() ? stop() : hear()));
@@ -455,14 +458,14 @@ function stand() {
   const typed = own && !!mine.piece && !!pen?.ready() && roomy.matches && !rack.open; sheet.classList.toggle('typed', typed); if (!typed) return;
   if (penned !== mine.piece) { penned = mine.piece; pen.write(penned.code); } pen.standIn(sheet);
 }
-roomy.addEventListener?.('change', () => { if (own) stand(); });
+roomy.addEventListener?.('change', () => { if (own) stand(); }); sheet.addEventListener('animationend', (e) => { if (e.target === sheet) sheet.classList.remove('fresh'); });
 const rack = pen ? createRack(pen, { audio: () => player.ready(), now: () => (own && mine.piece ? { title: mine.name, code: mine.piece.code } : { title: shown.title, code: pre.textContent }), opens() { stop(); penned = own ? mine.piece : null; }, closed(text) { if (!own || !mine.piece || text === null) return; if (text !== mine.piece.code) { mine.piece.code = text; readCode(); } stand(); } }) : { open: false, show() { } };
 function blame() { const wrong = own && mine.piece?.wrong; fault.hidden = !wrong; fault.textContent = wrong || ''; }
 // Asks Strudel which notes the code plays as it stands in the editor. What is wrong with it is said only after a while: somebody may still be typing
 async function readCode(patience = 0) {
   const { piece } = mine, n = ++readings, late = () => n !== readings || mine?.piece !== piece; if (penned !== piece) { penned = piece; pen.write(piece.code); }
   const got = await pen.read(), notes = got.fault ? null : readNotes(got.pattern, got.code, got.cps); if (late()) return; if (!notes) { await later(patience); if (late()) return; }
-  piece.wrong = notes ? null : got.fault ? `Strudel says: ${got.fault.slice(0, 144)}` : 'This code plays nothing.'; if (notes) piece.written = { ...notes, id: piece.id, title: mine.name, by: '', look: piece.look }; if (own && mode !== 'fold' && mode !== 'pick') { if (notes) bring(); else blame(); }
+  piece.wrong = pen.trouble(got) ?? (notes ? null : 'This code plays nothing.'); if (notes) piece.written = { ...notes, id: piece.id, title: mine.name, by: '', look: piece.look }; if (own && mode !== 'fold' && mode !== 'pick') { if (notes) bring(); else blame(); }
 }
 // Strudel's editor starts and stops with keys of its own, and one can type in it
 pen?.listen(() => {
@@ -494,7 +497,7 @@ async function startCode(at = 0) {
   const { piece } = mine, c = player.ready(); clear(); const n = coding = ++codings, gone = () => coding !== n; sounds(shown, piece.text); loads.hidden = false;
   if (!await pen.load(c)) { if (gone()) return; stop(); piece.wrong = 'Strudel could not be loaded, so the code cannot be played here. Copy it: strudel.cc plays it.'; return blame(); }
   if (gone()) return; if (penned !== piece || !piece.written) await readCode(); if (gone()) return; stand(); await pen.fetchSounds(); if (gone()) return;
-  const wrong = await pen.play(at / cycle()); if (gone()) { if (!coding) pen.stop(); return; } loads.hidden = true; if (!wrong) { sings = true; return; } stop(); piece.wrong = `Strudel says: ${wrong.slice(0, 144)}`; blame();
+  const wrong = await pen.play(at / cycle()); if (gone()) { if (!coding) pen.stop(); return; } loads.hidden = true; if (!wrong) { sings = true; return; } stop(); piece.wrong = wrong; blame();
 }
 function stopCode() { if (!coding) return; coding = 0; sings = false; loads.hidden = true; pen.stop(); }
 const codeTime = () => (pen.position() ?? 0) * cycle();

@@ -47,6 +47,8 @@ export interface Reading {
   pattern: Pattern;
   /** Cycles in a second. */
   cps: number;
+  /** A sound the code asks for that does not exist. The rest of the code plays. */
+  lacks?: string;
 }
 
 const later = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
@@ -56,6 +58,7 @@ let loading: Promise<boolean> | null = null;
 let context: AudioContext | null = null;
 /** Resolves when the lists of all sounds are there. They come from the web. */
 let sounds: Promise<unknown> = Promise.resolve();
+let listed = false;
 /** Everything the code plays, once read; for lighting it up while the recording plays. */
 let events: { hap: Hap; from: number; to: number }[] = [];
 let lit = '';
@@ -97,7 +100,7 @@ async function make(audio: AudioContext) {
     holder.append(element);
     document.body.append(holder); // now the element makes its editor, next to itself
     const made = element.editor;
-    sounds = made.prebaked.catch((e) => console.warn('not all sounds are there:', e));
+    sounds = made.prebaked.then(() => { listed = true; }, (e) => console.warn('not all sounds are there:', e));
     // Reading code needs only the functions, not the lists of all sounds.
     made.prebaked = functions();
     await made.prebaked;
@@ -167,7 +170,23 @@ export async function read(): Promise<Reading | { fault: string }> {
     .map((hap) => ({ hap, from: Number(hap.whole!.begin), to: Number(hap.whole!.end) }));
   lit = '';
   marked = true;
-  return { code, pattern, cps: repl.scheduler.cps };
+  if (!playing()) mirror!.highlight([], 0); // else the last note stays lit
+  // Strudel says this only on the console, note by note. As long as the lists are not there, nobody knows.
+  const lacks = listed ? events.map(soundOf).find((name) => name && !scope.getSound(name)) : undefined;
+  return { code, pattern, cps: repl.scheduler.cps, lacks };
+}
+
+/** What a visitor is told when something is wrong with the code; null when nothing is. */
+export function trouble(got: Reading | { fault: string }): string | null {
+  if ('fault' in got) return `Strudel says: ${got.fault.slice(0, 144)}`;
+  return got.lacks ? `Strudel has no sound called \u201c${got.lacks}\u201d.` : null;
+}
+
+/** The name under which Strudel looks for the sound of a note. */
+function soundOf({ hap }: { hap: Hap }): string | undefined {
+  const value = hap.value as { s?: unknown; bank?: unknown } | null;
+  if (typeof value?.s !== 'string') return undefined;
+  return value.bank ? `${value.bank}_${value.s}` : value.s;
 }
 
 /**
@@ -178,10 +197,10 @@ export async function fetchSounds(limitMs = 6000) {
   const limit = later(limitMs);
   await Promise.race([sounds, limit]);
   const asked = new Map<string, Promise<unknown>>();
-  for (const { hap } of events) {
-    const value = hap.value as { s?: string; bank?: string; n?: unknown; note?: unknown } | null;
-    if (typeof value?.s !== 'string') continue;
-    const s = value.bank ? `${value.bank}_${value.s}` : value.s;
+  for (const event of events) {
+    const s = soundOf(event);
+    if (!s) continue;
+    const value = event.hap.value as { n?: unknown; note?: unknown };
     const key = `${s} ${value.n} ${value.note}`;
     const sound = scope.getSound(s);
     if (asked.has(key) || asked.size > 99 || !sound || !['sample', 'soundfont'].includes(sound.data?.type ?? '')) continue;
@@ -192,13 +211,14 @@ export async function fetchSounds(limitMs = 6000) {
   await Promise.race([Promise.allSettled(asked.values()), limit]);
 }
 
-/** Plays the code as it stands there, from this cycle on. Resolves with what is wrong with it, or null. */
+/** Plays the code as it stands there, from this cycle on. Resolves with what the visitor is told when it cannot. */
 export async function play(from = 0): Promise<string | null> {
   if (!mirror) return 'The editor is not there yet.';
   // Strudel always begins where its clock stopped last, and that is 0 after every stop.
   if (!playing()) mirror.repl.scheduler.lastEnd = from;
   await mirror.repl.evaluate(mirror.code || '//', true);
-  return fault();
+  const wrong = fault();
+  return wrong && trouble({ fault: wrong });
 }
 
 export function stop() {

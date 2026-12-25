@@ -158,7 +158,10 @@ describe('the page can draw and write them', async () => {
   (globalThis as { document?: unknown }).document = new EventTarget();
   const { song, dance } = await import('../src/sketch/music.js');
   const { look } = await import('../src/sketch/look.js');
-  const { parts } = await import('../src/sketch/write.js');
+  const { parts, poem } = await import('../src/sketch/write.js');
+  const { SONGS } = await import('../src/sketch/examples.js');
+  type Piece = [text: string, note: number, changed?: boolean];
+  const linesOf = (s: object): string[] => poem(s).map((line: Piece[]) => line.map(([text]) => text).join(''));
 
   for (const [id, { code, events, tempoBpm }] of Object.entries(RESULTS)) {
     it(`draws ${id}, and the recording and the code share the drawing`, async () => {
@@ -175,6 +178,37 @@ describe('the page can draw and write them', async () => {
       }
       // written on the page, the code is still the same text
       assert.equal(parts(read_).map(([text]: [string]) => text).join(''), code);
+      // and in the large view, line by line, nothing is lost and no line is too long to read
+      const lines = linesOf(read_);
+      assert.equal(lines.join('').replace(/\s/g, ''), code.replace(/\s/g, ''));
+      assert.deepEqual(lines.filter((line) => line.trim().length > 38), []);
+      const notes = poem(read_).flat().map(([, note]: Piece) => note).filter((note: number) => note >= 0);
+      assert.deepEqual(notes, read_.spots.filter((_: number, i: number) => i % 2).map((_: number, i: number) => i));
     });
   }
+
+  it('breaks a long line after a bar, or at a gap, and before a function', () => {
+    const bars = '[a2 b2 c3 d3 e3 f3 g3] [a3 b3] [a2 b2 c3 d3 e3 f3 g3 a3 b3 c4 d4 e4 f4 g4 a4 b4]';
+    const calls = '.sound("sawtooth").lpf(800).release(.2).room(.3)';
+    assert.deepEqual(linesOf({ code: `$: note(\`<\n    ${bars}>\`)\n\n  ${calls}`, spots: [] }).map((line) => line.trim()), [
+      '$: note(`<',
+      '[a2 b2 c3 d3 e3 f3 g3]',
+      '[a3 b3]',
+      '[a2 b2 c3 d3 e3 f3 g3 a3 b3 c4 d4 e4',
+      'f4 g4 a4 b4]>`)',
+      '.sound("sawtooth").lpf(800)',
+      '.release(.2).room(.3)',
+    ]);
+    assert.deepEqual(linesOf({ code: 's("bd - sd - bd bd sd - bd - sd - bd bd sd -")', spots: [] }).map((line) => line.trim()), [
+      's("bd - sd - bd bd sd - bd - sd - bd',
+      'bd sd -")',
+    ]);
+  });
+
+  it('leaves the lines of the examples as they are', () => {
+    for (const id of Object.keys(SONGS)) {
+      const s = song(id);
+      assert.deepEqual(linesOf(s), s.code.split('\n').map((line: string) => line.trim()).filter(Boolean), id);
+    }
+  });
 });

@@ -59,7 +59,7 @@ export function createRack(pen, { audio, now, opens, closed }) {
   }
 
   const say = (wrong) => {
-    foot.textContent = wrong ? `Strudel says: ${wrong.slice(0, 144)}` : HELP;
+    foot.textContent = wrong || HELP;
     foot.classList.toggle('wrong', !!wrong);
   };
 
@@ -73,7 +73,7 @@ export function createRack(pen, { audio, now, opens, closed }) {
     seen = pen.codeNow();
     clearTimeout(timer);
     timer = setTimeout(async () => {
-      if (rack.open) say((await pen.read()).fault);
+      if (rack.open) say(pen.trouble(await pen.read()));
     }, 700);
   }
 
@@ -81,9 +81,9 @@ export function createRack(pen, { audio, now, opens, closed }) {
     audio(); // the tap that unlocks the sound
     starting = true;
     show();
-    const { fault } = await pen.read();
-    if (!fault) await pen.fetchSounds();
-    if (starting && rack.open) say(fault ?? await pen.play());
+    const got = await pen.read();
+    if (!got.fault) await pen.fetchSounds();
+    if (starting && rack.open) say((got.fault ? null : await pen.play()) ?? pen.trouble(got));
     starting = false;
     show();
   }
