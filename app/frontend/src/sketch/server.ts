@@ -1,6 +1,6 @@
 // server.ts — the Restrudel server as the converter of this page. All rules
 // (what is sent, what survives a reload, whose answer counts) are those of
-// today's page: lib/conversion.ts. Here they are only put into the words and
+// the earlier page: lib/conversion.ts. Here they are only put into the words and
 // the form this page works with.
 import { markedIn } from '../examples.ts';
 import { Conversion, type ConversionState } from '../lib/conversion.ts';

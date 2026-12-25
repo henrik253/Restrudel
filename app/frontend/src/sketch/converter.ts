@@ -1,6 +1,6 @@
 // converter.ts — what this page knows about whoever turns a song into code.
 //
-// Two can do it. server.ts asks the Restrudel server, like today's page.
+// Two can do it. server.ts asks the Restrudel server, like the earlier page.
 // listener.js is a small listener inside the page, for a machine without that
 // server. page.js knows neither of them, only what stands here. A module that
 // is loaded before page.js says who it is (`use`): with-server.ts or alone.js.
@@ -44,7 +44,7 @@ export interface ConverterState {
   problem: { text: string } | null;
   /** The newest result. It stays while the next one is made. */
   piece: Piece | null;
-  /** For the browser tests: which stage and which job, like today's page. */
+  /** For the browser tests: which stage and which job, like the earlier page. */
   stage: string;
   job: string;
 }

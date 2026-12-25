@@ -1,5 +1,5 @@
 // editor.ts — Strudel's own editor on this page: the same <strudel-editor>
-// (@strudel/repl) as on today's page. There is exactly one. It stands on the
+// (@strudel/repl) as on the earlier page. There is exactly one. It stands on the
 // sheet of a converted song, and in the big window when somebody opens that.
 //
 // It is a big download (a text editor and a whole sound engine), so it is only

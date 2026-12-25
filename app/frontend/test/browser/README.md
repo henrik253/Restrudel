@@ -73,8 +73,8 @@ either install both (see `app/README.md`) or pick "raw" in the Convert panel.
 | `level` | the slider "Input level": −12 dBFS while the server cuts, −6 dBFS while the browser cuts, and the snippet that reaches the GPU is that loud |
 | `server-restart` | the server is killed while the model works, and stopped while the code is written again: the page finds its conversion again both times, and the GPU has seen the snippet once |
 
-The page in the paper look (`/sketch.html`) has its own runs. They ask it with
-the short names in `inject/paper.js`.
+The runs above drive the earlier page, at `/classic.html`. The start page has its
+own. They ask it with the short names in `inject/paper.js`.
 
 | steps file | what it shows |
 | --- | --- |

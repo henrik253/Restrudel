@@ -675,8 +675,7 @@ Work packages, in dependency order:
         fades in, one that has scrolled behind the header, and one line of code
         at the edge of its box (4.46:1, the limit is 4.5:1).
   - [x] Next: the working screens (upload, marking, the real conversion) on this
-        page: A17. It stays a test page, not a replacement; `index.html` is the
-        app.
+        page: A17. It is the start page since A20.
 
 - [x] **A15 — The right level for the model** (pull request 15 from July 2026,
       brought onto today's code 2026-12-25; active on the server after the next
@@ -758,8 +757,11 @@ Work packages, in dependency order:
         on the page, and the GPU got the snippet once. And 50 deliberate breaks
         of the code, each one noticed by a test; eleven of them only after a new
         test.
-  - [ ] Not tested here: the real GPU endpoint, a real phone, and systemd on a
-        real server (the unit passes `systemd-analyze verify`).
+  - [x] The unit ran under systemd (2026-12-25, a user's service with the settings
+        of the file, Node 26): after a crash in the middle of a conversion the
+        server was back 3 s later and the conversion ended well; a restart in the
+        middle took 0.2 s, a stop 0.3 s, and it never used more than 344 MB.
+  - [ ] Not tested here: the real GPU endpoint and a real phone.
   - [ ] Left open: when the server dies, or is stopped, between sending a snippet
         and reading the id that the GPU gives it, that snippet is computed twice.
         A call to the language model that a restart breaks off is made again
@@ -769,8 +771,8 @@ Work packages, in dependency order:
         limit in dollars is its second half.
 
 - [x] **A17 — The page in the paper look converts real songs** (built
-      2026-12-25, branch `paper-app`; still a second page at `/sketch.html`, and
-      no page links to it. Today's page looks and works as before):
+      2026-12-25, branch `paper-app`; until A20 a second page at `/sketch.html`
+      that no page linked to):
   - [x] **The whole way on one sheet.** Choose a song or drop it anywhere, mark 3
         to 10 seconds, and three steps are ticked off while the server works.
         Then the code stands on the sheet, next to the drawing of the song.
@@ -898,6 +900,23 @@ Work packages, in dependency order:
   - [ ] Next (architecture step 4, second half): a limit in dollars instead of a
         number of conversions per day. Then the library: a list of songs to choose
         from, mainly classical.
+
+- [x] **A20 — The page on paper is the start page** (built 2026-12-25, branch
+      `paper-start`; active on the server after the next deploy):
+  - [x] **Two pages, two addresses.** `/` is the page on paper
+        (`app/frontend/index.html`), `/classic.html` the React page from before; one
+        quiet link in the footer leads there. The test address `/sketch.html` goes
+        on working, because the server answers every address it does not know with
+        the start page.
+  - [x] **Opening it asks no other server.** Its two fonts came from Google, and the
+        page stayed empty until Google had answered. They are part of the site now
+        (`src/sketch/fonts.css`).
+  - [x] **What others see when somebody sends the address:** a title, two sentences
+        and a picture, which the page has drawn itself (`public/card.jpg`), and an
+        icon of its own.
+MEASURED
+  - [x] Proof: PROOF
+  - [ ] Not tested here: a real phone, Safari and a graphics chip.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while

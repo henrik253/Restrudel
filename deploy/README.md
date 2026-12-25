@@ -243,6 +243,7 @@ deploy:
 - `setup_server.sh` — the idempotent one-shot installer (re-run after updates).
 - `restrudel-backend.service` — systemd unit template (`__APP_DIR__`,
   `__RUN_USER__` substituted at install).
-- `Caddyfile` — vhost template (`__DOMAIN__`, `__APP_DIR__` substituted):
-  static SPA with `index.html` fallback, `/ws` + `/api/*` + `/healthz`
-  proxied to the backend, automatic HTTPS.
+- `Caddyfile` — vhost template (`__DOMAIN__`, `__APP_DIR__` substituted): the
+  built pages (`/` is the start page, `/classic.html` the earlier one, and an
+  address that does not exist shows the start page), `/ws` + `/api/*` +
+  `/healthz` proxied to the backend, automatic HTTPS.
