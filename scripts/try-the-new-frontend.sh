@@ -6,7 +6,8 @@
 #
 # Needs Node 18 or newer, and the internet the first time (npm install, the two fonts,
 # and Strudel's sounds). No server of ours is called and nothing is uploaded: a song you
-# pick stays on your machine. Stop it with Ctrl+C.
+# pick stays on your machine, and a small listener in the page writes its code (ALONE=1).
+# The real model does that only where the Restrudel server runs. Stop it with Ctrl+C.
 set -eu
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -30,7 +31,7 @@ if [ ! -x node_modules/.bin/vite ]; then
   if [ -f package-lock.json ]; then npm ci; else npm install; fi
 fi
 
-./node_modules/.bin/vite --port "$port" --strictPort --logLevel warn &
+ALONE=1 ./node_modules/.bin/vite --port "$port" --strictPort --logLevel warn &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' INT TERM EXIT
 
@@ -48,8 +49,9 @@ done
 echo
 echo "  Open this:  http://localhost:$port/sketch.html"
 echo
-echo "  A sheet of paper that draws the song it plays. Tap an example under \"or play an"
-echo "  example\": \"Open Window\" has drums, \"Strudel editor\" opens Strudel's own editor."
+echo "  Choose a song of your own, mark a part and turn it into code, or play an example."
+echo "  Here a small listener in the page writes the code, and it misses many notes."
+echo "  The real model does it on the website, after the next deploy."
 echo
 
 wait "$server"

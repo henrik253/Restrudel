@@ -16,7 +16,8 @@
 // and a browser without them behaves exactly as the app did before this file.
 // Nothing is ever sent anywhere; this is the visitor's own device.
 //
-// Both are dropped by forgetAll() ("Replace file") and by age — KEEP_TTL_MS
+// Both are dropped by forgetAll() ("Replace file", or the visitor wants no song
+// left on this device) and by age — KEEP_TTL_MS
 // matches the hour the server keeps an upload, so a restored song can still be
 // cut server-side. "By age" means all three of these, which is what the footer
 // line on the page promises:
@@ -32,9 +33,17 @@
 /** How long a kept song and job stay usable. The server's upload TTL. */
 export const KEEP_TTL_MS = 60 * 60 * 1000;
 
+/** From where to where in the song, in seconds. */
+export interface Part {
+  start: number;
+  end: number;
+}
+
 export interface KeptJob {
   jobId: string;
   savedAt: number;
+  /** The part of the song this job is about, so that it can be played again. */
+  part: Part | null;
 }
 
 export interface KeptTrack {
@@ -155,11 +164,11 @@ function session(): Storage | null {
 }
 
 /** Remember the running job. Called the moment the server accepts it. */
-export function rememberJob(job: { jobId: string }): void {
+export function rememberJob(job: { jobId: string; part?: Part | null }): void {
   const store = session();
   if (!store || !job.jobId) return;
   try {
-    store.setItem(JOB_KEY, JSON.stringify({ jobId: job.jobId, savedAt: Date.now() }));
+    store.setItem(JOB_KEY, JSON.stringify({ jobId: job.jobId, savedAt: Date.now(), part: job.part ?? null }));
   } catch {
     // storage full or blocked — the job simply will not survive a reload
   }
@@ -183,7 +192,9 @@ export function rememberedJob(now = Date.now()): KeptJob | null {
       forgetJob();
       return null;
     }
-    return { jobId: kept.jobId, savedAt: kept.savedAt as number };
+    const { start, end } = kept.part ?? {};
+    const part = Number.isFinite(start) && Number.isFinite(end) && end! > start! ? { start: start!, end: end! } : null;
+    return { jobId: kept.jobId, savedAt: kept.savedAt as number, part };
   } catch {
     forgetJob();
     return null;
@@ -327,10 +338,11 @@ export async function keptTrack(now = Date.now()): Promise<KeptTrack | null> {
 
 /**
  * "Replace file", or the hour is up: the song of this tab and its job leave
- * this device together. A song another tab has put there since stays.
+ * this device together. A song another tab has put there since stays, except
+ * with 'any': then no song is left here.
  */
-export async function forgetAll(savedAt: number): Promise<void> {
+export async function forgetAll(which: number | 'any'): Promise<void> {
   forgetJob();
   forgetSong();
-  await change((kept) => (kept?.savedAt === savedAt ? 'delete' : 'leave'));
+  await change((kept) => (which === 'any' || kept?.savedAt === which ? 'delete' : 'leave'));
 }

@@ -10,6 +10,7 @@ export const tail = 2.618;   // seconds until the light of the last note has gon
 const looks = new Map();
 
 // A song the way Strudel plays its code. from: the name of an example, or a score (SPEC.md). fast, back, synth: the three small changes a visitor can make to the code.
+// look: the drawing, when it is already chosen. The recording and the code of one result share it, although their notes are not quite the same.
 export function song(from, { fast = false, back = false, synth = false, rounds } = {}) {
   const c = typeof from === 'string' ? SONGS[from] : from, id = typeof from === 'string' ? from : c.id ?? c.title, n = rounds ?? c.rounds, one = c.bars * c.beat, sec = 60 / (c.bpm * (fast ? 1.5 : 1)), list = [];
   for (let r = 0; r < n; r++) for (const [i, [s, l, p, v, lead, , ...spots]] of c.notes.entries()) {
@@ -22,7 +23,7 @@ export function song(from, { fast = false, back = false, synth = false, rounds }
   for (const l of [tones, list.filter((x) => x.p < 0)]) { let at = -9, soft = 1; for (const x of l) { if (x.t - at > .03) { soft = clamp((x.t - at) / .42, .14, 1); at = x.t; } x.soft = soft; } }
   // in a chord of five notes and more the inner voices shine less: otherwise the whole drawing glitters, and nobody sees the line of the melody
   for (let i = 0, j; i < tones.length; i = j) { j = i; while (j < tones.length && tones[j].t - tones[i].t < .03) j++; for (let k = i; k < j; k++) tones[k].glow = j - i < 5 || k === i || k === j - 1 ? 1 : .21; }
-  const ps = tones.map((x) => x.p), key = c.notes.length + id; if (!looks.has(key)) looks.set(key, { ...look(c), id: key });      // a small change to the code changes the movement, not the figure
+  const ps = tones.map((x) => x.p), key = c.notes.length + id; if (c.look) looks.set(key, c.look); else if (!looks.has(key)) looks.set(key, { ...look(c), id: key });      // a small change to the code changes the movement, not the figure
   // one movement lasts about two seconds: half a bar, a bar, or several short ones
   const steps = [c.beat / 2, c.beat, c.beat * 2, c.beat * 4].filter((x) => x >= 1.5 && Math.abs(one / x - Math.round(one / x)) < .01), step = steps.sort((a, b) => Math.abs(Math.log(a * sec / 2.3)) - Math.abs(Math.log(b * sec / 2.3)))[0] ?? c.beat, beaten = tones.length < list.length;
   // the second part of the drawing: the second half of a long loop, or every second round of a short one
@@ -107,12 +108,20 @@ function loudspeaker(on) {
   } catch { }
 }
 document.addEventListener('visibilitychange', () => { if (hush) { if (document.hidden) hush.pause(); else if (wanted) hush.play().catch(() => { }); } });
+// Noise between -1 and 1 that is the same every time. The sample recording is heard by the converter:
+// with other noise it would get other notes, and another drawing.
+const noise = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let x = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+  return ((x ^ (x >>> 14)) >>> 0) / 2 ** 31 - 1;
+};
 // The instrument: a struck string with the overtones 1, 2, 3, 5, 8 and 13, eight drums, and a hall. ctx: the loudspeaker of the page, or a recording in memory
 function studio(ctx) {
   const wave = (h) => { const re = new Float32Array(14), im = new Float32Array(14); for (const [k, a] of Object.entries(h)) im[k] = a; return ctx.createPeriodicWave(re, im); }, voices = new Set(), rate = ctx.sampleRate;
   const low = ctx.createBiquadFilter(), dark = wave({ 1: 1, 2: .40, 3: .16, 5: .03 }), bright = wave({ 2: .10, 3: .30, 5: .30, 8: .18, 13: .08 }); low.type = 'lowpass'; low.frequency.value = 1500; low.Q.value = 3;
   const out = ctx.createGain(), skins = ctx.createGain(), room = ctx.createGain(), comp = ctx.createDynamicsCompressor(), dry = ctx.createGain(), wet = ctx.createGain(), hall = ctx.createConvolver(), master = ctx.createGain(), len = Math.round(rate * 2.618), ir = ctx.createBuffer(2, len, rate), hiss = ctx.createBuffer(1, rate, rate);
-  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0; for (let i = 0; i < len; i++) { const x = i / len; y += ((Math.random() * 2 - 1) - y) * mix(.6, .06, Math.sqrt(x)); d[i] = y * Math.exp(-6.2 * x) * Math.min(1, i / 400); } } { const d = hiss.getChannelData(0); for (let i = 0; i < rate; i++) d[i] = Math.random() * 2 - 1; }
+  const hum = noise(1); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0; for (let i = 0; i < len; i++) { const x = i / len; y += (hum() - y) * mix(.6, .06, Math.sqrt(x)); d[i] = y * Math.exp(-6.2 * x) * Math.min(1, i / 400); } } { const d = hiss.getChannelData(0); for (let i = 0; i < rate; i++) d[i] = hum(); }
   hall.buffer = ir; dry.gain.value = .8; wet.gain.value = .85; out.gain.value = .55; skins.gain.value = .55; room.gain.value = .16; low.connect(out); comp.threshold.value = -16; comp.ratio.value = 3;
   out.connect(dry).connect(comp); out.connect(hall).connect(wet).connect(comp); skins.connect(dry); skins.connect(room).connect(hall); comp.connect(master).connect(ctx.destination);
   const keep = (o, end) => { voices.add(o); o.onended = () => { voices.delete(o); end(); }; };

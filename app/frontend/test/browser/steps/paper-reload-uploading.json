@@ -1,0 +1,19 @@
+[
+ {"inject":"paper.js","size":[390,844,2],"mobile":true,"url":"http://localhost:5173/sketch.html","wait":3000},
+ {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
+ {"reload":true,"wait":2500},
+ {"until":"!!document.querySelector('.here') && paper.can('#sample')","timeout":60000,"label":"page drawn"},
+ {"net":{"upload":120000}},
+ {"tap":"#sample"},
+ {"until":"paper.step()==='pick' && !!document.querySelector('main').dataset.upload && paper.can('#convert')","timeout":90000,"label":"song going up, convert possible"},
+ {"polls":90},
+ {"tap":"#convert"},
+ {"until":"!!document.querySelector('main').dataset.job && !!document.querySelector('main').dataset.upload","timeout":60000,"label":"job running while the song is still going up"},
+ {"read":"before"},
+ {"reload":true,"wait":1500},
+ {"until":"paper.step()==='fold'","timeout":90000,"label":"it goes on by itself"},
+ {"read":"after the reload"},
+ {"polls":0},
+ {"until":"paper.step()==='play' && paper.stage()==='result' && /(note|sound|s)\\(/.test(paper.code())","timeout":180000,"label":"code"},
+ {"read":"code"}
+]

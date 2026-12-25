@@ -72,26 +72,43 @@ either install both (see `app/README.md`) or pick "raw" in the Convert panel.
 | `level` | the slider "Input level": −12 dBFS while the server cuts, −6 dBFS while the browser cuts, and the snippet that reaches the GPU is that loud |
 | `server-restart` | the server is killed while the model works, and stopped while the code is written again: the page finds its conversion again both times, and the GPU has seen the snippet once |
 
+The page in the paper look (`/sketch.html`) has its own runs. They ask it with
+the short names in `inject/paper.js`.
+
+| steps file | what it shows |
+| --- | --- |
+| `paper-smoke` | the whole way: example → part → code |
+| `paper-reload` | reload while the model works, and again when the code is there |
+| `paper-reload-uploading` | reload while the song is still going up |
+| `paper-part` | two more parts of the same song, marked with the keys; "Stop" and "Back" bring back the first code |
+| `paper-second` | a wrong file costs neither the song nor its code; while a second song is being read, nothing can be sent under its name; "Show the code" does not wait for the drawing; "Delete my song" leaves nothing on the device |
+| `paper-faults` | the GPU breaks off, then hears nothing, then the network is pulled, once in the middle of a conversion that is stopped: each time the page says so, and one can go on |
+| `paper-editor` | on a wide screen: type into the code, read about a mistake and about a sound that does not exist, play and stop with the keys; what was typed is still there after the connection broke |
+
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
 never inherits the previous one's song.
 
 What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
 `run.sh` prints how many jobs the backend created: one per run, two in
-`replace-at-once`, `second-selection` and `level`. It also prints how many
-snippets went to the GPU, which is what costs money.
+`replace-at-once`, `second-selection`, `level` and `paper-second`, three in
+`paper-part`, four in `paper-faults`. The server writes with every job which song
+and which part it is. `run.sh` also prints how many snippets went to the GPU,
+which is what costs money.
 `reads[].restored` tells the two recoveries apart: `1` means the page was
 reloaded and took the song back out of IndexedDB, `0` means the same page
 lived through it and only its socket had to come back.
 
 ## Steps the driver understands
 
-`{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{signal}` `{tap}` `{again}`
-`{run}` `{until}` `{read}` `{gpu}` `{reload}` `{save}` `{wait}` — the list with
-its arguments is at the top of `drive.mjs`. `signal` ends the backend that
-`backend.sh` has started. `inject` puts a small script from `inject/` in front
-of the page's own, for what a fast machine never shows: answers that take a
-second, a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
+`{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{signal}` `{tap}` `{type}`
+`{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}` `{polls}` `{hears}`
+`{breaks}` `{reload}` `{save}` `{wait}` — the list with its arguments is at the
+top of `drive.mjs`. `signal` ends the backend that `backend.sh` has started.
+`polls` says how long the fake GPU works, `hears` which notes it finds, and
+`breaks` lets it fail. `inject` puts a small script from `inject/` in front of
+the page's own, for what a fast machine never shows: answers that take a second,
+a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
 (`Page.setWebLifecycleState`), which is as close to a locked phone as a desktop
 browser gets: `document.visibilityState` is `hidden`, the page's timers stop,
 and its socket dies without an `onclose` the page can act on. `show` wakes it

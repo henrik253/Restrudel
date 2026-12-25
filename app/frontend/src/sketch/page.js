@@ -3,12 +3,15 @@ import { createFlower, OPEN, PAPER, pigments, wetInk, tint } from './rose.js';
 import { KIND, measure } from './shapes.js';
 import { SONGS } from './examples.js';
 import { song, dance, createPlayer, clamp, mix, smooth, ease } from './music.js';
-import { move } from './look.js';
+import { look, move } from './look.js';
 import { createMarks } from './marks.js';
 import { createForms } from './forms.js';
 import { scribbles, bowl } from './scribble.js';
-import { writeCode, parts } from './write.js';
-import { hear as listenTo } from './hear.js';
+import { parts, poem } from './write.js';
+import { converter, pen } from './converter.ts';
+import { written as readNotes } from './score.ts';
+import { createRack } from './rack.js';
+import { encodeWavPcm16Mono } from '../lib/wav.ts';
 
 const $ = (s, e = document) => e.querySelector(s), $$ = (s, e = document) => [...e.querySelectorAll(s)], root = document.documentElement, TAU = Math.PI * 2;
 const canvas = $('#light'), scenes = $$('[data-scene]'), names = scenes.map((e) => e.dataset.scene), final = names.length - 1;
@@ -160,9 +163,12 @@ function touring(dt) {
 
 // ---------------------------------------------------------------- the clock
 // Too slow? Then fewer points, later fewer pixels. If that does not help (a phone that saves power shows 30 pictures a second whatever we do), take it back.
-const speed = { n: 0, t: 0, before: 0, slow: 0, done: false };
+// Less than two pictures a second is a machine without a graphics chip: it gets the smallest picture, and if that does not help, one that holds still. The button that pauses the motion starts it again.
+const speed = { n: 0, t: 0, before: 0, slow: 0, stuck: 0, done: false };
 function pace(raw) {
-  if (speed.done || raw > .7) return; speed.n++; if ((speed.t += raw) < 1.2) return;
+  if (speed.done) return; if (raw <= .7) speed.stuck = 0; else if (++speed.stuck < 4) return;      // a single long wait is a hidden page, or Strudel that is being loaded
+  if (speed.stuck) { speed.stuck = 0; if (level > 0) { level = 0; canvas.width *= .6; canvas.height *= .6; } else { still = speed.done = true; showStill(); } return; }
+  speed.n++; if ((speed.t += raw) < 1.2) return;
   const fps = speed.n / speed.t; speed.n = speed.t = 0; if (time < 1.3) return;
   if (speed.before && fps < speed.before * 1.1) { level = Math.min(FINE.length - 1, level + speed.step); speed.done = true; return; }
   speed.before = 0; if (fps > 42) { speed.slow = 0; return; } if (fps > 24 && ++speed.slow < 2) return; speed.slow = 0;
@@ -179,13 +185,14 @@ function frame(now) {
   let act = null; const p = player.piece;
   // when the music ends or is stopped, the drawing stays; for another song the sheet is opened first
   if (ending) { const e = smooth((now - ending.at) / 1100); act = { ...ending.act, fold: ending.act.fold * (tool && mode === 'play' && !swap && bloom > .5 ? 1 : 1 - e), sound: ending.act.sound * (1 - e), energy: 0 }; for (let i = 0; i < 1024; i++) rings[i] *= Math.exp(-dt / .21); if (e >= 1) { keep(ending.act); ending = null; } }
-  else if (p) { const t = player.time; act = last = dance(p, t, rings); if (act.done || t > until + .6) { keep(act); stop(); if (mode === 'pick') act = null; } else follow(p, t, act); }
-  else if (live) { act = last = liveNow(); if (act.done) { keep(act); stop(); act = null; } }
+  else if (p) { const t = player.time; act = last = dance(p, t, rings); if (act.done || t > until + .6) { keep(act); stop(); if (mode === 'pick') act = null; } else track(t); }
+  else if (live) act = last = liveNow();
+  else if (coding && pen.position() !== null) act = last = codeDance();
   else { rings.fill(0); if (mode === 'fold') { const h = waiting(now); if (sPos < 1) act = h; } else if (sPos > final - 1) act = touring(dt); }
   if (still && act) for (let i = 0; i < 256; i++) rings[i * 4 + 1] = 0;
   if (busy() && sPos > final - 1 && tour.k !== -2) { tour.k = -2; $('#whose').textContent = shown.title; $('#whose').style.opacity = 1; }
   // the whole sheet belongs to the music as long as nobody scrolls away
-  const music = !!(p || live), on = music && mode !== 'pick' && Math.abs(sPos - begun) < .16 && (!tool || full); stage += ((on ? 1 : 0) - stage) * slow(still ? .001 : .72); concert(on);
+  const music = !!(p || live || coding), on = music && mode !== 'pick' && Math.abs(sPos - begun) < .16 && (!tool || full); stage += ((on ? 1 : 0) - stage) * slow(still ? .001 : .72); concert(on);
   // the whirlpool becomes the drawing of a song: folded by the music itself, or by hand when there is none
   if (bloom < .02) { inBloom = shown?.look ?? null; if (!ending) swap = false; } const bloomTo = mode === 'play' && !swap && (bloom > .5 || (music ? act?.fold >= 1 && act.sound > .98 : !ending)) ? 1 : 0; bloom = still ? bloomTo : bloom + (bloomTo - bloom) * slow(.21); if (Math.abs(bloomTo - bloom) < .004) bloom = bloomTo;
   homeK += ((mode === 'home' ? 1 : 0) - homeK) * slow(still ? .001 : .16); foldK += ((mode === 'fold' ? 1 : 0) - foldK) * slow(still ? .001 : .21); const ringTo = (music || mode === 'fold') && tool || on ? 1 : mode === 'play' && !swap && bloom > .5 && inBloom && kept[inBloom.id] ? .62 : 0; ringK = still ? ringTo : ringK + (ringTo - ringK) * slow(.8); if (Math.abs(ringTo - ringK) < .004) ringK = ringTo;
@@ -201,23 +208,24 @@ function frame(now) {
 }
 
 // ---------------------------------------------------------------- the code that sounds
-// Writes the code into a box, one element per note. verse: one line of code is one line of a poem, without its indentation.
+// Writes the code into a box, one element per note. verse: as a poem, line by line, see write.js.
 function write(box, s, verse) {
-  const v = { box, verse, id: s, tokens: [], rows: [], rowOf: [], on: new Set(), row: -1 }; let line; const next = () => { line = verse ? document.createElement('p') : line ?? document.createDocumentFragment(); if (verse) v.rows.push(line); };
-  next(); for (const [t, i, changed] of parts(s)) t.split('\n').forEach((x, k) => { if (k) { if (verse) next(); else line.append('\n'); } if (verse && !line.childNodes.length) x = x.trimStart(); if (!x) return; if (i < 0 && !changed) return line.append(x); const e = document.createElement(changed ? 'mark' : 'i'); e.textContent = x; line.append(e); if (i >= 0) { v.tokens[i] = e; v.rowOf[i] = v.rows.length - 1; } });
-  box.replaceChildren(...(verse ? v.rows : [line])); return v;
+  const v = { box, verse, id: s, tokens: [], rows: [], rowOf: [], on: new Set(), row: -1 };
+  for (const pieces of verse ? poem(s) : [parts(s)]) { const line = verse ? document.createElement('p') : document.createDocumentFragment(); v.rows.push(line); for (const [x, i, changed] of pieces) { if (i < 0 && !changed) { line.append(x); continue; } const e = document.createElement(changed ? 'mark' : 'i'); e.textContent = x; line.append(e); if (i >= 0) { v.tokens[i] = e; v.rowOf[i] = v.rows.length - 1; } } }
+  box.replaceChildren(...v.rows); return v;
 }
 const lines = $('#lines'), tick = $('#tick'), meter = $('#meter'), name = $('#name'), pre = $('#code'); let verse = null, editor = null, byHand = 0, rollTo = null, rollAt = 0;
 for (const k of ['wheel', 'touchmove', 'pointerdown']) pre.addEventListener(k, () => { byHand = performance.now(); rollTo = null; }, { passive: true });
 function roll(k) { if (rollTo === null) return; rollAt += (rollTo - rollAt) * k; if (Math.abs(rollTo - rollAt) < .7) rollAt = rollTo; pre.scrollTop = rollAt; if (rollAt === rollTo) rollTo = null; }
 // lights up the notes that sound, and moves the text so that the melody can be seen
 function follow(s, t) {
-  if (t < 0) return; const on = new Set(); let lead = null, any = null; for (const n of s.list) { if (n.t > t) break; if (n.lead) lead = n; if (n.p >= 0) any = n; if (t < n.t + Math.max(.16, n.d * .92)) for (const i of n.spots) on.add(i); } if (lead && t < lead.t + 1.6) for (const i of lead.spots) on.add(i); lead ??= s.list.find((n) => n.lead) ?? any ?? s.list[0]; if (!lead?.spots.length) return;
+  if (t < 0) return null; const on = new Set(); let lead = null, any = null; for (const n of s.list) { if (n.t > t) break; if (n.lead) lead = n; if (n.p >= 0) any = n; if (t < n.t + Math.max(.16, n.d * .92)) for (const i of n.spots) on.add(i); } if (lead && t < lead.t + 1.6) for (const i of lead.spots) on.add(i); lead ??= s.list.find((n) => n.lead) ?? any ?? s.list[0]; if (!lead?.spots.length) return null;
   for (const v of [editor, verse]) {
-    if (v?.id !== s) continue; for (const i of v.on) if (!on.has(i)) v.tokens[i]?.classList.remove('on'); for (const i of on) if (!v.on.has(i)) v.tokens[i]?.classList.add('on'); v.on = on; const spot = Math.min(...lead.spots);
+    if (v?.id !== s || (v.verse && !shownConcert)) continue; for (const i of v.on) if (!on.has(i)) v.tokens[i]?.classList.remove('on'); for (const i of on) if (!v.on.has(i)) v.tokens[i]?.classList.add('on'); v.on = on; const spot = Math.min(...lead.spots);
     if (v.verse) { const row = v.rowOf[spot]; if (row !== v.row) { v.rows[v.row]?.classList.remove('now'); v.rows[row].classList.add('now'); v.row = row; const h = v.rows[0].offsetHeight; lines.style.transform = `translateY(${lines.parentElement.clientHeight / 2 - (row + .5) * h}px)`; } }
     else if (spot !== v.row) { v.row = spot; const y = v.tokens[spot].offsetTop - pre.offsetTop, h = pre.clientHeight; const top = rollTo ?? pre.scrollTop; if (performance.now() - byHand > 4200 && (y < top + 21 || y > top + h - 55)) { rollTo = clamp(y - h * .38, 0, pre.scrollHeight - h); rollAt = pre.scrollTop; } }
   }
+  return lead;
 }
 let shownConcert = false;
 function concert(on) {
@@ -228,28 +236,29 @@ function concert(on) {
 
 // ---------------------------------------------------------------- music
 const bar = $('#playing'), barText = $('#playing span'); let starter = null;
-const busy = () => !!(player.piece || live);
+const busy = () => !!(player.piece || live || coding);
 function start(p, { from = 0, to = Infinity } = {}) {
   const was = busy() || !!ending, tool = inTool(), same = tool && bloom > .5 && p.look === inBloom; stop(); if (same || !was) ending = null; if (tool && bloom > .02 && !same) swap = true; begun = tool ? 0 : sPos; until = to; time = Math.max(time, 2.618); player.play(p, { from, to, wait: ending || swap ? 1 : 0 }); sounds(p);
 }
 // everything on the page that says what is playing
-function sounds(p) {
-  verse = write(lines, p, true); lines.style.transform = ''; lines.style.setProperty('--n', Math.max(...verse.rows.map((e) => e.textContent.length))); name.textContent = p.title; tick.textContent = p.by ?? ''; dye(p);
+function sounds(p, code = p) {
+  verse = write(lines, code, true); lines.style.transform = ''; lines.style.setProperty('--n', Math.max(...verse.rows.map((e) => e.textContent.length))); name.textContent = p.title; tick.textContent = p.by ?? ''; dye(p);
   $$('[data-play]').forEach((b) => set(b, true)); $$('[data-piece]').forEach((b) => b.classList.toggle('live', mode === 'play' && !own && b.dataset.piece === p.id)); barText.textContent = p.title; showBar();
 }
 const dye = (p) => root.style.setProperty('--pigment', tint((p.look.hues[0] + p.look.hues[1]) / 2, .80, .10));
 let awake = null;      // the screen stays lit while music plays
 function light(on) { if (on) awake ??= navigator.wakeLock?.request('screen').catch(() => null); else { awake?.then((l) => l?.release()); awake = null; } }
 function showBar() { light(busy()); const had = bar.contains(document.activeElement); bar.hidden = !busy() || shownConcert || inTool(); root.classList.toggle('sounding', !bar.hidden); root.classList.toggle('playing', inTool() && (mode === 'play' || mode === 'fold')); if (had && bar.hidden) quietly(stillButton); }
-function stop() { player.stop(); stopLive(); if (last && last.sound > .02 && !last.show) { ending = { act: last, at: performance.now() }; keep(last); } last = null; for (const v of [verse, editor]) if (v) { for (const i of v.on) v.tokens[i]?.classList.remove('on'); v.on = new Set(); } $$('[data-play], #listen').forEach((b) => set(b, false)); $$('[data-piece]').forEach((b) => b.classList.remove('live')); showBar(); }
+function stop() { player.stop(); stopLive(); stopCode(); if (last && last.sound > .02 && !last.show) { ending = { act: last, at: performance.now() }; keep(last); } last = null; for (const v of [verse, editor]) if (v) { for (const i of v.on) v.tokens[i]?.classList.remove('on'); v.on = new Set(); } $$('[data-play], #listen').forEach((b) => set(b, false)); $$('[data-piece]').forEach((b) => b.classList.remove('live')); showBar(); }
 function set(b, on) { b.classList.toggle('live', on); const l = $('.label', b); if (l) l.textContent = on ? 'Stop' : b.dataset.label; }
 $$('[data-play]').forEach((b) => { b.dataset.label = $('.label', b)?.textContent; b.addEventListener('click', () => { if (b.classList.contains('live')) return stop(); starter = b; play(); }); });
-// plays what stands on the workbench: the code, or the recording it was made from
-function play(at = 0) { go('play'); if (own && original) startLive(at); else start(shown, { from: at }); }
+// plays what stands on the workbench: an example, or a converted song: the recording it was made from, or its code
+function play(at = 0) { go('play'); if (!own) start(shown, { from: at }); else if (original) startLive(at); else if (pen) startCode(at); else start(shown, { from: at }); }
 $('#playing button').addEventListener('click', stop); $('#stop').addEventListener('click', () => { full = false; stop(); });
 $('#change').addEventListener('click', () => { full = false; });      // from the whole sheet back to the code, the music goes on
 document.addEventListener('visibilitychange', () => { const c = player.context; if (c) document.hidden ? c.suspend() : player.wake(); if (!document.hidden) { awake = null; light(busy()); } });
 document.addEventListener('keydown', (e) => {
+  if ($('#rack')?.open || e.target.closest?.('.pen')) return;      // Strudel's editor has keys of its own
   if (e.key === 'Escape') { if (full) full = false; else if (inTool() && mode !== 'home') home(); else stop(); }
   if (e.key === ' ' && inTool() && !shownConcert && !e.target.closest('button, input, a')) { e.preventDefault(); if (mode === 'pick') $('#listen').click(); else if (mode === 'play') $$('[data-play]').find((b) => b.getClientRects().length)?.click(); }      // as in today's app
 });
@@ -258,29 +267,36 @@ const stillButton = $('#still'); const showStill = () => { stillButton.setAttrib
 stillButton.addEventListener('click', () => { still = !still; showStill(); }); calmQuery.addEventListener?.('change', (e) => { still = e.matches; showStill(); }); showStill();
 
 // ---------------------------------------------------------------- the workbench
+// mine: the visitor's own song { name, file, buffer, length, env, piece }; piece: what the converter made of the marked part, see bring()
 const file = $('#file'); let mine = null, shown = null, source = null, analyser = null, bins = null, liveK = 0, liveT = 0, liveE = 0, own = false, original = true;      // own: a visitor's song; original: the recording sounds, not the code
 const seenNow = (e) => !!e?.getClientRects().length;
 // from one step to the next. All steps but the first are one step in the browser's history: Back leads to the beginning
 function go(where) {
-  if (mode !== where) { const from = mode; mode = where; bench.dataset.step = where; $$('[data-on]', bench).forEach((e) => { e.hidden = !e.dataset.on.split(' ').includes(where); }); if (where === 'pick') drawPart(); try { if (from === 'home') history.pushState('tool', ''); } catch { } }
-  $('#oops').hidden = $('#nothing').hidden = true; findRoom(); dirty = 3; const f = document.activeElement; if (f !== document.body && !seenNow(f)) quietly($(`[data-on~="${where}"] h2, [data-on~="${where}"] h1`, bench)); showBar();
+  if (mode !== where) { const from = mode; mode = where; bench.dataset.step = where; $$('[data-on]', bench).forEach((e) => { e.hidden = !e.dataset.on.split(' ').includes(where); }); if (where === 'pick') { $('#whatcode').textContent = mine.name; mark(-1); drawPart(); } try { sessionStorage.setItem('restrudel.step', where === 'play' && !own ? 'home' : where); if (from === 'home') history.pushState('tool', ''); } catch { } }
+  $('#oops').hidden = $('#nothing').hidden = $('#forgotten').hidden = true; returns = false; heed(); findRoom(); dirty = 3; const f = document.activeElement; if (f !== document.body && !seenNow(f)) quietly($(`[data-on~="${where}"] h2, [data-on~="${where}"] h1`, bench)); showBar();
 }
 function home() { full = false; stop(); go('home'); try { if (history.state === 'tool') history.back(); } catch { } }
 addEventListener('popstate', () => { if (mode !== 'home') { full = false; stop(); go('home'); } }); $$('[data-home]').forEach((b) => b.addEventListener('click', home));
 $$('[data-tool], #open').forEach((b) => b.addEventListener('click', () => { jump(0); quietly(mode === 'home' ? $('.own') : $('#title')); }));
-$('#halt').addEventListener('click', () => { stop(); go('pick'); });      // one step back, and the marked part is still marked
+$('#halt').addEventListener('click', () => { if (hurry) return hurry(); asked = null; halted = true; converter.stop(); stop(); go('pick'); });      // one step back, and the marked part is still marked
 // one tap on an example: its drawing, its music and its code. The second tap stops it
 const mods = { fast: false, back: false, synth: false }, tidy = () => { for (const k in mods) mods[k] = false; own = false; };
 function choose(id, b) { if (b?.classList.contains('live')) return stop(); if (!inTool()) jump(0); starter = b ?? starter; stop(); tidy(); edit(id); go('play'); start(shown); }
 $$('[data-piece]').forEach((b) => b.addEventListener('click', () => choose(b.dataset.piece, b))); $$('[data-code]').forEach((b) => b.addEventListener('click', () => choose(b.dataset.code)));
 $('#full').addEventListener('click', () => { full = true; starter = $('#full'); if (!busy()) play(); });
-// puts a song on the workbench: the name of an example, or a score
-function edit(from) {
-  const was = editor?.id, s = shown = song(from, { ...mods, rounds: 13 }); editor = write($('#code'), s, false); if (was?.look !== s.look) { rollTo = null; pre.scrollTop = 0; } $('#title').textContent = $('#whatcode').textContent = s.title; $('#title').style.setProperty('--n', s.title.length); meter.textContent = own ? `${Math.round(s.bpm)} beats a minute, ${s.bars} ${s.bars === 1 ? 'bar' : 'bars'}` : s.by; $('#again').hidden = $('#which').hidden = $('#only').hidden = !own; dye(s); $$('[data-mod]').forEach((b) => b.setAttribute('aria-pressed', mods[b.dataset.mod])); which();
+// puts a song on the workbench. s: what the drawing follows; code: what stands on the sheet, for an example the same; line: the words below the title
+function put(s, code, line) {
+  const was = editor?.id; shown = s; editor = write(pre, code, false); if (was?.id !== code.id) { rollTo = null; pre.scrollTop = 0; }
+  $('#title').textContent = $('#whatcode').textContent = s.title; $('#title').style.setProperty('--n', s.title.length); meter.textContent = line; dye(s);
+  pre.classList.toggle('long', own); $('#again').hidden = $('#which').hidden = $('#only').hidden = !own; $('#mods').hidden = own && !!pen; $$('[data-mod]').forEach((b) => b.setAttribute('aria-pressed', mods[b.dataset.mod])); which(); blame(); stand();
 }
+function edit(id) { const s = song(id, { ...mods, rounds: 13 }); put(s, s, s.by); }
 const which = () => $$('[data-which]').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.which === 'original') === original));
-$$('[data-which]').forEach((b) => b.addEventListener('click', () => { const next = b.dataset.which === 'original'; if (next === original) return; const at = busy() ? now() : null; original = next; which(); if (at !== null) { ending = null; const t = at % shown.round; stop(); ending = null; last = null; play(t); } }));
-const now = () => (player.piece ? player.time : live ? liveTime() : 0);
+$$('[data-which]').forEach((b) => b.addEventListener('click', () => {      // the other one goes on at the same place in the music
+  const next = b.dataset.which === 'original', at = busy() ? now() % shown.round : null; if (next === original) return; original = next; if (next) for (const k in mods) mods[k] = false;
+  if (at !== null) { stop(); ending = last = null; } bring(); if (at !== null) play(at);
+}));
+const now = () => (player.piece ? player.time : live ? liveTime() : coding ? codeTime() : 0);
 
 // 1. mark the part you like: the whole song, and twenty-one seconds of it larger; the marked part is dragged as a whole or by its edges
 const whole = $('#whole'), strip = $('#strip'), part = $('#part'), frameBox = $('#shown'), SPAN = 21; let view = 0, a = 0, len = 8;
@@ -295,12 +311,12 @@ function bars(box, from, to, gold) {
 }
 function drawPart() {
   $('#nothing').hidden = true;
-  len = clamp(len, Math.min(3, total()), Math.min(10, total())); a = clamp(a, 0, total() - len); if (a < view) view = a; if (a + len > view + span()) view = a + len - span(); view = clamp(view, 0, total() - span());
+  len = clamp(len, Math.min(converter.shortest, total()), Math.min(converter.longest, total())); a = clamp(a, 0, total() - len); if (a < view) view = a; if (a + len > view + span()) view = a + len - span(); view = clamp(view, 0, total() - span());
   bars($('canvas', whole), 0, total(), true); bars($('canvas', strip), view, view + span(), true); whole.hidden = total() <= SPAN + .5;
   part.style.left = `${(a - view) / span() * 100}%`; part.style.width = `${len / span() * 100}%`; frameBox.style.left = `${view / total() * 100}%`; frameBox.style.width = `${span() / total() * 100}%`;
-  $('#range').textContent = `${mmss(a)} to ${mmss(a + len)}, ${len.toFixed(1).replace('.0', '')} seconds`; const tell = (e, v) => { e.setAttribute('aria-valuenow', v.toFixed(1)); e.setAttribute('aria-valuetext', `${v.toFixed(1)} seconds`); e.setAttribute('aria-valuemin', 0); e.setAttribute('aria-valuemax', total().toFixed(1)); }; tell($('#left'), a); tell($('#right'), a + len);
+  $('#range').textContent = `${mmss(a)} to ${mmss(a + len)}, ${len.toFixed(1).replace('.0', '')} seconds`; const tell = (e, v) => { e.setAttribute('aria-valuenow', v.toFixed(1)); e.setAttribute('aria-valuetext', `${v.toFixed(1)} seconds`); e.setAttribute('aria-valuemin', 0); e.setAttribute('aria-valuemax', total().toFixed(1)); }; tell($('#left'), a); tell($('#right'), a + len); tell(whole, a);
 }
-const pull = { left: (d, s) => { const b = s.a + s.len; a = clamp(s.a + d, Math.max(0, b - 10), b - 3); len = b - a; }, right: (d, s) => { len = clamp(s.len + d, 3, Math.min(10, total() - s.a)); }, part: (d, s) => { a = s.a + d; }, whole: (d, s) => { a = s.a + d; view = s.view + d; } };
+const pull = { left: (d, s) => { const b = s.a + s.len; a = clamp(s.a + d, Math.max(0, b - converter.longest), b - converter.shortest); len = b - a; }, right: (d, s) => { len = clamp(s.len + d, converter.shortest, Math.min(converter.longest, total() - s.a)); }, part: (d, s) => { a = s.a + d; }, whole: (d, s) => { a = s.a + d; view = s.view + d; } };
 function drag(box, how, scale) {
   box.addEventListener('pointerdown', (e) => {
     const keep = [a, len, view], kind = typeof how === 'function' ? how(e) : how, s = { x: e.clientX, a, len, view }; if (!kind) return; e.preventDefault(); e.stopPropagation(); box.setPointerCapture(e.pointerId); const playing = player.piece || live;
@@ -314,21 +330,31 @@ drag($('#left'), 'left', perStrip); drag($('#right'), 'right', perStrip); drag(p
 drag(strip, (e) => { a = view + (e.clientX - strip.getBoundingClientRect().left) * perStrip() - len / 2; drawPart(); return 'part'; }, perStrip);
 drag(whole, (e) => { const t = (e.clientX - whole.getBoundingClientRect().left) * perWhole(); if (t < view || t > view + span()) { const d = t - span() / 2 - view; view += d; a += d; drawPart(); } return 'whole'; }, perWhole);
 for (const k of ['left', 'right']) $('#' + k).addEventListener('keydown', (e) => { const d = { ArrowLeft: -.1, ArrowDown: -.1, ArrowRight: .1, ArrowUp: .1, PageDown: -1, PageUp: 1 }[e.key]; if (!d) return; e.preventDefault(); pull[k](d, { a, len, view }); drawPart(); });
-function openSong(next) { full = false; stop(); mine = next; mine.env = envelope(mine); $('#song').textContent = next.name; a = view = 0; len = 8; if (!inTool()) jump(0); if (mode === 'pick') { drawPart(); findRoom(); } else go('pick'); }
+whole.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10, Home: -total(), End: total() }[e.key]; if (!d) return; e.preventDefault(); pull.whole(d, { a, len, view }); drawPart(); });
+function openSong(next) { full = false; stop(); mine = next; mine.env = envelope(mine); $('#song').textContent = next.name; a = view = 0; len = 8; back = false; if (!inTool()) jump(0); if (mode === 'pick') { $('#nothing').hidden = true; drawPart(); findRoom(); } else go('pick'); heed(); }
 $$('[data-choose]').forEach((b) => b.addEventListener('click', () => file.click()));
 file.addEventListener('change', () => { const f = file.files[0]; file.value = ''; take(f); });
-const oops = () => { if (!inTool()) jump(0); if (mode !== 'home') home(); $('#oops').hidden = false; findRoom(); $('#oops').focus({ preventScroll: true }); };
-async function take(f) { if (!f) return; const c = player.ready(); try { const buffer = await c.decodeAudioData(await f.arrayBuffer()); openSong({ name: f.name.replace(/\.[^.]+$/, ''), buffer, length: buffer.duration }); } catch (e) { console.warn(e); oops(); } }
+const UNREAD = 'This file could not be read. Is it an mp3 or wav?', oops = (text = UNREAD) => { if (!inTool()) jump(0); if (mode !== 'home') home(); $('#oops').textContent = text; $('#oops').hidden = false; findRoom(); $('#oops').focus({ preventScroll: true }); };
+const called = (f) => f.name.replace(/\.[^.]+$/, ''); let taking = false, newest = null;      // newest: what was chosen last, a file or the sample. taking: it is still being read
+// The first song goes to the server at once, while it is still being read here: until a part is marked it is often there.
+// The next one waits until it has been read: a wrong file must not cost the visitor the song that is here, or its code
+async function take(f) {
+  if (!f) return; const c = player.ready(), first = !converter.getState().file; newest = f; taking = true; returns = false; asked = null; $('#song').textContent = `Reading ${called(f)}`; $('#oops').hidden = true; if (first) converter.pick(f); else heed();
+  let buffer = null; try { buffer = await c.decodeAudioData(await f.arrayBuffer()); } catch (e) { console.warn(e); } if (newest !== f) return;      // another one has been chosen since
+  taking = false; const wrong = !buffer ? UNREAD : buffer.duration < converter.shortest ? `This song is only ${buffer.duration.toFixed(1)} seconds long. At least ${converter.shortest} are needed.` : null;
+  if (wrong) { if (first) converter.forget(); else if (mine) $('#song').textContent = mine.name; heed(); return oops(wrong); }
+  if (!first) converter.pick(f); openSong({ name: called(f), file: f, buffer, length: buffer.duration });
+}
 for (const k of ['dragover', 'drop']) addEventListener(k, (e) => { e.preventDefault(); if (k === 'drop') take(e.dataTransfer?.files[0]); });      // a file may be dropped anywhere, as in today's app
 // no file at hand? A short recording, made here in the browser
-$('#sample').addEventListener('click', async () => { player.ready(); const s = song('elise', { rounds: 2 }), buffer = await player.record(s); openSong({ name: 'F\u00fcr Elise, a recording', buffer, length: buffer.duration }); });
+$('#sample').addEventListener('click', async ({ currentTarget: it }) => { if (it.disabled) return; it.disabled = true; player.ready(); const turn = newest = { name: 'F\u00fcr Elise, a recording.wav' }, b = await player.record(song('elise', { rounds: 2 })).finally(() => { it.disabled = false; }), l = b.getChannelData(0), r = b.getChannelData(1); if (newest === turn) take(new File([encodeWavPcm16Mono(l.map((x, i) => (x + r[i]) / 2), b.sampleRate)], turn.name, { type: 'audio/wav' })); });
 const listen = $('#listen'); listen.dataset.label = 'Listen';
 function hear() { stop(); starter = listen; startLive(); set(listen, true); }
 listen.addEventListener('click', () => (busy() ? stop() : hear()));
 
 // 2. While the machine works: the marked part is drawn as a wave and rolls itself up. Then the sheet looks for the shape of the song: in pencil it folds itself with one formula after another,
 // moved by the tones that can be heard at once, and every bar leaves a ring. That goes on for as long as the work takes. When the notes are known, the sheet folds into the drawing of this song, and only now the colours come.
-const ROLL = 2.9, OPENS = 1.5, TRY = 3.6, FOLDS = 3.2, wait = { at: 0, t: 0, wave: 0, rough: null, tries: [], song: null, from: 0 }, SHEET = measure({ kind: KIND.skin, p: 7, q: [.236, .146, .09, .056], e: [2, 1, 2, 0] });
+const ROLL = 2.9, OPENS = 1.5, TRY = 3.6, FOLDS = 3.2, wait = { at: 0, t: 0, wave: 0, rough: null, tries: [], song: null, from: 0, ends: 0 }, SHEET = measure({ kind: KIND.skin, p: 7, q: [.236, .146, .09, .056], e: [2, 1, 2, 0] });
 // a rough song out of the strongest tones, only for the drawing
 function roughly(tones, sec) {
   const bars = Math.max(1, Math.round(sec / 2)), bpm = bars * 240 / sec, one = 60 / bpm, at = (t) => Math.round(t / one * 100); wait.rough = song({ id: `rough${Math.round(performance.now())}`, title: '', bars, beat: 4, bpm, rounds: Math.ceil(180 / sec), notes: tones.map((x, i) => [at(x.t), Math.max(12, at((tones[i + 1]?.t ?? sec) - x.t)), x.p, Math.round(100 * x.v), 1, 0]) });
@@ -356,30 +382,138 @@ function waiting(stamp) {
 // the wave of the marked part, bar by bar, for the drawing
 function ownWave() { const n = rays(), q = form.plan.slice(), half = Math.max(.2, (place.half - 8) / (Math.min(W, H) / 2)), high = Math.min(.46, half * .5), v = Array.from({ length: n }, (_, i) => { const t0 = (a + len * i / n) * 20, t1 = (a + len * (i + 1) / n) * 20; let m = .02; for (let k = Math.floor(t0); k <= t1 && k < mine.env.length; k++) m = Math.max(m, mine.env[k]); return m; }), top = Math.max(...v); for (let i = 0; i < n; i++) { const x = -half + 2 * half * (i + .5) / n, h = .02 + high * v[i] / top; q.set([x, -h, x, h], i * 4); } flower?.setPlan(q); }
 const later = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
-async function convert() {
-  stop(); tidy(); own = true; original = true; ownWave(); const from = performance.now(), here = () => mode === 'fold' && wait.at === from; Object.assign(wait, { at: from, t: 0, wave: 1, song: null, rough: null }); $('#whatcode').textContent = mine.name; go('fold');
-  const mark = (i) => { for (const l of $$('.folds')) [...l.children].forEach((x, k) => { x.className = k < i ? 'done' : k === i ? 'step' : ''; }); if (i < 3) $('#said').textContent = $('.folds').children[i].lastChild.textContent; }; mark(0); await later(300); if (!here()) return; try { roughly(tonesOf(mine, a, a + len), len); } catch (e) { console.warn(e); wait.rough = null; } await later(from + ROLL * 1000 - performance.now()); if (!here()) return; mark(1);
-  const b = mine.buffer, n = b.numberOfChannels, sound = n < 2 ? b.getChannelData(0) : Float32Array.from(b.getChannelData(0), (x, i) => (x + b.getChannelData(1)[i]) / 2); let s, found; const none = (e) => { if (e) console.error(e); if (!here()) return; go('pick'); $('#nothing').hidden = false; findRoom(); };
-  try { const score = await listenTo(sound, b.sampleRate, { from: a, to: a + len, title: mine.name }); if (!(score.trust > .02)) { await later(from + (ROLL + TRY) * 1000 - performance.now()); return none(); } s = writeCode({ ...score, id: `own${Math.round(from)}` }); found = song(s, { rounds: 13 }); } catch (e) { return none(e); }
-  await later(from + (ROLL + 2 * TRY) * 1000 - performance.now()); if (!here()) return; mark(2); wait.song = found; wait.from = performance.now() / 1000 - from / 1000; await later(still ? 900 : FOLDS * 1000 + 1200); if (!here()) return; mark(3);
-  mine.score = s; edit(s); inBloom = shown.look; bloom = 1; pre.classList.remove('fresh'); void pre.offsetWidth; pre.classList.add('fresh'); go('play'); flower?.setPlan(form.plan); starter = $$('[data-play]').find(seenNow) ?? $('[data-play]'); if (inTool()) play();
+// asked: the part that is to be converted as soon as the converter is free. halted: the visitor has stopped it, only the converter does not know it yet. told: what the visitor has already seen, or has let go of. hurry: the code is there, and this shows it at once
+let asked = null, halted = false, hurry = null; const atWork = (c) => c.working && !halted, told = { problem: null, piece: null, step: null, since: 0 }, folding = (at) => mode === 'fold' && wait.at === at;
+$('#convert').addEventListener('click', () => { if (!mine) return; asked = { start: a, end: a + len }; const c = player.ready(); fold(); ask(); pen?.load(c); });
+function ask() { if (!asked || converter.getState().working) return; const part = asked; asked = null; converter.convert(part, mine.buffer); }
+// from here on the picture moves by itself, for as long as the work takes
+async function fold() {
+  stop(); tidy(); own = original = true; ownWave(); hurry = null; $('#halt').textContent = 'Stop'; const at = performance.now(), { piece, problem } = converter.getState(); Object.assign(wait, { at, t: 0, wave: 1, song: null, rough: null }); Object.assign(told, { piece, problem, step: null }); mark(0); $('#whatcode').textContent = mine.name; go('fold');
+  await later(300); if (folding(at)) try { roughly(tonesOf(mine, a, a + len), len); } catch (e) { console.warn(e); wait.rough = null; }
 }
-$('#convert').addEventListener('click', () => { player.ready(); convert(); });
+function mark(i) { for (const l of $$('.folds')) [...l.children].forEach((x, k) => { x.className = k < i ? 'done' : k === i ? 'step' : ''; }); }
+// Everything the converter has to say arrives here: how far it is, what went wrong, and the new piece
+function heed() {
+  const c = converter.getState(), { dataset } = $('main'); dataset.stage = c.stage; dataset.job = c.job; dataset.upload = c.sending === null ? '' : c.sending.toFixed(2); dataset.restored = +back;
+  if (!c.working) halted = false; if (returns) setTimeout(comeBack, 55); $('#sent').hidden = c.sending === null; $('#sent').style.setProperty('--sent', c.sending ?? 0); $('#convert').disabled = !c.connected || taking; goOnLine(c);
+  const cut = !c.connected && performance.now() > 3000; if ($('#cut').hidden === cut) { $('#cut').hidden = !cut; findRoom(); }
+  if (mode !== 'fold' || wait.ends === wait.at) return;
+  if (c.problem !== told.problem) { told.problem = c.problem; if (c.problem) { asked = null; stop(); go('pick'); return complain(c.problem); } }
+  if (c.piece !== told.piece) { told.piece = c.piece; if (c.piece) return void unfold(c.piece); }
+  ask(); if (!converter.getState().working) { if (!asked && c.file === mine.file) go('pick'); return; }      // it was stopped, or another song is just being read
+  if (c.step !== null && c.step !== told.step) { told.step = c.step; told.since = performance.now(); mark(c.step); if (c.step === 1) setTimeout(heed, 8100); }
+  const long = c.step === 1 && performance.now() - told.since > 8000, say = c.said ?? (long ? 'The first song after a break takes longer' : ''), said = say || $('.folds').children[told.step ?? 0].lastChild.textContent; if ($('#await').textContent !== say) $('#await').textContent = say; if ($('#said').textContent !== said) $('#said').textContent = said;
+}
+setTimeout(heed, 3100);
+function complain(problem) { $('#nothing').textContent = problem.text; $('#nothing').hidden = false; findRoom(); }
+// The notes are known: the sheet folds into the drawing of this song, and the colours come. Whoever does not want to watch that has the code at once
+async function unfold(piece) {
+  const at = wait.ends = wait.at, skip = new Promise((r) => { hurry = r; }), rest = (ms) => Promise.race([later(ms), skip]); $('#halt').textContent = 'Show the code'; $('#said').textContent = 'Your code is ready'; prepare(piece); const reads = pen && pen.load(player.ready()).then((there) => there && mine?.piece === piece && readCode()).then(() => void pen.fetchSounds());
+  if (document.hidden) { const title = document.title; document.title = 'Your code is ready'; document.addEventListener('visibilitychange', () => { document.title = title; }, { once: true }); }
+  await rest(at + (ROLL + TRY) * 1000 - performance.now()); if (!folding(at)) return; mark(2); $('#await').textContent = '';
+  wait.song = song(piece.heard, { rounds: lasting(piece.heard) }); wait.from = (performance.now() - at) / 1000; await rest(still ? 900 : FOLDS * 1000 + 1200); if (!folding(at)) return; mark(3);
+  await Promise.race([reads, rest(900)]); if (!folding(at)) return; show(true); if (inTool() && player.context.state === 'running') play();      // after a reload the browser wants a tap before the first sound
+}
+// what the converter made, in the form this page plays and draws: all its songs share one drawing
+function prepare(piece) { piece.look ??= { ...look(piece.drawn), id: piece.id }; const all = { id: piece.id, title: mine.name, by: '', look: piece.look }; piece.heard = { ...piece.heard, ...all }; if (piece.written) piece.written = { ...piece.written, ...all }; mine.piece = piece; a = piece.part.start; len = piece.part.end - a; }
+const lasting = (score) => 2 * Math.ceil(150 / (score.bars * score.beat * 60 / score.bpm));      // about five minutes. After that the second half comes again, see endless()
+const endless = (s, t) => { const half = s.length / 2; return t < s.length ? t : half + (t - half) % half; };
+// puts the converted song on the workbench
+function bring() {
+  const { piece } = mine, w = piece.written, dance = original || !w ? song(piece.heard, { rounds: lasting(piece.heard) }) : song(w, { ...mods, rounds: lasting(w) });
+  piece.text = w ? song(w, { ...mods, rounds: 1 }) : { id: piece.id, title: mine.name, code: piece.code, spots: [], list: [] };
+  const bars = w?.bars ?? piece.drawn.bars; put(dance, piece.text, `${Math.round((w ?? piece.drawn).bpm)} beats a minute, ${bars} ${bars === 1 ? 'bar' : 'bars'}`); if (live || coding) sounds(shown, piece.text);
+}
+function show(fresh) { bring(); swap = !fresh && bloom > .02 && inBloom !== shown.look; if (fresh) { inBloom = shown.look; bloom = 1; sheet.classList.remove('fresh'); void sheet.offsetWidth; sheet.classList.add('fresh'); } go('play'); flower?.setPlan(form.plan); starter = $$('[data-play]').find(seenNow) ?? $('[data-play]'); }
+
+// A reload, a phone that threw the page away, or somebody who looked at an example in between: the song is still there
+// back: this song came back by itself. returns: the visitor was at work when the page went away, so it goes on there without being asked. brings: the song is just being read
+let back = false, brings = false, returns = false; try { returns = (sessionStorage.getItem('restrudel.step') ?? 'home') !== 'home'; } catch { }
+const line = $('#goon'); line.addEventListener('click', () => { if (taking) return; player.ready(); newest = null; returns = false; goOn(); });
+function goOnLine(c) {
+  const it = c.file && called(c.file), known = it && mine?.file === c.file; line.hidden = !it || mode !== 'home';
+  line.lastElementChild.textContent = brings || returns ? `Bringing back ${it}` : taking ? `Reading ${called(newest)}` : atWork(c) ? `${it} is being converted` : c.piece && c.piece !== told.piece ? `${it} is ready` : `Go on with ${it}`;
+  $('#back').textContent = known && atWork(c) ? 'Back to the conversion' : known && c.piece ? 'Back to the code' : 'Back';
+}
+$('#back').addEventListener('click', () => { const c = converter.getState(); if (mine?.file === c.file && (atWork(c) || c.piece)) goOn(); else home(); });
+// the song comes from this device, its conversion from the server: both must be there first
+function comeBack() { const c = converter.getState(); if (!returns || !c.file || !c.connected || c.stage === 'restoring') return; returns = false; goOn(); }
+async function goOn() {
+  const f = converter.getState().file; if (!f || brings) return; stop();
+  if (mine?.file !== f) {
+    // no loudspeaker is needed to read a file, so this works before the first tap
+    brings = true; heed(); let buffer = null; try { const c = new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(1, 1, 44100); buffer = await c.decodeAudioData(await f.arrayBuffer()); } catch (e) { console.warn(e); } brings = false;
+    if (converter.getState().file !== f) return heed(); if (!buffer) { converter.forget(); return oops(); }
+    mine = { name: called(f), file: f, buffer, length: buffer.duration }; mine.env = envelope(mine); $('#song').textContent = mine.name; view = 0; back = true;
+  }
+  const c = converter.getState(); if (!inTool()) jump(0);
+  if (c.part) { a = c.part.start; len = c.part.end - a; } if (atWork(c)) return fold();
+  if (!c.piece) { go('pick'); if (c.problem) complain(c.problem); return; }
+  tidy(); own = original = true; if (mine.piece !== c.piece) prepare(c.piece); told.piece = c.piece; show(false); if (pen && !mine.piece.written && await pen.load(player.ready()) && mine?.piece === c.piece) await readCode();
+}
+$('#forget').addEventListener('click', async () => { const here = own || mode === 'pick' || mode === 'fold'; asked = newest = null; taking = false; const gone = converter.forget(true); if (here) { stop(); own = false; if (mode !== 'home') home(); edit('elise'); } mine = null; heed(); await gone; $('#forgotten').hidden = false; });
 $('#again').addEventListener('click', () => { stop(); go('pick'); });
-// 3. the code. A small change is heard at once, at the same place in the music
-$$('[data-mod]').forEach((b) => b.addEventListener('click', () => { const beat = player.piece ? player.time / player.piece.sec : 0; mods[b.dataset.mod] = !mods[b.dataset.mod]; original = false; edit(own ? mine.score : shown.id); go('play'); starter = $$('[data-play]').find(seenNow); stop(); ending = null; last = null; start(shown, { from: Math.max(0, beat) * shown.sec });
-  const box = $('#code'), all = $$('mark', box), it = b.dataset.mod === 'fast' ? all[0] : b.dataset.mod === 'back' ? all.at(-1) : all.find((m) => m.textContent.includes('saw')); if (mods[b.dataset.mod] && it) box.scrollTo({ top: it.offsetTop - box.offsetTop - box.clientHeight / 2, behavior: still ? 'auto' : 'smooth' }); }));
-$$('.copy').forEach((b) => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(pre.textContent); b.textContent = 'Copied'; } catch { getSelection().selectAllChildren(pre); b.textContent = 'Selected, now copy it'; } setTimeout(() => { b.textContent = 'Copy code'; }, 1597); }));
+// 3. the code. On a wide sheet it stands in Strudel's own editor, so one can type in it right there. On a small one it stands there as text, and the editor opens in the big window
+const roomy = matchMedia('(min-width: 1000px) and (min-height: 560px)'), sheet = $('.sheet'), fault = $('#fault'), loads = $('#loads');
+let penned = null, coding = 0, sings = false, codings = 0, readings = 0, edits = 0, led = null;      // penned: whose code the editor holds. coding: the editor plays, or is about to; sings: one can hear it
+function stand() {
+  const typed = own && !!mine.piece && !!pen?.ready() && roomy.matches && !rack.open; sheet.classList.toggle('typed', typed); if (!typed) return;
+  if (penned !== mine.piece) { penned = mine.piece; pen.write(penned.code); } pen.standIn(sheet);
+}
+roomy.addEventListener?.('change', () => { if (own) stand(); }); sheet.addEventListener('animationend', (e) => { if (e.target === sheet) sheet.classList.remove('fresh'); });
+const rack = pen ? createRack(pen, { audio: () => player.ready(), now: () => (own && mine.piece ? { title: mine.name, code: mine.piece.code } : { title: shown.title, code: pre.textContent }), opens() { stop(); penned = own ? mine.piece : null; }, closed(text) { if (!own || !mine.piece || text === null) return; if (text !== mine.piece.code) { mine.piece.code = text; readCode(); } stand(); } }) : { open: false, show() { } };
+function blame() { const wrong = own && mine.piece?.wrong; fault.hidden = !wrong; fault.textContent = wrong || ''; }
+// Asks Strudel which notes the code plays as it stands in the editor. What is wrong with it is said only after a while: somebody may still be typing
+async function readCode(patience = 0) {
+  const { piece } = mine, n = ++readings, late = () => n !== readings || mine?.piece !== piece; if (penned !== piece) { penned = piece; pen.write(piece.code); }
+  const got = await pen.read(), notes = got.fault ? null : readNotes(got.pattern, got.code, got.cps); if (late()) return; if (!notes) { await later(patience); if (late()) return; }
+  piece.wrong = pen.trouble(got) ?? (notes ? null : 'This code plays nothing.'); if (notes) piece.written = { ...notes, id: piece.id, title: mine.name, by: '', look: piece.look }; if (own && mode !== 'fold' && mode !== 'pick') { if (notes) bring(); else blame(); }
+}
+// Strudel's editor starts and stops with keys of its own, and one can type in it
+pen?.listen(() => {
+  rack.show(); if (rack.open || !own || !mine?.piece || penned !== mine.piece) return; const { piece } = mine, runs = pen.playing();
+  if (runs && !coding) { stop(); ending = last = null; original = false; coding = ++codings; sings = true; begun = inTool() ? 0 : sPos; bring(); sounds(shown, piece.text); } else if (!runs && sings) stop();
+  if (pen.codeNow() !== piece.code) { piece.code = pen.codeNow(); const n = ++edits; later(700).then(() => { if (n === edits && mine?.piece === piece) readCode(900); }); }
+});
+// the code of an example, or of the sketch without a server: a small change is heard at once, at the same place in the music
+$$('[data-mod]').forEach((b) => b.addEventListener('click', () => {
+  const beat = player.piece ? player.time / player.piece.sec : 0; mods[b.dataset.mod] = !mods[b.dataset.mod]; original = false; if (own) bring(); else edit(shown.id); go('play'); starter = $$('[data-play]').find(seenNow); stop(); ending = last = null; start(shown, { from: Math.max(0, beat) * shown.sec });
+  const box = $('#code'), all = $$('mark', box), it = b.dataset.mod === 'fast' ? all[0] : b.dataset.mod === 'back' ? all.at(-1) : all.find((m) => m.textContent.includes('saw')); if (mods[b.dataset.mod] && it) box.scrollTo({ top: it.offsetTop - box.offsetTop - box.clientHeight / 2, behavior: still ? 'auto' : 'smooth' });
+}));
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { }      // not allowed everywhere, for example not on a page without https
+  const box = document.createElement('textarea'); box.value = text; box.style.cssText = 'position:fixed;top:0;opacity:0'; document.body.append(box); box.select(); let done = false; try { done = document.execCommand('copy'); } catch { } box.remove(); return done;
+}
+$$('.copy').forEach((b) => b.addEventListener('click', async () => { const done = await copy(own && pen && mine.piece ? mine.piece.code : pre.textContent); if (!done) getSelection().selectAllChildren(pre); quietly(b); b.textContent = done ? 'Copied' : 'Selected, now copy it'; setTimeout(() => { b.textContent = 'Copy code'; }, 1597); }));
+
+// what follows the music: the notes in the text, and the text itself, so that the melody can be seen
+function track(t) {
+  if (!own) return void follow(shown, t); const { text } = mine.piece, lead = follow(text, t % text.round); if (!sheet.classList.contains('typed')) return;
+  if (live) pen.light(t % shown.round / cycle()); if (lead && lead !== led) { led = lead; pen.reveal(text.spots[2 * Math.min(...lead.spots)], still); }
+}
+const cycle = () => { const { written: w, drawn } = mine.piece; return 240 / (w ?? drawn).bpm; };      // seconds
+// the drawing makes room for the next music, or stays when it is the same song
+function clear() { const same = bloom > .5 && shown.look === inBloom; stop(); if (same) ending = null; else if (bloom > .02) swap = true; begun = inTool() ? 0 : sPos; led = null; }
+// the code itself, played by Strudel
+async function startCode(at = 0) {
+  const { piece } = mine, c = player.ready(); clear(); const n = coding = ++codings, gone = () => coding !== n; sounds(shown, piece.text); loads.hidden = false;
+  if (!await pen.load(c)) { if (gone()) return; stop(); piece.wrong = 'Strudel could not be loaded, so the code cannot be played here. Copy it: strudel.cc plays it.'; return blame(); }
+  if (gone()) return; if (penned !== piece || !piece.written) await readCode(); if (gone()) return; stand(); await pen.fetchSounds(); if (gone()) return;
+  const wrong = await pen.play(at / cycle()); if (gone()) { if (!coding) pen.stop(); return; } loads.hidden = true; if (!wrong) { sings = true; return; } stop(); piece.wrong = wrong; blame();
+}
+function stopCode() { if (!coding) return; coding = 0; sings = false; loads.hidden = true; pen.stop(); }
+const codeTime = () => (pen.position() ?? 0) * cycle();
+function codeDance() { const t = codeTime(), act = dance(shown, endless(shown, t), rings); track(t); return act; }
 
 // a recording of one's own: while a part is marked the sheet follows the sound itself; afterwards the drawing follows the notes that were heard, and the recording plays
 let liveAt = 0;
 function startLive(at = 0) {
-  const c = player.ready(), g = c.createGain(), s = mode === 'play' && mine.score ? mine.score : null, one = s ? s.bars * s.beat * 60 / s.bpm : len, begin = Math.max(0, a + (s?.offset ?? 0)); if (s) { const same = bloom > .5 && shown.look === inBloom; stop(); if (same) ending = null; else if (bloom > .02) swap = true; begun = inTool() ? 0 : sPos; }
-  source = c.createBufferSource(); source.buffer = mine.buffer; source.loop = true; source.loopStart = begin; source.loopEnd = Math.min(mine.length, begin + one); analyser ||= Object.assign(c.createAnalyser(), { fftSize: 4096, smoothingTimeConstant: .55 }); bins ||= new Float32Array(analyser.frequencyBinCount); g.gain.value = .6; source.connect(analyser); source.connect(g).connect(c.destination); const t = c.currentTime + .06; source.start(t, begin + at % one); live = t || .001; liveAt = at; liveK = 0; liveT = 0; liveE = 0; if (s) sounds(shown); barText.textContent = mine.name; showBar();
+  const c = player.ready(), g = c.createGain(), done = mode === 'play', one = done ? shown.round : len, begin = done ? mine.piece.part.start : a; if (done) clear();
+  source = c.createBufferSource(); source.buffer = mine.buffer; source.loop = true; source.loopStart = begin; source.loopEnd = Math.min(mine.length, begin + one); analyser ||= Object.assign(c.createAnalyser(), { fftSize: 4096, smoothingTimeConstant: .55 }); bins ||= new Float32Array(analyser.frequencyBinCount); g.gain.value = .6; source.connect(analyser); source.connect(g).connect(c.destination); const t = c.currentTime + .06; source.start(t, begin + at % one); live = t || .001; liveAt = at; liveK = 0; liveT = 0; liveE = 0; if (done) sounds(shown, mine.piece.text); barText.textContent = mine.name; showBar();
 }
-function stopLive() { if (source) { try { source.stop(); } catch { } source.disconnect(); source = null; } live = null; }
+function stopLive() { if (source) { try { source.stop(); } catch { } source.disconnect(); source = null; pen?.light(null); } live = null; }
 const liveTime = () => { const c = player.context; return c.currentTime - live + liveAt - Math.min(.25, c.outputLatency || c.baseLatency || 0); };
-function liveNow() { if (mode !== 'play') return hearLive(); const t = liveTime(), act = dance(shown, t, rings); follow(shown, t); return act; }
+function liveNow() { if (mode !== 'play') return hearLive(); const t = liveTime(), act = dance(shown, endless(shown, t), rings); if (t >= 0) track(t); return act; }
 const heard = new Float32Array(256), DEEP = [2, 2.6, 2, 1.5], TILT = [0, -.5, -.9, -.5];
 function hearLive() {
   const c = player.context, t = Math.max(0, c.currentTime - live); analyser.getFloatFrequencyData(bins); const hz = c.sampleRate / analyser.fftSize; let e = 0;
@@ -391,10 +525,11 @@ function hearLive() {
 }
 
 $$('a[href^="#"]').forEach((l) => l.addEventListener('click', (e) => { e.preventDefault(); const to = $(l.getAttribute('href')); goTo(scenes.indexOf(to), true); }));
-history.scrollRestoration = 'manual'; try { if (history.state) history.replaceState(null, ''); } catch { } edit('elise'); resize(true); requestAnimationFrame((t) => { prev = t; frame(t); });
+if (converter.about) $('#about').textContent = converter.about;
+history.scrollRestoration = 'manual'; try { if (history.state) history.replaceState(null, ''); } catch { } edit('elise'); resize(true); converter.subscribe(heed); converter.open(); heed(); requestAnimationFrame((t) => { prev = t; frame(t); });
 // for my own test pictures
 window.sketch = {
-  tonesOf, roughly,   hand, wait, tour, player, song, dance, golden, kept, choose, go, home, jump, names, convert, openSong, take, SONGS,
+  tonesOf, roughly,   hand, wait, tour, player, song, dance, golden, kept, choose, go, home, jump, names, openSong, take, SONGS,
   // the waiting animation at second t; score: the song that is found, from second `from`
   async fold(t, found) { if (mode !== 'fold') { const b = await player.record(song('elise', { rounds: 1 })); mine = { name: 'test', buffer: b, length: b.duration }; mine.env = envelope(mine); a = 0; len = 8; stop(); own = true; ownWave(); roughly(tonesOf(mine, a, a + len), len); go('fold'); foldK = 1; } wait.song = found ? song('elise', { rounds: 13 }) : null; wait.from = found ?? 0; wait.fix = t; dirty = 3; const k = t < ROLL ? 0 : found && t > found ? 2 : 1; for (const l of $$('.folds')) [...l.children].forEach((x, i) => { x.className = i < k ? 'done' : i === k ? 'step' : ''; }); },
   set time(t) { time = t; }, set full(x) { full = x; }, set bloom(x) { bloom = x; }, get birth() { return birth; }, get marks() { return marks; }, get mode() { return mode; }, get bloom() { return bloom; }, get place() { return { ...place, topNow }; }, get flower() { return flower; }, get level() { return level; }, get stage() { return stage; }, get rings() { return ringK; }, get at() { return at; }, get shown() { return shown; }, get busy() { return busy(); },

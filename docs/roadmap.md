@@ -617,9 +617,9 @@ Work packages, in dependency order:
         selection stays up while the next one converts, with its music and with
         what was typed into the code; when the next one fails, it is still
         there, also after a reload.
-  - [x] The logic lives in `lib/` and `hooks/` (`keep.ts`, `jobstate.ts`,
-        `ws.ts`, `useJob.ts`, `useTrack.ts`, `useConvert.ts`), not in the
-        screens, so the new frontend can take it over unchanged.
+  - [x] The logic lives in `lib/` (`keep.ts`, `jobstate.ts`, `ws.ts`, and since
+        A17 `conversion.ts`), not in the screens, so the new frontend can take
+        it over unchanged.
   - [x] Fixed on the way: the browser cut its fallback snippet from an 8 kHz
         decode (wavesurfer's default) and sent it to a model that listens at
         16 kHz; an upload interrupted by a reload held one of the four upload
@@ -653,7 +653,7 @@ Work packages, in dependency order:
         figure of its own from about 25 properties of its notes (one of seven
         shapes, the petals, the edge is the melody line, the colours come from
         the key, and while it plays each step of about two seconds leaves a ring
-        that grows outwards). The same song always draws the same picture.
+        that grows outwards). The same notes always draw the same picture.
         Plain ES modules, no library: 74 kB of script and 11 kB of HTML and CSS
         (gzipped), plus two fonts.
   - [x] A waiting animation for the time a conversion takes, and Strudel's own
@@ -669,10 +669,9 @@ Work packages, in dependency order:
         phone (390x844) 98 of 101 pass. The other three: a song name while it
         fades in, one that has scrolled behind the header, and one line of code
         at the edge of its box (4.46:1, the limit is 4.5:1).
-  - [ ] Not yet: the working screens (upload, cutting, the real conversion) on
-        this page — they need steps 2 and 7 of the architecture plan first,
-        because they touch the same files. The page is a test page, not a
-        replacement; `index.html` stays the app.
+  - [x] Next: the working screens (upload, marking, the real conversion) on this
+        page: A17. It stays a test page, not a replacement; `index.html` is the
+        app.
 
 - [x] **A15 — The right level for the model** (pull request 15 from July 2026,
       brought onto today's code 2026-12-25; active on the server after the next
@@ -763,6 +762,49 @@ Work packages, in dependency order:
         running from; a new folder for each version would close that gap.
   - [ ] Next (architecture step 4): examples that are ready at once, and a limit
         in dollars.
+
+- [x] **A17 — The page in the paper look converts real songs** (built
+      2026-12-25, branch `paper-app`; still a second page at `/sketch.html`, and
+      no page links to it. Today's page looks and works as before):
+  - [x] **The whole way on one sheet.** Choose a song or drop it anywhere, mark 3
+        to 10 seconds, and three steps are ticked off while the server works.
+        Then the code stands on the sheet, next to the drawing of the song.
+        *Recording* and *Code* go on at the same place in the music.
+  - [x] **The code can be changed where it stands.** On a wide screen it is
+        Strudel's own editor, on a phone the editor opens in a window of its
+        own. The drawing follows the notes that the code plays now. A mistake is
+        named in one line below the code, also a sound that does not exist, and
+        the music goes on.
+  - [x] **Both pages follow the same rules.** `lib/conversion.ts` holds what the
+        hooks `useJob.ts`, `useTrack.ts` and `useConvert.ts` held before: what is
+        sent, what survives a reload, whose answer counts. It knows nothing of
+        React, so Node can test it.
+  - [x] Found on the way: "Stop" without a connection never reached the server,
+        and the GPU worked to the end for nobody. The page now tells the server
+        as soon as the connection is back, if it is still open then.
+  - [x] **Nothing of the visitor's gets lost or mixed up.** A wrong file costs
+        neither the song nor its code. While another song is being read, nothing
+        can be sent under its name. Typed code survives a broken connection.
+        "Delete my song from this device" also deletes one that another tab has
+        put there. Whoever does not want to watch the drawing come together
+        presses "Show the code".
+  - [x] **Without a server,** for looking at the page on a laptop: a small
+        listener in the page writes the code (`ALONE=1`, set by
+        `scripts/try-the-new-frontend.sh`).
+  - [x] What changes with every note has a layer of its own. Before, every note
+        that lit up painted the whole sheet again: 10 to 14 seconds of processor
+        time for one picture on a machine without a graphics chip, now 0.7.
+  - [x] Proof: 129 frontend tests, among them 35 for the rules, 22 for the
+        notes and the drawing, 8 for the way from the server to the page. Seven
+        browser runs of their own (`paper-*` in `app/frontend/test/browser/`): the
+        whole way, a reload while the model works and while the song still goes
+        up, other parts of the song, a second song after a wrong file, the
+        editor, and four faults. All 15 runs of today's page pass as before.
+  - [ ] Not tested here: a real phone, Safari, a graphics chip, and the sound.
+  - [ ] Not on this page yet: wishes in words, tempo, writing the code again,
+        changing a marked piece of it, the choice of model, way of writing and
+        input level, and the details. Code that was changed by hand is gone after
+        a reload; the page then shows the server's code.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while

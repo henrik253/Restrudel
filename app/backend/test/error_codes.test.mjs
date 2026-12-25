@@ -2,7 +2,7 @@
 // page can turn into one clear sentence, and never as raw developer text.
 //
 // Two halves:
-//   1. every code in protocol.mjs has a sentence in the page's ErrorBanner,
+//   1. every code in protocol.mjs has a sentence for the pages (lib/errors.ts),
 //      and the codes an already-loaded page knows are never taken away;
 //   2. the codes really travel: a GPU failure and an empty transcription are
 //      driven through a real socket against a fake RunPod endpoint.
@@ -21,28 +21,28 @@ import { createApp } from '../src/server.mjs';
 import { encodeJobCreate, makeTestWav, testConfig } from './helpers.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const BANNER = resolve(HERE, '..', '..', 'frontend', 'src', 'components', 'ErrorBanner.tsx');
+const SENTENCES = resolve(HERE, '..', '..', 'frontend', 'src', 'lib', 'errors.ts');
 
-/** Pull `{code: 'sentence'}` out of the banner's FRIENDLY table. */
-function bannerSentences() {
-  const src = readFileSync(BANNER, 'utf8');
+/** Pull `{code: 'sentence'}` out of the FRIENDLY table. */
+function pageSentences() {
+  const src = readFileSync(SENTENCES, 'utf8');
   const table = /const FRIENDLY: Record<string, string> = \{([\s\S]*?)\n\};/.exec(src);
-  assert.ok(table, 'ErrorBanner.tsx no longer has a FRIENDLY table');
+  assert.ok(table, 'errors.ts no longer has a FRIENDLY table');
   const out = {};
   for (const m of table[1].matchAll(/^\s{2}([a-z_]+):\s*\n?\s*'((?:[^'\\]|\\.)*)'/gm)) {
     out[m[1]] = m[2];
   }
   const serverWords = /const SERVER_WORDS = new Set\(\[([^\]]*)\]\)/.exec(src);
-  assert.ok(serverWords, 'ErrorBanner.tsx no longer has SERVER_WORDS');
+  assert.ok(serverWords, 'errors.ts no longer has SERVER_WORDS');
   return { sentences: out, serverWords: [...serverWords[1].matchAll(/'([a-z_]+)'/g)].map((m) => m[1]) };
 }
 
 describe('every error code becomes one sentence a visitor understands', () => {
-  const { sentences, serverWords } = bannerSentences();
+  const { sentences, serverWords } = pageSentences();
 
   it('covers every code of the protocol', () => {
     const missing = Object.values(ERR).filter((c) => !sentences[c] && !serverWords.includes(c));
-    assert.deepEqual(missing, [], `no sentence in ErrorBanner.tsx for: ${missing.join(', ')}`);
+    assert.deepEqual(missing, [], `no sentence in lib/errors.ts for: ${missing.join(', ')}`);
   });
 
   it('writes sentences, not code names', () => {

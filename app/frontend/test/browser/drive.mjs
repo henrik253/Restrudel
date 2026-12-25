@@ -15,11 +15,18 @@
 //   {tap:"css selector"}                  a real click
 //   {again:true}                          a click where the last one was, on
 //                                         whatever is there now (a double tap)
+//   {type:"text"}  {key:"Ctrl+Enter"}     text and keys, to whatever has the focus
 //   {run:"js"}                            evaluate in the page
 //   {until:"js", timeout, label, soft}    poll every 100 ms until truthy
 //   {read:"label"}                        write stage/job/upload/text into the log
 //   {gpu:"text"}                          the last snippet that reached the fake GPU
 //                                         must say this (its line in <out>/gpu.log)
+//   {polls:60}                            from now on the fake GPU is asked so often
+//                                         before it is done (0: at the next question)
+//   {hears:{events:[...]}}                from now on it hears these notes
+//                                         ({events:[]}: none; null: its own four)
+//   {breaks:"FAILED"}                     from now on it breaks off instead, or runs
+//                                         out of time ("TIMED_OUT"; null: it works)
 //   {reload:true}                         Page.reload, like the visitor's reload
 //   {save:"name.jpg"}                     screenshot into <out>/img/
 // Everything read, plus every console message, lands in <out>/NAME.json.
@@ -28,7 +35,7 @@
 // next to this file), CHROME_FLAGS (extra flags, space separated), BASE_URL
 // (send the steps at another server, e.g. the built files on :4173).
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const [, , name, file] = process.argv;
@@ -132,12 +139,31 @@ await S('Log.enable');
 await S('Network.enable');
 await S('Network.setCacheDisabled', { cacheDisabled: true });
 
+// What the fake GPU answers, in files that it reads before every answer. A run
+// starts and ends without them, so no run inherits the notes of the last one.
+const gpu = (file, text) => (text === null ? rmSync(join(out, file), { force: true }) : writeFileSync(join(out, file), text));
+const plainGpu = () => ['gpu_notes.json', 'gpu_breaks'].forEach((file) => gpu(file, null));
+plainGpu();
+
 const report = { name, startedAt: new Date().toISOString(), reads: [], steps: [], console: [] };
 let first = true;
 let place = null; // of the last tap
 const click = async ([x, y]) => {
   for (const type of ['mousePressed', 'mouseReleased']) {
     await S('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  }
+};
+/** "Ctrl+Enter", "Backspace", "Ctrl+." */
+const press = async (keys) => {
+  const parts = keys.split('+');
+  const key = parts.pop();
+  const [code, number] = {
+    Enter: ['Enter', 13], Escape: ['Escape', 27], Backspace: ['Backspace', 8], '.': ['Period', 190],
+    PageUp: ['PageUp', 33], End: ['End', 35],
+  }[key] ?? [`Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0)];
+  const modifiers = (parts.includes('Alt') ? 1 : 0) + (parts.includes('Ctrl') ? 2 : 0) + (parts.includes('Shift') ? 8 : 0);
+  for (const type of ['rawKeyDown', 'keyUp']) {
+    await S('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: number, modifiers });
   }
 };
 try {
@@ -187,6 +213,18 @@ try {
       const r = await evaluate(step.run);
       report.steps.push(`run ${step.run.slice(0, 60)} -> ${JSON.stringify(r.value ?? r.error)}`);
     }
+    if ('polls' in step) {
+      gpu('gpu_polls', String(step.polls));
+      report.steps.push(`the GPU is done after ${step.polls} questions`);
+    }
+    if ('hears' in step) {
+      gpu('gpu_notes.json', step.hears && JSON.stringify(step.hears));
+      report.steps.push(`the GPU hears ${step.hears ? `${step.hears.events.length} notes` : 'its own four notes'}`);
+    }
+    if ('breaks' in step) {
+      gpu('gpu_breaks', step.breaks);
+      report.steps.push(`the GPU ${step.breaks ? `breaks off: ${step.breaks}` : 'works again'}`);
+    }
     if (step.reload) {
       report.steps.push('RELOAD');
       await S('Page.reload', { ignoreCache: false });
@@ -194,7 +232,7 @@ try {
     }
     if (step.tap) {
       const where = await evaluate(
-        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e)return null;const b=e.getBoundingClientRect(),v=visualViewport;return [b.left+b.width/2-v.offsetLeft,b.top+b.height/2-v.offsetTop]})()`,
+        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e?.getClientRects().length)return null;const b=e.getBoundingClientRect(),v=visualViewport;return [b.left+b.width/2-v.offsetLeft,b.top+b.height/2-v.offsetTop]})()`,
       );
       if (!where.value) throw new Error(`nothing to tap for ${step.tap}`);
       place = where.value;
@@ -205,6 +243,14 @@ try {
       const hit = await evaluate(`document.elementFromPoint(${place[0]}, ${place[1]})?.closest('button')?.textContent.trim() ?? 'no button'`);
       await click(place);
       report.steps.push(`tap the same place again -> ${hit.value ?? hit.error}`);
+    }
+    if (step.type) {
+      await S('Input.insertText', { text: step.type });
+      report.steps.push(`type ${step.type}`);
+    }
+    if (step.key) {
+      await press(step.key);
+      report.steps.push(`key ${step.key}`);
     }
     if (step.until) {
       const deadline = Date.now() + (step.timeout ?? 30_000);
@@ -242,6 +288,7 @@ try {
   report.error = String(e.message);
   console.log('FAILED', e.message);
 } finally {
+  plainGpu();
   report.console = [...new Set(logs)].slice(0, 40);
   report.finishedAt = new Date().toISOString();
   writeFileSync(join(out, `${name}.json`), JSON.stringify(report, null, 2));

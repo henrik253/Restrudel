@@ -1,6 +1,6 @@
 // ProgressStages — honest staged progress. Slow paths (CPU transcription,
 // LLM retries) must look intentional, so each stage narrates what it is doing.
-import type { JobState } from '../hooks/useJob';
+import type { JobState } from '../lib/jobstate';
 import styles from './ProgressStages.module.css';
 
 const STAGES = [

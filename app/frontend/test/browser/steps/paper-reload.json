@@ -1,0 +1,21 @@
+[
+ {"inject":"paper.js","size":[390,844,2],"mobile":true,"url":"http://localhost:5173/sketch.html","wait":3000},
+ {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
+ {"reload":true,"wait":2500},
+ {"until":"!!document.querySelector('.here') && paper.can('#sample')","timeout":60000,"label":"page drawn"},
+ {"tap":"#sample"},
+ {"until":"paper.step()==='pick' && paper.can('#convert')","timeout":90000,"label":"ready to convert"},
+ {"polls":90},
+ {"tap":"#convert"},
+ {"until":"paper.stage()==='transcribing' && paper.step()==='fold'","timeout":90000,"label":"the model listens"},
+ {"read":"before"},
+ {"reload":true,"wait":1500},
+ {"until":"paper.step()==='fold'","timeout":90000,"label":"it goes on by itself"},
+ {"read":"after the reload","save":"paper-reload-1.jpg"},
+ {"polls":0},
+ {"until":"paper.step()==='play' && paper.stage()==='result' && /(note|sound|s)\\(/.test(paper.code())","timeout":180000,"label":"code"},
+ {"read":"code"},
+ {"reload":true,"wait":1500},
+ {"until":"paper.step()==='play' && paper.stage()==='result' && /(note|sound|s)\\(/.test(paper.code())","timeout":180000,"label":"the code again"},
+ {"read":"after the second reload","save":"paper-reload-2.jpg"}
+]

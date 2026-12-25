@@ -13,24 +13,7 @@ import {
   msUntilStale, rememberJob, rememberedJob, rememberedSong, rememberSong,
 } from '../src/lib/keep.ts';
 import { fakeIndexedDb, noIndexedDb } from './fake_idb.ts';
-
-function fakeSession() {
-  const map = new Map<string, string>();
-  const store = {
-    getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => void map.set(k, String(v)),
-    removeItem: (k: string) => void map.delete(k),
-    clear: () => map.clear(),
-    key: (i: number) => [...map.keys()][i] ?? null,
-    get length() { return map.size; },
-  };
-  (globalThis as Record<string, unknown>).sessionStorage = store;
-  return { store, map };
-}
-
-function noSession() {
-  delete (globalThis as Record<string, unknown>).sessionStorage;
-}
+import { fakeSession, noSession } from './fake_session.ts';
 
 test('fresh means younger than the hour the server keeps an upload', () => {
   const now = 1_700_000_000_000;
@@ -53,6 +36,17 @@ test('the job id comes back, once, for this tab', () => {
   forgetJob();
   assert.equal(rememberedJob(), null);
   assert.equal(map.size, 0);
+});
+
+test('the part of the song comes back with the job, unless it is nonsense', () => {
+  const { store } = fakeSession();
+  rememberJob({ jobId: 'job-7', part: { start: 2, end: 9.5 } });
+  assert.deepEqual(rememberedJob()?.part, { start: 2, end: 9.5 });
+  for (const part of [null, {}, { start: 'a', end: 3 }, { start: 5, end: 5 }]) {
+    store.setItem('restrudel.job', JSON.stringify({ jobId: 'job-7', savedAt: Date.now(), part }));
+    assert.equal(rememberedJob()?.jobId, 'job-7');
+    assert.equal(rememberedJob()?.part, null);
+  }
 });
 
 test('a job older than the TTL is forgotten instead of subscribed to', () => {
@@ -258,6 +252,9 @@ test('"Replace file" and the hour in one tab leave the song of another alone', a
   assert.equal(rememberedSong(), null);
   await forgetAll(second);
   assert.equal(await keptTrack(), null, 'its own song a tab does delete');
+  await keepTrack(song('third'), second);
+  await forgetAll('any');
+  assert.equal(await keptTrack(), null, 'and any song, when none is to be left on this device');
 });
 
 test('two tabs at the same moment: neither step is lost between the other tab reading and writing', async (t) => {
