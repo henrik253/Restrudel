@@ -97,9 +97,8 @@ progress UI.
   addresses outside it, which `npm run dev` needs. Programs that name no page
   are allowed.
 - **Faults** ([src/protocol.mjs](backend/src/protocol.mjs) `ERR`): every failure
-  travels as a code, and
-  [ErrorBanner.tsx](frontend/src/components/ErrorBanner.tsx) turns each code
-  into one sentence. A new code needs a sentence there, or
+  travels as a code, and [lib/errors.ts](frontend/src/lib/errors.ts) turns each
+  code into one sentence, for both pages. A new code needs a sentence there, or
   `test/error_codes.test.mjs` fails. Messages stay full sentences, so a page
   from before a deploy can show them unchanged.
 - Tests: `npm test` (needs `data_gen/node_modules`; in a git worktree the
