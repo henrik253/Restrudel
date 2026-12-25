@@ -5,6 +5,7 @@ import process from 'node:process';
 import { WebSocketServer } from 'ws';
 import { loadConfig } from './config.mjs';
 import { createConnectionHandler } from './connection.mjs';
+import { Examples } from './examples.mjs';
 import { JobManager } from './jobs.mjs';
 import { RequestLimits, visitorOf } from './limits.mjs';
 import { createLlmClient } from './llm/client.mjs';
@@ -73,9 +74,12 @@ export function createApp(config) {
   const llm = createLlmClient(config);
   const store = openStore(config, log.child('store'));
   const uploads = new UploadStore({ config, store, log: log.child('uploads') });
+  const examples = new Examples({ config, store, log: log.child('examples') });
+  /** Every song that a selection can be cut from. An upload has a random id, so the two never meet. */
+  const songs = { get: (id) => examples.get(id) ?? uploads.get(id) };
   const limits = new RequestLimits(config.limits);
   let uploading = 0; // uploads being received right now, each held in memory
-  const jobManager = new JobManager({ config, transcriber, llm, uploads, store, log: log.child('jobs') });
+  const jobManager = new JobManager({ config, transcriber, llm, uploads: songs, examples, store, log: log.child('jobs') });
 
   /** Uploads are held in memory while they arrive and on disk for an hour; both are finite. */
   function noRoomForUpload(req) {
@@ -139,6 +143,7 @@ export function createApp(config) {
         transcriber: transcriber.name,
         activeJobs: jobManager.activeCount,
         uploads: uploads.count,
+        examples: examples.count,
         // `memory`: a restart loses the conversions. The log says why.
         storage: store.works ? 'disk' : 'memory',
       });
@@ -199,7 +204,7 @@ export function createApp(config) {
   // has no CORS preflight, so this check is the only thing between another
   // website and our GPU budget.
   const wss = new WebSocketServer({ noServer: true, maxPayload: config.limits.maxPayloadBytes });
-  const { handleConnection, subscribers } = createConnectionHandler({ config, jobManager, uploads, limits, log: log.child('ws') });
+  const { handleConnection, subscribers } = createConnectionHandler({ config, jobManager, uploads: songs, limits, log: log.child('ws') });
   wss.on('connection', handleConnection);
 
   server.on('upgrade', (req, socket, head) => {
@@ -218,7 +223,8 @@ export function createApp(config) {
   // second one, started by mistake, must not touch it. Nobody is connected yet.
   server.once('listening', () => {
     uploads.resume();
-    jobManager.resume();
+    examples.resume();
+    jobManager.resume(); // last: its sweep deletes what nobody has taken
   });
 
   /** Resolves when the work is parked or given up; then the process may end. */
@@ -230,7 +236,7 @@ export function createApp(config) {
     await Promise.all([uploads.close(), transcriber.close?.()]);
     store.close();
   };
-  return { server, wss, jobManager, uploads, store, subscribers, log, close };
+  return { server, wss, jobManager, uploads, examples, store, subscribers, log, close };
 }
 
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop());

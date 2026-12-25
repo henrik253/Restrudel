@@ -8,6 +8,7 @@
     "dev": "LIMITS=off node --watch src/server.mjs",
     "start": "node src/server.mjs",
     "stats": "node src/stats.mjs",
+    "examples": "node src/prepare.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

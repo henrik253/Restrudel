@@ -12,6 +12,7 @@ import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { generateCode, normalizeMode } from './codegen/index.mjs';
+import { NO_EXAMPLES } from './examples.mjs';
 import { cutToWav } from './lib/audio.mjs';
 import { measurer } from './lib/measure.mjs';
 import { SERVER_STOPS } from './lib/stop.mjs';
@@ -33,12 +34,13 @@ export class JobManager extends EventEmitter {
   /** Everything that is being worked on, so that close() can wait for it. */
   #atWork = new Set();
 
-  constructor({ config, transcriber, llm, uploads, store = NO_STORE, log }) {
+  constructor({ config, transcriber, llm, uploads, examples = NO_EXAMPLES, store = NO_STORE, log }) {
     super();
     this.config = config;
     this.transcriber = transcriber;
     this.llm = llm;
     this.uploads = uploads;
+    this.examples = examples;
     this.store = store;
     this.log = log;
     this.jobs = new Map();
@@ -71,20 +73,10 @@ export class JobManager extends EventEmitter {
     return null;
   }
 
-  /**
-   * Either `wavBuffer` (already-cut 16 kHz mono WAV) or `source`
-   * ({uploadId, startSec, endSec}) — with a source, the snippet is cut here
-   * (A8), so re-selecting the same track costs no upload.
-   */
-  createJob({ wavBuffer, source, prompt, bpmHint, snippet, codegen, model, peakDb, visitor }) {
-    const job = {
-      id: randomUUID(),
-      visitor: visitor ?? null, // whose running jobs this one counts to, see full()
-      revision: 1,
-      status: 'queued',
-      message: null,
-      startedAt: Date.now(),
-      finishedAt: null,
+  /** What a request asks for, with the defaults in it. */
+  #wishes({ source, prompt, bpmHint, snippet, codegen, model, peakDb }) {
+    return {
+      source: source ?? null,
       prompt: prompt ?? '',
       codegen: normalizeMode(codegen ?? this.config.defaultCodegen),
       // Debug/beta: which transcription checkpoint to use. 'auto' is reserved
@@ -95,6 +87,39 @@ export class JobManager extends EventEmitter {
       peakDb: Number.isFinite(peakDb) ? peakDb : null,
       bpmHint: bpmHint ?? null,
       snippet: snippet ?? null,
+    };
+  }
+
+  /**
+   * The answer to this request that is there already, because it is the marked
+   * part of an example (examples.mjs). It costs nothing and takes no place.
+   * @param {object} request as for createJob()
+   * @param {string} [which] one of ANSWER (protocol.mjs)
+   */
+  keptAnswer(request, which) {
+    return this.examples.answer(this.examples.keyOf(this.#wishes(request)), which);
+  }
+
+  /**
+   * Either `wavBuffer` (already-cut 16 kHz mono WAV) or `source`
+   * ({uploadId, startSec, endSec}) — with a source, the snippet is cut here
+   * (A8), so re-selecting the same track costs no upload. With an `answer`
+   * (keptAnswer()) nothing is left to do: the job is done at once.
+   */
+  createJob({ wavBuffer, visitor, answer = null, ...request }) {
+    const wishes = this.#wishes(request);
+    const job = {
+      id: randomUUID(),
+      visitor: visitor ?? null, // whose running jobs this one counts to, see full()
+      revision: 1,
+      status: 'queued',
+      message: null,
+      startedAt: Date.now(),
+      finishedAt: null,
+      ...wishes,
+      // The answer that this conversion becomes, when it is an example's. Fixed
+      // now: after a restart there may be another recording under the same name.
+      answerKey: this.examples.keyOf(wishes),
       events: null,
       transcriberMeta: null,
       tempoBpm: null,
@@ -106,11 +131,22 @@ export class JobManager extends EventEmitter {
       parked: false, // the server was stopped, which is no crash
       abort: new AbortController(),
     };
-    job.source = source ?? null;
     this.jobs.set(job.id, job);
+    if (answer) {
+      this.#open(job, answer);
+      return job;
+    }
     this.store.saveJob(job, { clip: wavBuffer });
     this.#start(job, () => this.#run(job, wavBuffer));
     return job;
+  }
+
+  /** An example that is converted already: over before it began, and from here on a job like any other. */
+  #open(job, { events, transcriberMeta, tempoBpm, timings, result, madeAt }) {
+    Object.assign(job, { status: 'done', events, transcriberMeta, tempoBpm });
+    job.timings = { ...timings }; // a rewrite notes its own time in it
+    job.result = { ...result, events, madeAt };
+    this.#finish(job, { notes: { events, transcriberMeta, timings }, result: job.result }, 'example');
   }
 
   /** Work on a job from the next tick on, so that the caller can subscribe before `queued` fires. */
@@ -296,6 +332,7 @@ export class JobManager extends EventEmitter {
       `job ${job.id} r${job.revision} done via ${g.mode} (${job.timings.generateMs} ms)`
       + (g.meta?.polishSkipped ? ` — polish skipped: ${g.meta.polishSkipped}` : ''),
     );
+    this.examples.keep(job);
   }
 
   /** Cut the selected interval out of an uploaded track (A8). */
@@ -341,13 +378,13 @@ export class JobManager extends EventEmitter {
   }
 
   /** Over, well or not: write it down, with one row for the time the visitor has waited. */
-  #finish(job, parts) {
+  #finish(job, parts, step = job.revision === 1 ? 'conversion' : 'rewrite') {
     job.finishedAt = Date.now();
     this.store.saveJob(job, parts);
     this.store.addStep({
       job: job.id,
       revision: job.revision,
-      step: job.revision === 1 ? 'conversion' : 'rewrite',
+      step,
       startedAt: job.startedAt,
       ms: job.finishedAt - job.startedAt,
       error: job.error?.code,
@@ -384,7 +421,11 @@ export class JobManager extends EventEmitter {
     for (const [id, job] of this.jobs) {
       if (job.finishedAt && now - job.finishedAt > this.config.jobTtlMs) this.jobs.delete(id);
     }
-    this.store.sweep({ jobs: [...this.jobs.keys()], stepsBefore: now - this.config.numbersTtlMs });
+    this.store.sweep({
+      jobs: [...this.jobs.keys()],
+      answers: this.examples.keys,
+      stepsBefore: now - this.config.numbersTtlMs,
+    });
   }
 
   /**

@@ -160,7 +160,7 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     other.close();
     cpSync(dir, dead, { recursive: true }); // as a killed server leaves it: nothing was closed
     assert.notDeepEqual(filesWith(dead, TRACES[0]), [], 'the log of the database still has it');
-    closing(openStore({ dataDir: dead }, notebook())).sweep({ jobs: [], stepsBefore: 0 });
+    closing(openStore({ dataDir: dead }, notebook())).sweep({ jobs: [], answers: [], stepsBefore: 0 });
     for (const trace of TRACES) assert.deepEqual(filesWith(dead, trace), [], `"${trace}" is still there`);
   });
 

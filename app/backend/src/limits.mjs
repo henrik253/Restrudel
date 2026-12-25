@@ -26,6 +26,8 @@ export class RequestLimits {
         everybody(limits.regenerationsPerDay, 'This demo has used its AI budget for today'),
       ],
       upload: [visitor(limits.uploadsPerHour, 'You have uploaded enough songs for this hour')],
+      // An example that is converted already. No one else's use takes it away.
+      example: [visitor(limits.examplesPerHour, 'You have opened enough examples for this hour')],
     };
   }
 
@@ -68,6 +70,11 @@ function inWords(seconds) {
   return `${Math.ceil(seconds / 3600)} hours`;
 }
 
+const LOOPBACK = /^(::ffff:)?127\.|^::1$/;
+
+/** Did a program on this machine send it, and not Caddy for somebody else? */
+export const fromThisMachine = (req) => LOOPBACK.test(req.socket.remoteAddress ?? '') && !req.headers['x-forwarded-for'];
+
 /**
  * Who sent this request? Behind Caddy every connection comes from this machine,
  * and the visitor is the last entry of X-Forwarded-For, the one Caddy wrote. From
@@ -75,7 +82,7 @@ function inWords(seconds) {
  */
 export function visitorOf(req) {
   const direct = req.socket.remoteAddress ?? '';
-  const fromProxy = /^(::ffff:)?127\.|^::1$/.test(direct);
+  const fromProxy = LOOPBACK.test(direct);
   const forwarded = fromProxy ? String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim() : '';
   return network(forwarded || direct);
 }

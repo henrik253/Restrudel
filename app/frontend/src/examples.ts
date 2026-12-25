@@ -3,7 +3,7 @@
 // src/examples.mjs): it has these recordings already, so the page uploads
 // nothing, and the marked part of each of them is converted beforehand. The
 // recordings and where they come from: public/examples/README.md.
-import list from './examples.json';
+import list from './examples.json' with { type: 'json' };
 
 export interface ExampleSong {
   id: string;

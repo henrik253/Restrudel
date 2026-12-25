@@ -112,6 +112,11 @@ export function loadConfig(env = process.env) {
       timeoutMs: int(env.M2S_TIMEOUT_MS, 60_000),
     },
     repoRoot,
+    examples: {
+      // The songs that the page offers (examples.mjs). The page is built from the same list.
+      list: env.EXAMPLES_LIST ?? join(repoRoot, 'app', 'frontend', 'src', 'examples.json'),
+      dir: env.EXAMPLES_DIR ?? join(repoRoot, 'app', 'frontend', 'public', 'examples'),
+    },
     dataGenDir: env.DATA_GEN_DIR ?? join(repoRoot, 'data_gen'),
     pythonBin: env.PYTHON_BIN ?? join(repoRoot, '.venv', 'bin', 'python'),
     uploads: {
@@ -137,6 +142,7 @@ export function loadConfig(env = process.env) {
       conversionsPerHour: int(env.LIMIT_CONVERSIONS_PER_HOUR, 20), // one visitor
       regenerationsPerHour: int(env.LIMIT_REGENERATIONS_PER_HOUR, 40), // one visitor
       uploadsPerHour: int(env.LIMIT_UPLOADS_PER_HOUR, 30), // one visitor
+      examplesPerHour: int(env.LIMIT_EXAMPLES_PER_HOUR, 200), // one visitor; they cost nothing, but take some room
       conversionsPerDay: int(env.LIMIT_CONVERSIONS_PER_DAY, 300), // all visitors
       regenerationsPerDay: int(env.LIMIT_REGENERATIONS_PER_DAY, 600), // all visitors
       runningJobsPerVisitor: 3,

@@ -1,0 +1,89 @@
+// prepare.mjs — `npm run examples`: have the examples converted, so that they
+// open at once for every visitor (examples.mjs).
+//
+//   npm run examples                       those that have no answer yet, or one from an older converter
+//   npm run examples -- --again            all of them
+//   npm run examples -- --again fur-elise  … or only this one
+//
+// Asks the running server for each of them, as a visitor would: a conversion here
+// costs what every conversion costs. deploy/setup_server.sh calls it. It ends
+// with 1 when an example has no answer of today's converter, for whatever reason.
+import { once } from 'node:events';
+import { parseArgs } from 'node:util';
+import WebSocket from 'ws';
+
+import { loadConfig } from './config.mjs';
+import { Examples, USUAL } from './examples.mjs';
+import { ANSWER, MSG } from './protocol.mjs';
+
+/** A cold GPU needs minutes. Longer than this, and something is wrong. */
+const PATIENCE_MS = 10 * 60_000;
+
+/**
+ * Ask for one example.
+ * @returns {Promise<{ok: boolean, text: string}>} what came of it, in a few words
+ */
+export async function prepare(url, { id, part }, answer, { patienceMs = PATIENCE_MS } = {}) {
+  const began = Date.now();
+  const ws = new WebSocket(url);
+  ws.on('error', () => {}); // the connection closes then, and that is what counts
+  const timer = setTimeout(() => ws.terminate(), patienceMs);
+  let kept = false;
+  try {
+    await once(ws, 'open');
+    ws.send(JSON.stringify({
+      type: MSG.JOB_CREATE,
+      ...USUAL,
+      uploadId: id,
+      answer,
+      snippet: { selStartSec: part[0], selEndSec: part[1] },
+    }));
+    for await (const [data] of messages(ws)) {
+      const msg = JSON.parse(data.toString());
+      if (msg.type === MSG.JOB_ERROR) return { ok: false, text: `failed: ${msg.message} [${msg.code}]` };
+      if (msg.type === MSG.JOB_ACCEPTED) kept = msg.status === 'done';
+      if (msg.type !== MSG.JOB_RESULT) continue;
+      if (kept) return { ok: true, text: 'was there already' };
+      const took = `converted in ${((Date.now() - began) / 1000).toFixed(1)} s`;
+      return msg.codegen === USUAL.codegen
+        ? { ok: true, text: took }
+        : { ok: false, text: `${took}, but not kept: ${msg.meta?.polishSkipped ?? 'only half of it worked'}` };
+    }
+    return { ok: false, text: Date.now() - began < patienceMs ? 'the server closed the connection' : 'no answer, given up' };
+  } catch (e) {
+    return { ok: false, text: `no connection to ${url}: ${e.message || e.code}` };
+  } finally {
+    clearTimeout(timer);
+    ws.terminate();
+  }
+}
+
+/** Every message of the socket, until it closes. */
+async function* messages(ws) {
+  const inbox = [];
+  let wake = () => {};
+  ws.on('message', (...args) => { inbox.push(args); wake(); });
+  ws.once('close', () => { inbox.push(null); wake(); });
+  for (;;) {
+    while (!inbox.length) await new Promise((resolve) => { wake = resolve; });
+    const next = inbox.shift();
+    if (!next) return;
+    yield next;
+  }
+}
+
+const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop());
+if (isMain) {
+  const { values, positionals } = parseArgs({ options: { again: { type: 'boolean', default: false } }, allowPositionals: true });
+  const config = loadConfig();
+  const { songs } = new Examples({ config, log: { warn: (text) => console.error(text) } });
+  const chosen = positionals.length ? songs.filter((song) => positionals.includes(song.id.replace('example:', ''))) : songs;
+  if (!chosen.length) console.error(`No such example. There are: ${songs.map((s) => s.id.replace('example:', '')).join(', ') || 'none'}`);
+  let ready = 0;
+  for (const song of chosen) { // one after the other: the GPU does it like that anyway
+    const { ok, text } = await prepare(`ws://127.0.0.1:${config.port}/ws`, song, values.again ? ANSWER.NEW : ANSWER.CURRENT);
+    console.log(`${song.title}: ${text}`);
+    if (ok) ready += 1;
+  }
+  if (!chosen.length || ready < chosen.length) process.exitCode = 1;
+}
