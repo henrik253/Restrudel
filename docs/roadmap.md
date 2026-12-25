@@ -943,8 +943,9 @@ Work packages, in dependency order:
         1440 px, a simulated phone keyboard, the Tab key alone, less motion, and no
         server. The text on the drawing keeps a contrast of 4.5:1 or more while the
         music plays.
-  - [x] The page did not get slower to open: text after 0.5 s and buttons after 1.8 s
-        (median of five, on a busier machine than for A20), 12 kB more than before.
+  - [x] The page did not get slower to open. Nine visits each, in turn with the page
+        of A20, on a busy test machine (median): text after 0.6 s with both, buttons
+        after 2.6 s, and 2.8 s before. It loads 12 kB more.
   - [ ] Not tested here: **no real language model has answered a wish yet.** The
         runs show what the server and the page do with an answer, not how good the
         answers are. Also a real phone, Safari and the sound.
