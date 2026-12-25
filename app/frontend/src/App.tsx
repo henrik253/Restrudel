@@ -4,7 +4,7 @@
 //
 // Everything that has to survive a reload lives in lib/conversion.ts; this
 // file only picks the screen and renders it.
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import styles from './App.module.css';
 import { ConvertPanel } from './components/ConvertPanel';
 import type { CodegenMode, ModelChoice } from './protocol';
@@ -58,6 +58,14 @@ export default function App() {
   }, [track.file, working, job.result]);
 
   const error = localError ?? (job.error && !errorDismissed && !repairing ? job.error : null);
+
+  // The code will stand in Strudel's own editor, which is a big download. It
+  // comes while the visitor looks at the waveform: the code of an example can be
+  // here before it otherwise. When it does not come, StrudelRepl says so.
+  const hasSong = track.file !== null;
+  useEffect(() => {
+    if (hasSong) void import('@strudel/repl').catch(() => {});
+  }, [hasSong]);
 
   const onFile = useCallback(
     (f: File, known?: string) => {
@@ -231,6 +239,7 @@ export default function App() {
             regenerate(opts);
           }}
           onTransform={startConvert}
+          canTransform={audioBuffer !== null}
           transformBusy={preparing}
           maxPromptChars={limits.maxPromptChars}
         />

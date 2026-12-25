@@ -1,11 +1,15 @@
-// For the runs of the examples: how long from the press to the code, and
-// whether a song went up.
+// For the runs of the examples: how long from the press to the code, whether a
+// song went up, and which part of it was asked for.
 window.example = {
   /** Milliseconds from the last press on "Convert" / "Turn into code" until the code stands in the page; null: not yet. */
   took: null,
   /** … and until the browser has drawn it. Without a graphics chip that can be much later. */
   drawn: null,
   uploads: 0,
+  /** The part in the last request, [start, end] in seconds; null: nothing was asked yet. */
+  asked: null,
+  /** The button "Transform selection", or undefined. */
+  transform: () => [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Transform selection')),
   /** The code that the page shows, without line breaks. */
   code: () => {
     const sheet = document.querySelector('.sheet.typed .cm-content') ?? document.querySelector('.sheet pre, .cm-content');
@@ -28,6 +32,14 @@ new MutationObserver(() => {
   window.example.took = since();
   requestAnimationFrame(() => setTimeout(() => { window.example.drawn = since(); }));
 }).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['data-stage', 'data-step'] });
+const { send } = WebSocket.prototype;
+WebSocket.prototype.send = function note(data) {
+  if (typeof data === 'string' && data.includes('"job.create"')) {
+    const { selStartSec, selEndSec } = JSON.parse(data).snippet;
+    window.example.asked = [selStartSec, selEndSec];
+  }
+  return send.call(this, data);
+};
 const { open } = XMLHttpRequest.prototype;
 XMLHttpRequest.prototype.open = function count(method, url, ...rest) {
   if (String(url).includes('/api/upload')) window.example.uploads += 1;
