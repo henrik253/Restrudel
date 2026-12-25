@@ -14,6 +14,7 @@ import { ProgressStages } from './components/ProgressStages';
 import { ResultView } from './components/ResultView';
 import { TimeLabels } from './components/TimeLabels';
 import { WaveformEditor, type Selection } from './components/WaveformEditor';
+import { exampleOf, markedIn } from './examples';
 import { useConvert } from './hooks/useConvert';
 import { isWorking } from './lib/jobstate';
 import { DEFAULT_PEAK_DB } from './lib/wav';
@@ -59,11 +60,11 @@ export default function App() {
   const error = localError ?? (job.error && !errorDismissed && !repairing ? job.error : null);
 
   const onFile = useCallback(
-    (f: File) => {
+    (f: File, known?: string) => {
       setLocalError(null);
       setErrorDismissed(false);
       setAudioBuffer(null);
-      pickFile(f);
+      pickFile(f, known);
     },
     [pickFile],
   );
@@ -110,6 +111,8 @@ export default function App() {
     setErrorDismissed(false);
     replaceFile();
   }, [replaceFile]);
+
+  const example = exampleOf(track.uploadId);
 
   // What the page is doing right now — also the handle the browser tests grab.
   const stage = job.restoring ? 'restoring'
@@ -166,6 +169,7 @@ export default function App() {
 
       <WaveformEditor
         file={track.file!}
+        marked={markedIn(track.uploadId)}
         minLen={limits.minSnippetSec}
         maxLen={limits.maxSnippetSec}
         // Stays interactive while a result is shown: play the selection, move
@@ -182,6 +186,7 @@ export default function App() {
         minLen={limits.minSnippetSec}
         maxLen={limits.maxSnippetSec}
       />
+      {example && <p className={styles.credit}>{example.credit}</p>}
 
       {mode === 'loaded' && (
         <ConvertPanel

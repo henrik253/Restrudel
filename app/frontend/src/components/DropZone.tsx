@@ -1,12 +1,13 @@
 // DropZone — the idle screen. One primary action: pick or drop an audio file;
 // example tracks below it let you try the app without a file of your own.
 import { useRef, useState } from 'react';
-import { EXAMPLE_SONGS, fetchExample, type ExampleSong } from '../examples';
+import { EXAMPLE_SONGS, fetchExample, uploadIdOf, type ExampleSong } from '../examples';
 import styles from './DropZone.module.css';
 
 const ACCEPT = '.mp3,.wav,audio/mpeg,audio/wav,audio/x-wav';
 
-export function DropZone({ onFile }: { onFile: (file: File) => void }) {
+/** `known`: the id under which the server has the song already. */
+export function DropZone({ onFile }: { onFile: (file: File, known?: string) => void }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
   const [loadingId, setLoadingId] = useState<string | null>(null);
@@ -22,7 +23,7 @@ export function DropZone({ onFile }: { onFile: (file: File) => void }) {
     setLoadingId(song.id);
     setLoadError(null);
     try {
-      onFile(await fetchExample(song));
+      onFile(await fetchExample(song), uploadIdOf(song));
     } catch {
       setLoadError(`Couldn't load ${song.title}. Try again, or choose your own file.`);
       setLoadingId(null);

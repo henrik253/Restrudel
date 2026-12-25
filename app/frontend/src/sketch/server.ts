@@ -2,6 +2,7 @@
 // (what is sent, what survives a reload, whose answer counts) are those of
 // today's page: lib/conversion.ts. Here they are only put into the words and
 // the form this page works with.
+import { markedIn } from '../examples.ts';
 import { Conversion, type ConversionState } from '../lib/conversion.ts';
 import { sentenceFor, type Fault } from '../lib/errors.ts';
 import { isWorking } from '../lib/jobstate.ts';
@@ -78,9 +79,9 @@ export class Server implements Converter {
 
   subscribe = (listener: () => void) => void this.listeners.push(listener);
 
-  pick = (file: File) => {
+  pick = (file: File, known: string | null = null) => {
     this.own = this.asked = this.starting = null;
-    this.conversion.pick(file);
+    this.conversion.pick(file, known);
   };
 
   convert = (part: Part, sound: AudioBuffer) => {
@@ -123,6 +124,7 @@ export class Server implements Converter {
       sending: track.progress,
       working,
       part: this.asked ?? (job.jobId ? this.conversion.partOf(job.jobId) : null),
+      marked: markedIn(track.uploadId),
       step: working ? step : null,
       said,
       problem: this.problemOf(this.own ?? (repairing ? null : job.error)),
@@ -176,6 +178,7 @@ export class Server implements Converter {
           heard: played(events, part.end - part.start, tempoBpm),
           code,
           written: null,
+          ready: result.madeAt !== undefined,
         };
       }
     }

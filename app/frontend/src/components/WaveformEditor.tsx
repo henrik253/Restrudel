@@ -13,6 +13,8 @@ export interface Selection {
 
 interface Props {
   file: File;
+  /** The part to mark when the song opens; without one, the first `maxLen` seconds. */
+  marked?: Selection | null;
   minLen: number;
   maxLen: number;
   /** interactive & playable; false while converting / showing the result */
@@ -25,7 +27,9 @@ interface Props {
   onSelectionChange: (sel: Selection) => void;
 }
 
-export function WaveformEditor({ file, minLen, maxLen, active, peakDb, onReady, onDecodeError, onSelectionChange }: Props) {
+export function WaveformEditor({
+  file, marked, minLen, maxLen, active, peakDb, onReady, onDecodeError, onSelectionChange,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wsRef = useRef<WaveSurfer | null>(null);
   const regionRef = useRef<Region | null>(null);
@@ -101,10 +105,10 @@ export function WaveformEditor({ file, minLen, maxLen, active, peakDb, onReady, 
       setDuration(dur);
       cbRef.current.onReady(buffer, dur);
       if (dur < minLen) return; // App rejects the file; no region
-      const end = Math.min(maxLen, dur); // default to the full 10 s window
+      const { start, end } = marked && marked.end <= dur ? marked : { start: 0, end: Math.min(maxLen, dur) };
       const region = regions.addRegion({
         id: 'selection',
-        start: 0,
+        start,
         end,
         color: 'rgba(239, 131, 84, 0.18)',
         drag: true,

@@ -1,6 +1,7 @@
 // listener.js: a converter that needs no server. The small listener of hear.js writes down what
 // it hears, in the visitor's browser. It is far less exact than the model on the Restrudel
 // server, but good enough to try the page with a song of one's own.
+import { markedIn } from '../examples.ts';
 import { hear } from './hear.js';
 import { writeCode } from './write.js';
 
@@ -10,6 +11,7 @@ const IDLE = {
   sending: null,
   working: false,
   part: null,
+  marked: null,
   step: null,
   said: null,
   problem: null,
@@ -48,9 +50,9 @@ export const listener = {
     listeners.push(tell);
   },
   open() {},
-  pick(file) {
+  pick(file, known) {
     jobs++;
-    set({ ...IDLE, file, stage: 'loaded' });
+    set({ ...IDLE, file, marked: markedIn(known), stage: 'loaded' });
   },
   async forget() {
     jobs++;

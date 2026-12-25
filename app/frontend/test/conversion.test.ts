@@ -630,6 +630,74 @@ test('after the hour, neither the song nor the job comes back', async () => {
   assert.equal(device.data.size, 0, 'and it has left the device');
 });
 
+/** The server had the answer already: everything comes at once. */
+const ready = async (p: Page, jobId: string) => {
+  await p.server({
+    type: 'job.accepted', requestId: p.ofType('job.create').at(-1)!.requestId, jobId, revision: 1, status: 'done',
+  });
+  await p.server({ type: 'job.status', jobId, revision: 1, status: 'done' });
+  await p.server({ ...result(jobId), madeAt: 1 });
+};
+
+test('an example is not sent: the server has it, and the page names it, also after a reload', async () => {
+  let p = await openPage();
+  p.page.pick(song('Für Elise.mp3'), 'example:fur-elise');
+  await settle();
+  assert.equal(p.uploads.length, 0);
+  assert.equal(p.state.track.progress, null, 'nothing goes up, so there is nothing to show');
+  p.page.close();
+
+  p = await openPage();
+  assert.equal(p.state.track.file?.name, 'Für Elise.mp3');
+  assert.equal(p.state.track.uploadId, 'example:fur-elise');
+  assert.equal(p.uploads.length, 0);
+  assert.equal(await p.page.convert(REQUEST), null);
+  assert.deepEqual(p.cuts, []);
+  assert.equal(p.ofType('job.create')[0].uploadId, 'example:fur-elise');
+  await ready(p, 'job-1');
+  assert.equal(p.state.job.status, 'done');
+  assert.equal(p.state.job.result?.madeAt, 1);
+  assert.equal(p.uploads.length, 0);
+  p.page.close();
+
+  p = await openPage();
+  assert.deepEqual(p.ofType('job.subscribe').map((m) => m.jobId), ['job-1'], 'and its code comes back like any other');
+});
+
+test('a server that does not know the example gets it like any other song, once', async () => {
+  const p = await openPage();
+  p.page.pick(song('Für Elise.mp3'), 'example:fur-elise');
+  void p.page.convert(REQUEST);
+  await settle();
+  await p.server({
+    type: 'job.error', requestId: p.ofType('job.create')[0].requestId, code: 'upload_not_found', message: 'expired',
+  });
+  assert.equal(p.state.repairing, true);
+  assert.equal(p.uploads.length, 1);
+  await p.uploads[0].done('up-1');
+  const again = p.ofType('job.create').at(-1)!;
+  assert.equal(again.uploadId, 'up-1');
+  assert.deepEqual(again.snippet, { selStartSec: 12.5, selEndSec: 22.5 });
+  await accept(p, 'job-1');
+  await p.server(result('job-1'));
+  assert.equal(p.state.job.result?.code, 'code of job-1');
+  assert.equal(p.state.job.error, null);
+});
+
+test('an example in the middle of an upload: the other song stops going up, and its late answer is dropped', async () => {
+  const p = await openPage();
+  p.page.pick(song('mine.mp3'));
+  p.uploads[0].progress(0.4);
+  p.page.pick(song('Für Elise.mp3'), 'example:fur-elise');
+  assert.equal(p.uploads[0].aborted(), true);
+  assert.equal(p.state.track.progress, null);
+  await p.uploads[0].done('up-1');
+  assert.equal(p.state.track.uploadId, 'example:fur-elise');
+  p.page.pick(song('mine.mp3'));
+  await settle();
+  assert.equal(p.uploads.length, 2, 'a song of the visitor goes up again as before');
+});
+
 test('a page that is put up twice still has one connection and sends its song once', async () => {
   const before = await openPage();
   before.page.pick(song('one.mp3'));

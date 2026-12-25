@@ -298,10 +298,11 @@ async function change(decide: (kept: Kept | null) => Kept | 'delete' | 'leave'):
 /**
  * Keep the picked song on this device, so a reload can put the waveform back
  * and an expired upload can be sent again without asking for the file.
+ * `uploadId`: the server has the song already (an example).
  */
-export function keepTrack(file: File, savedAt: number): Promise<void> {
+export function keepTrack(file: File, savedAt: number, uploadId: string | null = null): Promise<void> {
   return change(() => ({
-    blob: file, name: file.name, type: file.type, uploadId: null, durationSec: null, savedAt,
+    blob: file, name: file.name, type: file.type, uploadId, durationSec: null, savedAt,
   }));
 }
 

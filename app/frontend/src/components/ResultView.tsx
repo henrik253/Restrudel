@@ -93,6 +93,13 @@ export function ResultView({
         </span>
       </header>
 
+      {result.madeAt !== undefined && (
+        <p className={styles.before}>
+          This part of the example was converted before, so it opens at once. Mark another part, and you
+          can watch the converter at work.
+        </p>
+      )}
+
       {result.meta?.polishSkipped && (
         <p className={styles.notice}>
           The AI polish step was skipped — you're seeing the direct conversion.{' '}

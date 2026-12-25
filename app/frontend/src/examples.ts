@@ -4,6 +4,7 @@
 // nothing, and the marked part of each of them is converted beforehand. The
 // recordings and where they come from: public/examples/README.md.
 import list from './examples.json' with { type: 'json' };
+import type { Part } from './lib/keep.ts';
 
 export interface ExampleSong {
   id: string;
@@ -27,6 +28,12 @@ export const uploadIdOf = (song: ExampleSong) => `example:${song.id}`;
 /** The example behind such an id; undefined for a visitor's own song. */
 export const exampleOf = (uploadId: string | null | undefined): ExampleSong | undefined =>
   EXAMPLE_SONGS.find((song) => uploadIdOf(song) === uploadId);
+
+/** The part to mark when the song with this id opens; null: the page decides. */
+export const markedIn = (uploadId: string | null | undefined): Part | null => {
+  const [start, end] = exampleOf(uploadId)?.part ?? [];
+  return start === undefined || end === undefined ? null : { start, end };
+};
 
 /** Get the recording, to draw it and to play it. */
 export async function fetchExample(song: ExampleSong): Promise<File> {

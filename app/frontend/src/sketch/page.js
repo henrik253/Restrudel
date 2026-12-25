@@ -8,6 +8,7 @@ import { createMarks } from './marks.js';
 import { createForms } from './forms.js';
 import { scribbles, bowl } from './scribble.js';
 import { parts, poem } from './write.js';
+import { EXAMPLE_SONGS, fetchExample, uploadIdOf } from '../examples.ts';
 import { converter, pen } from './converter.ts';
 import { written as readNotes } from './score.ts';
 import { createRack } from './rack.js';
@@ -1436,14 +1437,20 @@ whole.addEventListener('keydown', (e) => {
   drawPart();
 });
 
+// an example says itself which part of it is the best one to begin with
+function markPart(marked) {
+  a = marked?.start ?? 0;
+  len = marked ? marked.end - a : 8;
+}
+
 function openSong(next) {
   full = false;
   stop();
   mine = next;
   mine.env = envelope(mine);
   $('#song').textContent = next.name;
-  a = view = 0;
-  len = 8;
+  view = 0;
+  markPart(converter.getState().marked);
   back = false;
   if (!inTool()) jump(0);
   if (mode === 'pick') {
@@ -1476,8 +1483,8 @@ let taking = false,
 
 // The first song goes to the server at once, while it is still being read here: until a part is marked it is often
 // there. The next one waits until it has been read: a wrong file must not cost the visitor the song that is here, or
-// its code
-async function take(f) {
+// its code. known: the server has it already, under this id
+async function take(f, known = null) {
   if (!f) return;
   const c = player.ready(),
     first = !converter.getState().file;
@@ -1487,7 +1494,7 @@ async function take(f) {
   asked = null;
   $('#song').textContent = `Reading ${called(f)}`;
   $('#oops').hidden = true;
-  if (first) converter.pick(f);
+  if (first) converter.pick(f, known);
   else heed();
   let buffer = null;
   try {
@@ -1509,7 +1516,7 @@ async function take(f) {
     heed();
     return oops(wrong);
   }
-  if (!first) converter.pick(f);
+  if (!first) converter.pick(f, known);
   openSong({ name: called(f), file: f, buffer, length: buffer.duration });
 }
 
@@ -1519,31 +1526,34 @@ for (const k of ['dragover', 'drop'])
     e.preventDefault();
     if (k === 'drop') take(e.dataTransfer?.files[0]);
   });
-// no file at hand? A short recording, made here in the browser
+// no file at hand? A recording that the server has as well, and with every press the next one of the list. A page that
+// may not load anything makes a short one itself
+let samples = 0;
 $('#sample').addEventListener('click', async ({ currentTarget: it }) => {
   if (it.disabled) return;
+  const offer = it.textContent,
+    example = EXAMPLE_SONGS[samples++ % EXAMPLE_SONGS.length],
+    turn = (newest = { name: `${example.title}.mp3` });
   it.disabled = true;
+  it.textContent = 'Loading a recording';
   player.ready();
-  const turn = (newest = { name: 'F\u00fcr Elise, a recording.wav' }),
-    b = await player.record(song('elise', { rounds: 2 })).finally(() => {
-      it.disabled = false;
-    }),
-    l = b.getChannelData(0),
-    r = b.getChannelData(1);
-  if (newest === turn)
-    take(
-      new File(
-        [
-          encodeWavPcm16Mono(
-            l.map((x, i) => (x + r[i]) / 2),
-            b.sampleRate,
-          ),
-        ],
-        turn.name,
-        { type: 'audio/wav' },
-      ),
-    );
+  try {
+    const f = await fetchExample(example).catch(() => null),
+      own = f ?? (await recording());
+    if (newest === turn) take(own, f && uploadIdOf(example));
+  } finally {
+    it.disabled = false;
+    it.textContent = offer;
+  }
 });
+
+async function recording() {
+  const b = await player.record(song('elise', { rounds: 2 })),
+    l = b.getChannelData(0),
+    r = b.getChannelData(1),
+    mono = l.map((x, i) => (x + r[i]) / 2);
+  return new File([encodeWavPcm16Mono(mono, b.sampleRate)], 'F\u00fcr Elise, a recording.wav', { type: 'audio/wav' });
+}
 const listen = $('#listen');
 listen.dataset.label = 'Listen';
 
@@ -1854,13 +1864,14 @@ function complain(problem) {
 }
 
 // The notes are known: the sheet folds into the drawing of this song, and the colours come. Whoever does not want to
-// watch that has the code at once
+// watch that has the code at once, and so has everybody when the code was there before the question
 async function unfold(piece) {
   const at = (wait.ends = wait.at),
     skip = new Promise((r) => {
       hurry = r;
     }),
     rest = (ms) => Promise.race([later(ms), skip]);
+  if (piece.ready) hurry();
   $('#halt').textContent = 'Show the code';
   $('#said').textContent = 'Your code is ready';
   prepare(piece);
@@ -1928,7 +1939,7 @@ function bring() {
   put(
     dance,
     piece.text,
-    `${Math.round((w ?? piece.drawn).bpm)} beats a minute, ${bars} ${bars === 1 ? 'bar' : 'bars'}`,
+    `${Math.round((w ?? piece.drawn).bpm)} beats a minute, ${bars} ${bars === 1 ? 'bar' : 'bars'}${piece.ready ? ', converted before' : ''}`,
   );
   if (live || coding) sounds(shown, piece.text);
 }
@@ -2023,14 +2034,12 @@ async function goOn() {
     mine.env = envelope(mine);
     $('#song').textContent = mine.name;
     view = 0;
+    markPart(converter.getState().marked);
     back = true;
   }
   const c = converter.getState();
   if (!inTool()) jump(0);
-  if (c.part) {
-    a = c.part.start;
-    len = c.part.end - a;
-  }
+  if (c.part) markPart(c.part);
   if (atWork(c)) return fold();
   if (!c.piece) {
     go('pick');

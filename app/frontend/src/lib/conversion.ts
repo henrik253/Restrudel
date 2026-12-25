@@ -9,7 +9,9 @@
 //      send the kept file again, once per song, and convert again by itself,
 //      instead of the dead end "that upload has expired". If it does not get
 //      through, rule 1 cuts the selection here.
-//   3. A new song and "Replace file" stop the running conversion and take the
+//   3. An example (examples.ts) is on the server already: nothing goes up. When
+//      the server does not know it, rule 2 sends it like any other song.
+//   4. A new song and "Replace file" stop the running conversion and take the
 //      old song off the device, so a new song can never show the old one's code.
 //
 // Five races live here. They could show the wrong song, or let the server work for nobody:
@@ -37,7 +39,7 @@ import { ReconnectingSocket, wsUrl } from './ws.ts';
 
 export interface TrackState {
   file: File | null;
-  /** The id the server gave this song, once the upload is through. */
+  /** What the server calls this song: once the upload is through, and from the start for an example. */
   uploadId: string | null;
   /** Length the server measured (null while we only have the file). */
   durationSec: number | null;
@@ -151,17 +153,21 @@ export class Conversion {
     this.hour = null;
   };
 
-  /** A new song. Replaces whatever was here, on the screen and on the device. */
-  pick = (file: File): void => {
+  /**
+   * A new song. Replaces whatever was here, on the screen and on the device.
+   * `known`: the server has it already, under this id, so nothing is sent.
+   */
+  pick = (file: File, known: string | null = null): void => {
     this.cancel();
     forgetJob();
     this.sentAgain = false;
     const pick = (this.pickNumber += 1);
     const at = Date.now();
-    this.set({ job: jobReducer(this.state.job, { kind: 'reset' }), track: { ...NO_SONG, file } });
-    void keepTrack(file, at).catch(() => {});
+    this.set({ job: jobReducer(this.state.job, { kind: 'reset' }), track: { ...NO_SONG, file, uploadId: known } });
+    void keepTrack(file, at, known).catch(() => {});
     this.own(at);
-    void this.send(file, pick);
+    if (known === null) void this.send(file, pick);
+    else this.stopUpload(); // of the song before
   };
 
   /** "Replace file": stop the conversion, and the song leaves the screen and the device. */
@@ -341,14 +347,18 @@ export class Conversion {
     this.hour = forgetWhenStale(at);
   }
 
+  private stopUpload() {
+    this.uploading?.abort();
+    this.uploading = null;
+  }
+
   /** It leaves the screen, its conversion stops, and nothing late counts for it any more. */
   private letGoOfSong() {
     this.cancel();
     forgetJob();
     this.sentAgain = false;
     this.pickNumber += 1;
-    this.uploading?.abort();
-    this.uploading = null;
+    this.stopUpload();
     this.hour?.stop();
     this.hour = null;
     this.savedAt = null;
@@ -357,7 +367,7 @@ export class Conversion {
 
   /** Send the song up; resolves with the new upload id, or null when it failed. */
   private async send(file: File, pick: number): Promise<string | null> {
-    this.uploading?.abort();
+    this.stopUpload();
     const uploading = (this.uploading = new AbortController());
     // An id from before is worth nothing now; without one, a conversion in the
     // meantime is cut here instead of asking the server for a song it lost.

@@ -20,6 +20,8 @@ export interface Piece {
   code: string;
   /** The notes of the code. Null: only Strudel can say (editor.ts). */
   written: Score | null;
+  /** It was there already: an example that somebody has converted before. Nobody has to wait for it. */
+  ready?: boolean;
 }
 
 export interface ConverterState {
@@ -32,6 +34,8 @@ export interface ConverterState {
   working: boolean;
   /** The part that is converted, or was the last one. */
   part: Part | null;
+  /** The part to mark when the song opens. Only an example has one. */
+  marked: Part | null;
   /** 0 cutting, 1 listening, 2 writing; null while something else is awaited. */
   step: 0 | 1 | 2 | null;
   /** What is awaited, in words. */
@@ -56,7 +60,8 @@ export interface Converter {
   subscribe(listener: () => void): void;
   /** Connect, and bring back what a reload has left behind. */
   open(): void;
-  pick(file: File): void;
+  /** `known`: what the server calls the song, when it has it already (examples.ts). */
+  pick(file: File, known?: string | null): void;
   convert(part: Part, sound: AudioBuffer): void;
   stop(): void;
   /**

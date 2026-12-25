@@ -96,6 +96,12 @@
   padding: 9px 12px;
 }
 
+.before {
+  color: var(--text-3);
+  font-size: 12.5px;
+  margin: -4px 0 12px;
+}
+
 .notice .mono {
   color: var(--text-3);
   display: block;
