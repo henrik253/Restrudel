@@ -512,8 +512,7 @@ Work packages, in dependency order:
         progress and could not be cancelled.
   - [ ] Set a spending limit at RunPod and at Anthropic: the backend counts
         requests, not dollars.
-  - [ ] Left open: hardening of the systemd unit (own user, `ProtectHome`), and
-        a newer Node in `setup_server.sh` (20 is out of support).
+  - [ ] Left open: hardening of the systemd unit (own user, `ProtectHome`).
 
 - [x] **A12 — Faults stay small** (architecture step 1, built 2026-12-24;
       active on the server after the next deploy):
@@ -643,8 +642,8 @@ Work packages, in dependency order:
         `app/frontend`, Node ≥ 23.6, no new dependency), `npm run build` clean.
   - [ ] Not tested here: a real phone, Safari, and the sound. Chrome's freeze
         is the closest a desktop browser gets to a lock screen.
-  - [ ] Next (architecture step 3): conversions survive a server restart, and
-        every step is measured.
+  - [x] Next (architecture step 3): conversions survive a server restart, and
+        every step is measured: A16.
 
 - [x] **A14 — Test page for the new look** (2026-12-24, branch `new-frontend`;
       the app itself did not change; after a deploy the page is at
@@ -701,6 +700,64 @@ Work packages, in dependency order:
         Eleven deliberate breaks of the rule, each one noticed.
   - [ ] Not measured yet: how much better the transcription gets. That is the
         first comparison for the command line (architecture step 8).
+
+- [x] **A16 — A restart loses no conversion, and every step is measured**
+      (architecture step 3, built 2026-12-25; active on the server after the
+      next deploy):
+  - [x] **Conversions are on the disk** (`src/store.mjs`): jobs, uploads and
+        numbers in one SQLite file, through `node:sqlite`, so without a new
+        dependency. After a start, finished conversions are there again for the
+        rest of their hour, and the others go on where they were. The GPU is
+        asked for the job it already has (RunPod keeps a result for 30 minutes),
+        and notes that are there are not transcribed again. A conversion that
+        goes on does not count a second time against anybody's limit.
+  - [x] **A stop is not a crash.** `SIGTERM` parks what is running: the GPU works
+        on, and no song is deleted. When the server has died twice during the
+        same conversion, it does not try a third time; the page says so with an
+        error of its own (`interrupted`).
+  - [x] **No conversion fails because of the disk.** With Node 20, a folder that
+        cannot be written, a damaged file or a full disk, the server says so in
+        one log line and works from memory. `/healthz` says `disk` or `memory`.
+  - [x] **What is stored, and for how long** (table in `deploy/README.md`): song,
+        name, guidance, notes and code are gone after the hour, and overwritten
+        in the file. The visitor's address is never written.
+  - [x] **Measured:** one row for each step (`cut`, `queue`, `transcribe`,
+        `convert`, `llm`, `check`) with its duration, error code, model version,
+        tokens and `stop_reason`, the times of the GPU, and an estimated cost.
+        The rows hold nothing of a song and stay for 90 days. `npm run stats`
+        prints the last days as tables. A price we do not know is counted as not
+        known, never as zero.
+  - [x] **A rewrite that fails keeps the good code.** The server holds on to the
+        last good result and hands it out after a reload; before, the page
+        forgot the conversion.
+  - [x] The systemd unit has a data folder (`StateDirectory`) and time to stop.
+        `setup_server.sh` installs Node 26: `node:sqlite` needs 22.13, 20 is out
+        of support, and 26 is supported until April 2029.
+  - [x] Fixed on the way: a stop did not reach the GPU, because the process ended
+        before the cancel was sent, and it left the songs in the temporary
+        folder. A song whose file is gone is sent again by the page instead of
+        "Something went wrong on our side". Lists of listeners were never
+        removed.
+  - [x] Proof: 185 backend tests on Node 22, 24 and 26 (on Node 20, which has no
+        `node:sqlite`, 153 pass and the rest is skipped), 63 frontend tests,
+        `npm run build` clean. `test/restart.test.mjs` ends a real server
+        process, once with SIGKILL and once with SIGTERM, while six conversions
+        are in six different stages: after the start each of them has its
+        result, and the GPU has worked six times, not more. The browser run
+        `server-restart` (phone size): the server is killed while the model
+        works, and stopped while the code is written again and the page is
+        loaded anew. The same conversion came back both times, without an error
+        on the page, and the GPU got the snippet once. And 42 deliberate breaks
+        of the code, each one noticed by a test; ten of them only after a new
+        test.
+  - [ ] Not tested here: the real GPU endpoint, a real phone, and systemd on a
+        real server (the unit passes `systemd-analyze verify`).
+  - [ ] Left open: when the server dies in the second between sending a snippet
+        and reading the id that the GPU gives it, that snippet is computed twice.
+        And an update installs into the folder the backend is running from; a new
+        folder for each version would close that gap.
+  - [ ] Next (architecture step 4): examples that are ready at once, and a limit
+        in dollars.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
