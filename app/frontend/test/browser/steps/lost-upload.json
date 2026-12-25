@@ -1,0 +1,18 @@
+[
+ {"size":[390,844,2],"mobile":true,"url":"http://localhost:5173/","wait":3000},
+ {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
+ {"inject":"lost-upload.js"},
+ {"reload":true,"wait":2500},
+ {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":40000,"label":"idle page"},
+ {"tap":"[class*=exampleChip]"},
+ {"until":"document.querySelector('main').dataset.stage==='loaded' && !document.querySelector('.btn-primary').disabled","timeout":90000,"label":"ready to convert"},
+ {"net":{"upload":200000}},
+ {"tap":".btn-primary"},
+ {"until":"document.body.innerText.includes('Sending your song again')","timeout":20000,"label":"the page says that it sends the song again"},
+ {"until":"!document.querySelector('[role=alert]')","timeout":1000,"label":"no error on the page"},
+ {"read":"sending-again","save":"lost-1-again.jpg"},
+ {"net":{}},
+ {"until":"document.querySelector('main').dataset.stage==='result'","timeout":180000,"label":"result"},
+ {"until":"!document.querySelector('[role=alert]')","timeout":1000,"label":"no error on the page"},
+ {"read":"result","save":"lost-2-result.jpg"}
+]

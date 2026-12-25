@@ -1,26 +1,27 @@
 // App — the state machine: idle -> loaded -> converting -> result. The
 // waveform stays mounted (dimmed) through converting/result so "adjust the
 // selection and reconvert" is always one step away.
+//
+// Everything that has to survive a reload lives in hooks/useConvert.ts; this
+// file only picks the screen and renders it (the new frontend replaces the
+// rendering, not the hooks).
 import { useCallback, useMemo, useState } from 'react';
 import styles from './App.module.css';
 import { ConvertPanel } from './components/ConvertPanel';
 import type { CodegenMode, ModelChoice } from './protocol';
-import { uploadTrack, type UploadResult } from './lib/upload';
 import { DropZone } from './components/DropZone';
 import { ErrorBanner } from './components/ErrorBanner';
 import { ProgressStages } from './components/ProgressStages';
 import { ResultView } from './components/ResultView';
 import { TimeLabels } from './components/TimeLabels';
 import { WaveformEditor, type Selection } from './components/WaveformEditor';
-import { useJob } from './hooks/useJob';
-import { sliceAndResample, TARGET_SAMPLE_RATE } from './lib/audio';
-import { encodeWavPcm16Mono } from './lib/wav';
+import { useConvert } from './hooks/useConvert';
+import { isWorking } from './lib/jobstate';
 
 type LocalError = { code: string; message: string } | null;
 
 export default function App() {
-  const { state: job, createJob, createJobFromUpload, regenerate, cancel, reset } = useJob();
-  const [file, setFile] = useState<File | null>(null);
+  const { job, track, repairing, convert, pickFile, replaceFile, regenerate, cancel, preparing } = useConvert();
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
   const [selection, setSelection] = useState<Selection>({ start: 0, end: 10 });
   const [prompt, setPrompt] = useState('');
@@ -29,11 +30,6 @@ export default function App() {
   const [model, setModel] = useState<ModelChoice>('auto');
   const [localError, setLocalError] = useState<LocalError>(null);
   const [errorDismissed, setErrorDismissed] = useState(false);
-  const [preparing, setPreparing] = useState(false);
-  // A8: the whole track goes to the backend as soon as it is picked, so every
-  // later selection is just a time range.
-  const [upload, setUpload] = useState<UploadResult | null>(null);
-  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
 
   const limits = job.hello?.limits ?? {
     minSnippetSec: 3,
@@ -42,49 +38,38 @@ export default function App() {
     maxWavBytes: 700_000,
   };
 
-  const mode = useMemo(() => {
-    if (!file) return 'idle' as const;
-    if (job.result) return 'result' as const;
-    if (job.status === 'queued' || job.status === 'transcribing' || job.status === 'generating') {
-      return 'converting' as const;
-    }
-    return 'loaded' as const;
-  }, [file, job.result, job.status]);
+  // Everything between the tap and the result, including the moments without a
+  // stage of their own (see isWorking) and a song that is being sent again.
+  const working = isWorking(job) || repairing;
+  // "Regenerate" writes the code of the result on the screen again; anything
+  // else that is working makes a new result.
+  const rewriting = working && job.result !== null && job.result.jobId === job.jobId;
 
-  const error = localError ?? (job.error && !errorDismissed ? job.error : null);
+  const mode = useMemo(() => {
+    if (!track.file) return 'idle' as const;
+    // The result stays up while the next one is made: its music keeps playing,
+    // and what the visitor typed into the code is not lost.
+    if (job.result) return 'result' as const;
+    if (working) return 'converting' as const;
+    return 'loaded' as const;
+  }, [track.file, working, job.result]);
+
+  const error = localError ?? (job.error && !errorDismissed && !repairing ? job.error : null);
 
   const onFile = useCallback(
     (f: File) => {
       setLocalError(null);
       setErrorDismissed(false);
       setAudioBuffer(null);
-      setUpload(null);
-      reset();
-      setFile(f);
-
-      // Upload while the user is still looking at the waveform: by the time
-      // they have chosen a range, the track is usually already on the server.
-      setUploadProgress(0);
-      uploadTrack(f, { onProgress: setUploadProgress })
-        .then((res) => {
-          setUpload(res);
-          setUploadProgress(null);
-        })
-        .catch((e) => {
-          setUploadProgress(null);
-          // Not fatal: convert() falls back to cutting in the browser.
-          if (e?.code !== 'cancelled') {
-            console.warn('upload failed, falling back to client-side cutting:', e);
-          }
-        });
+      pickFile(f);
     },
-    [reset],
+    [pickFile],
   );
 
   const onWaveReady = useCallback(
     (buffer: AudioBuffer, duration: number) => {
       if (duration < limits.minSnippetSec) {
-        setFile(null);
+        replaceFile();
         setLocalError({
           code: 'file_too_short',
           message: `That file is only ${duration.toFixed(1)} s — it needs at least ${limits.minSnippetSec} s.`,
@@ -93,73 +78,45 @@ export default function App() {
       }
       setAudioBuffer(buffer);
     },
-    [limits.minSnippetSec],
+    [limits.minSnippetSec, replaceFile],
   );
 
   const onDecodeError = useCallback(() => {
-    setFile(null);
+    replaceFile();
     setLocalError({ code: 'decode_failed', message: "Couldn't read this file — is it an mp3 or WAV?" });
-  }, []);
+  }, [replaceFile]);
 
-  const convert = useCallback(async () => {
-    if (!audioBuffer || !file) return;
+  const startConvert = useCallback(async () => {
+    if (!track.file) return;
     setLocalError(null);
     setErrorDismissed(false);
+    const problem = await convert({
+      selection,
+      prompt,
+      codegen,
+      model,
+      audioBuffer,
+      maxWavBytes: limits.maxWavBytes,
+    });
+    if (problem) setLocalError(problem);
+  }, [track.file, convert, selection, prompt, codegen, model, audioBuffer, limits.maxWavBytes]);
 
-    // Preferred path: the server already has the track — send just the range.
-    if (upload) {
-      createJobFromUpload({
-        requestId: crypto.randomUUID(),
-        uploadId: upload.uploadId,
-        prompt: prompt || undefined,
-        codegen,
-        model,
-        snippet: { selStartSec: selection.start, selEndSec: selection.end },
-      });
-      return;
-    }
-
-    // Fallback (upload still running or failed): cut in the browser as before.
-    setPreparing(true);
-    try {
-      const samples = await sliceAndResample(audioBuffer, selection.start, selection.end);
-      const wav = encodeWavPcm16Mono(samples, TARGET_SAMPLE_RATE);
-      if (wav.byteLength > limits.maxWavBytes) {
-        setLocalError({ code: 'payload_too_large', message: '' });
-        return;
-      }
-      createJob(
-        {
-          requestId: crypto.randomUUID(),
-          prompt: prompt || undefined,
-          codegen,
-          model,
-          snippet: {
-            selStartSec: selection.start,
-            selEndSec: selection.end,
-            sourceName: file.name,
-            sourceDurationSec: audioBuffer.duration,
-          },
-        },
-        wav,
-      );
-    } catch {
-      setLocalError({ code: 'prepare_failed', message: 'Could not prepare the audio snippet.' });
-    } finally {
-      setPreparing(false);
-    }
-  }, [audioBuffer, file, selection, prompt, codegen, model, upload, limits.maxWavBytes, createJob, createJobFromUpload]);
-
-  const replaceFile = useCallback(() => {
-    setFile(null);
+  const onReplaceFile = useCallback(() => {
     setAudioBuffer(null);
-    setUpload(null);
-    reset();
-  }, [reset]);
+    setLocalError(null);
+    setErrorDismissed(false);
+    replaceFile();
+  }, [replaceFile]);
+
+  // What the page is doing right now — also the handle the browser tests grab.
+  const stage = job.restoring ? 'restoring'
+    : job.pendingRequestId ? 'sending'
+      : isWorking(job) ? job.status
+        : track.progress !== null ? 'uploading' : mode;
 
   if (mode === 'idle') {
     return (
-      <main className={styles.page}>
+      <main className={styles.page} data-stage="idle">
         {error && (
           <div className={styles.idleError}>
             <ErrorBanner error={error} onDismiss={() => { setLocalError(null); setErrorDismissed(true); }} />
@@ -174,15 +131,21 @@ export default function App() {
   }
 
   return (
-    <main className={styles.page}>
+    <main
+      className={styles.page}
+      data-stage={stage}
+      data-job={job.jobId ?? ''}
+      data-upload={track.progress !== null ? track.progress.toFixed(2) : ''}
+      data-restored={track.restored ? '1' : '0'}
+    >
       <header className={styles.header}>
         <span className={styles.wordmark}>
           Restrudel <span className={styles.betaBadge}>beta</span>
         </span>
         <div className={styles.fileInfo}>
           {job.connection !== 'open' && <span className={styles.reconnect}>reconnecting …</span>}
-          <span className={styles.fileName}>{file!.name}</span>
-          <button className="btn btn-ghost" onClick={replaceFile}>
+          <span className={styles.fileName}>{track.file!.name}</span>
+          <button className="btn btn-ghost" onClick={onReplaceFile}>
             Replace file
           </button>
         </div>
@@ -199,7 +162,7 @@ export default function App() {
       )}
 
       <WaveformEditor
-        file={file!}
+        file={track.file!}
         minLen={limits.minSnippetSec}
         maxLen={limits.maxSnippetSec}
         // Stays interactive while a result is shown: play the selection, move
@@ -224,30 +187,45 @@ export default function App() {
           onCodegenChange={setCodegen}
           model={model}
           onModelChange={setModel}
-          onConvert={convert}
+          onConvert={startConvert}
           disabled={!audioBuffer || job.connection !== 'open'}
           busy={preparing}
-          uploadProgress={uploadProgress}
+          uploadProgress={track.progress}
           maxPromptChars={limits.maxPromptChars}
         />
       )}
 
-      {mode === 'converting' && (
-        <ProgressStages job={job} transcriber={job.hello?.transcriber} onCancel={cancel} />
+      {working && !rewriting && (
+        <ProgressStages
+          job={job}
+          resending={repairing ? track.progress ?? 0 : null}
+          transcriber={job.hello?.transcriber}
+          onCancel={cancel}
+        />
       )}
 
       {mode === 'result' && (
         <ResultView
           job={job}
+          busy={working}
+          rewriting={rewriting}
           onRegenerate={(opts) => {
             setErrorDismissed(false);
             regenerate(opts);
           }}
-          onTransform={convert}
+          onTransform={startConvert}
           transformBusy={preparing}
           maxPromptChars={limits.maxPromptChars}
         />
       )}
+
+      <footer className={styles.footer}>
+        <span>
+          Your song is stored in this browser for up to an hour, so a reload or a locked phone keeps
+          your conversion. The stored copy is then deleted — at the latest the next time you open
+          this page; “Replace file” deletes it right away.
+        </span>
+      </footer>
     </main>
   );
 }

@@ -9,6 +9,7 @@ import styles from './ErrorBanner.module.css';
 // `app/backend/test/error_codes.test.mjs` fails when a code has no sentence here.
 const FRIENDLY: Record<string, string> = {
   disconnected: 'Lost the connection to the server — reconnecting …',
+  request_lost: 'The connection broke off before the server had your selection. Convert it again.',
   payload_too_large: 'That selection is too large to send. Try a shorter snippet.',
   invalid_wav: 'The audio could not be prepared for the model. Try a different file.',
   unsupported_media: 'The server cannot read this file. Try an mp3, wav, m4a, ogg or flac.',

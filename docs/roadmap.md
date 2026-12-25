@@ -575,6 +575,77 @@ Work packages, in dependency order:
   - [ ] Next (architecture step 2): a reload or a locked phone keeps the
         conversion; a new song never shows the old song's code.
 
+- [x] **A13 — Nothing gets lost: reload, locked phone, second song**
+      (architecture step 2, built 2026-12-24; active on the server after the
+      next deploy):
+  - [x] **A reload keeps the conversion.** The page writes the job id down the
+        moment the server accepts it (`lib/keep.ts`, sessionStorage, per tab)
+        and subscribes to it again on the first connection after the reload.
+        The server side already allowed this; nobody used it — the page stored
+        the *request* id and never read it back.
+  - [x] **The song comes back too.** The picked file is kept in IndexedDB, so
+        the waveform is there after a reload and an upload the server has
+        forgotten is sent again — once, and the page shows it going up —
+        instead of the dead end "that upload has expired". Two tabs share the
+        one place for a song, so each only changes or deletes its own.
+  - [x] **The hour on the page is a real hour.** The song and the job id are
+        dropped by "Replace file", and otherwise by a timer that deletes them
+        when the hour is up — the hour the server keeps an upload. A page that
+        was asleep checks the age again when it comes back, and a tab that was
+        closed in between deletes on the next visit. The footer says exactly
+        that, including the "at the latest" part.
+  - [x] **A dead connection is noticed.** A ping every 25 s with a pong
+        expected (new `ping`/`pong` in `protocol.mjs`), plus a reconnect on
+        `visibilitychange`, `online` and `pageshow` — a locked phone comes back
+        to a live socket and re-subscribes to its job (`lib/ws.ts`, 11 tests).
+        A snippet that is still going up on a slow line is not taken for
+        silence.
+  - [x] **A new song never shows the old song's code.** Every answer is tied to
+        the job id (and revision) it belongs to; answers of a job that is no
+        longer current are dropped (`lib/jobstate.ts`, 27 tests). The note for
+        the next reload is written from the same decision, so a `job.accepted`
+        that arrives after a second song has started cannot put the old job id
+        into sessionStorage. A second pick aborts the first upload, and
+        "Replace file" cancels the running conversion.
+  - [x] **The moment between the tap and the answer.** On a phone it lasts a
+        few tenths of a second, and a lot fits into it. The page is working
+        from the tap on, so a double tap finds no second button. "Replace file"
+        or "Cancel" before the server has named the job cancels it as soon as
+        it is named. If the connection breaks just then, the button comes back
+        and the page says why.
+  - [x] `cutting` and `queued` count as working, so the page no longer flips
+        back to the convert button for a moment. The result of the last
+        selection stays up while the next one converts, with its music and with
+        what was typed into the code; when the next one fails, it is still
+        there, also after a reload.
+  - [x] The logic lives in `lib/` and `hooks/` (`keep.ts`, `jobstate.ts`,
+        `ws.ts`, `useJob.ts`, `useTrack.ts`, `useConvert.ts`), not in the
+        screens, so the new frontend can take it over unchanged.
+  - [x] Fixed on the way: the browser cut its fallback snippet from an 8 kHz
+        decode (wavesurfer's default) and sent it to a model that listens at
+        16 kHz; an upload interrupted by a reload held one of the four upload
+        slots for ever.
+  - [x] Proof, and it lives in the repo: `app/frontend/test/browser/` drives
+        the real page in a headless Chrome against a fake GPU and a fake LLM
+        (its README says how). The same conversion reloaded in each of its four
+        stages (uploading, cutting, transcribing, generating) at phone size —
+        the same job came back 4 times out of 4, each run created exactly one
+        job on the server. The connection cut mid-conversion at desktop size,
+        found again by itself. And the locked phone: the page hidden **and
+        frozen** with the network gone for 20 s, then shown again — same job
+        id, the result that arrived while it slept was on screen 1.5 s later,
+        without a reload, one job on the server. Four more runs for what a fast
+        machine never shows, with answers that take a second or an upload the
+        server has lost: a double tap, "Replace file" before the answer, a
+        second selection, and the song that is sent again. That is also why
+        `<main>` carries `data-stage`/`data-job`/`data-upload`/`data-restored`.
+  - [x] 122 of 122 backend tests, 55 frontend tests (`npm test` in
+        `app/frontend`, Node ≥ 23.6, no new dependency), `npm run build` clean.
+  - [ ] Not tested here: a real phone, Safari, and the sound. Chrome's freeze
+        is the closest a desktop browser gets to a lock screen.
+  - [ ] Next (architecture step 3): conversions survive a server restart, and
+        every step is measured.
+
 - [x] **A14 — Test page for the new look** (2026-12-24, branch `new-frontend`;
       the app itself did not change; after a deploy the page is at
       `/sketch.html`, and no page links to it):

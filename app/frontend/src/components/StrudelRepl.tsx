@@ -22,12 +22,14 @@ export interface StrudelReplHandle {
 
 interface Props {
   code: string;
+  /** Which result the code belongs to: a new one is shown even when it reads the same. */
+  version: string;
   /** Fires with the editor's started state (play/stop, incl. ctrl+enter). */
   onPlayingChange?: (playing: boolean) => void;
 }
 
 export const StrudelRepl = forwardRef<StrudelReplHandle, Props>(function StrudelRepl(
-  { code, onPlayingChange },
+  { code, version, onPlayingChange },
   ref,
 ) {
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -37,6 +39,9 @@ export const StrudelRepl = forwardRef<StrudelReplHandle, Props>(function Strudel
 
   const cbRef = useRef(onPlayingChange);
   cbRef.current = onPlayingChange;
+  // The editor is a big download, and the next result may be here before it.
+  const codeRef = useRef(code);
+  codeRef.current = code;
 
   useImperativeHandle(ref, () => ({
     toggle: () => void elRef.current?.editor?.toggle?.(),
@@ -52,7 +57,7 @@ export const StrudelRepl = forwardRef<StrudelReplHandle, Props>(function Strudel
       .then(() => {
         if (cancelled || !wrapRef.current) return;
         const el = document.createElement('strudel-editor') as StrudelEditorElement;
-        el.setAttribute('code', code);
+        el.setAttribute('code', codeRef.current);
         el.addEventListener('update', (e) => {
           const state = (e as CustomEvent).detail;
           if (state && typeof state.started === 'boolean') cbRef.current?.(state.started);
@@ -79,12 +84,15 @@ export const StrudelRepl = forwardRef<StrudelReplHandle, Props>(function Strudel
       if (wrap) wrap.innerHTML = '';
     };
     // mount once; code updates handled below
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
-    elRef.current?.setAttribute('code', code);
-  }, [code]);
+    const el = elRef.current;
+    if (!el) return; // still downloading: it starts with this code
+    // What plays is what is shown: the music of the old code ends here.
+    void el.editor?.stop?.();
+    el.setAttribute('code', code);
+  }, [code, version]);
 
   if (failed) {
     return (

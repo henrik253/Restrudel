@@ -1,0 +1,103 @@
+# Browser tests: a reload, a locked phone, a second song
+
+The unit tests next door (`../*.test.ts`) prove the rules. These prove the
+*app*: a real page in a real browser, reloaded, pulled offline, frozen like a
+locked phone — and checked that the conversion is still there afterwards.
+
+They need no GPU, no API key and no Python with the model: a fake RunPod
+endpoint answers the backend, and `LLM_PROVIDER=fake` writes canned code.
+
+## Why the page carries `data-` attributes
+
+`<main>` carries `data-stage`, `data-job`, `data-upload` and `data-restored`
+(see `src/App.tsx`). They exist for the driver here: it waits for a stage,
+reads the job id before and after a reload and compares them. Nothing in the
+app reads them, so please do not remove them without removing these tests too.
+
+## The stack
+
+Four things, each in its own terminal, all local:
+
+```sh
+# 1. the fake GPU (port 9099)
+node app/frontend/test/browser/fake_gpu.mjs
+
+# 2. the backend (port 8787), talking to the fake GPU and a fake LLM.
+#    FFMPEG_BIN makes "cutting" slow enough to reload the page inside it.
+cd app/backend
+FFMPEG_REAL=$(command -v ffmpeg) CUT_SLEEP=8 \
+TRANSCRIBER=runpod RUNPOD_BASE_URL=http://127.0.0.1:9099 RUNPOD_ENDPOINT_ID=fake \
+RUNPOD_API_KEY=fake LLM_PROVIDER=fake LIMITS=off \
+FFMPEG_BIN=../frontend/test/browser/ffmpeg-slow.sh \
+node src/server.mjs 2>&1 | tee ../frontend/test/browser/out/backend.log
+
+# 3. the page. Either the dev server (port 5173) …
+cd app/frontend && npm run dev
+#    … or, for locked-phone, the built files (port 4173):
+cd app/frontend && npm run build && npm run preview
+
+# 4. a run (BASE_URL only when you use the built files)
+BASE_URL=http://localhost:4173/ app/frontend/test/browser/run.sh locked-phone 4
+```
+
+**Use the built files for `locked-phone`.** Vite's dev client notices that its
+own socket died while the page was frozen and reloads the page by itself; the
+conversion comes back either way, but through the reload, not through the
+page's own recovery. The built files have no dev client, which is what the live
+site looks like.
+
+`node` must be 23.6 or newer (the same version the unit tests need). Chrome is
+taken from `CHROME_BIN` (default `google-chrome`); everything a run writes goes
+to `OUT_DIR` (default `out/` next to this file, git-ignored): `NAME.json` with
+every read, every step and the console, and `img/*.jpg`.
+
+Codegen: the page asks for `m2s+polish`, which needs `vendor/MIDI-To-Strudel`
+and a Python with `mido`. Without them a run ends in `codegen_unavailable`;
+either install both (see `app/README.md`) or pick "raw" in the Convert panel.
+
+## The runs
+
+| steps file | what it shows |
+| --- | --- |
+| `smoke` | the whole way: example → convert → result |
+| `reload-uploading` | reload while the song is still going up (the uplink is throttled) |
+| `reload-cutting` | reload while the server is cutting |
+| `reload-transcribing` | reload while the model works |
+| `reload-generating` | reload while the code is written |
+| `reload-after-result` | reload when the result is already there |
+| `offline` | the network is pulled mid-conversion and comes back |
+| `locked-phone` | the page is hidden **and frozen** (its timers stop) and the network is gone for 20 s, then the phone is unlocked |
+| `replace-file` | "Replace file" cancels the job and deletes the kept song |
+| `double-tap` | two taps on the convert button on a slow line: one job, no error |
+| `replace-at-once` | "Replace file" before the server has answered: the old job is cancelled, the next song converts |
+| `second-selection` | another part of the same song: the first result stays, with what was typed into it, until the new one is there |
+| `lost-upload` | the server has forgotten the song (a restart): the page sends it again by itself |
+
+Each run clears `sessionStorage` and the IndexedDB database first, so one run
+never inherits the previous one's song.
+
+What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
+before and after the interruption, `reads[].stage` must end in `result`, and
+`run.sh` prints how many jobs the backend created: one per run, two in
+`replace-at-once` and `second-selection`.
+`reads[].restored` tells the two recoveries apart: `1` means the page was
+reloaded and took the song back out of IndexedDB, `0` means the same page
+lived through it and only its socket had to come back.
+
+## Steps the driver understands
+
+`{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{tap}` `{again}` `{run}`
+`{until}` `{read}` `{reload}` `{save}` `{wait}` — the list with its arguments is
+at the top of `drive.mjs`. `inject` puts a small script from `inject/` in front
+of the page's own, for what a fast machine never shows: answers that take a
+second, a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
+(`Page.setWebLifecycleState`), which is as close to a locked phone as a desktop
+browser gets: `document.visibilityState` is `hidden`, the page's timers stop,
+and its socket dies without an `onclose` the page can act on. `show` wakes it
+again, and the page then has to notice on its own that it is talking to nobody.
+
+## What these runs cannot show
+
+A real phone, Safari, and the sound. Chrome's freeze is not an iOS lock screen,
+and the audio in the result is never played here: nothing in this harness can
+hear.

@@ -1,0 +1,21 @@
+[
+ {"size":[1280,800,1],"url":"http://localhost:5173/","wait":3000},
+ {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
+ {"reload":true,"wait":2500},
+ {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":40000,"label":"idle page (desktop)"},
+ {"read":"desktop-idle","save":"off-0-idle.jpg"},
+ {"tap":"[class*=exampleChip]"},
+ {"until":"document.querySelector('main').dataset.stage==='loaded' && !document.querySelector('.btn-primary').disabled","timeout":90000,"label":"ready to convert"},
+ {"read":"desktop-loaded","save":"off-1-loaded.jpg"},
+ {"tap":".btn-primary"},
+ {"until":"document.querySelector('main').dataset.stage==='transcribing'","timeout":60000,"label":"stage transcribing"},
+ {"read":"before-offline"},
+ {"net":{"offline":true}},
+ {"until":"!!document.querySelector('[class*=reconnect]')","timeout":40000,"label":"page notices the dead connection"},
+ {"read":"offline","save":"off-2-offline.jpg"},
+ {"net":{"offline":false}},
+ {"until":"!document.querySelector('[class*=reconnect]')","timeout":60000,"label":"connection back"},
+ {"read":"back","save":"off-3-back.jpg"},
+ {"until":"document.querySelector('main').dataset.stage==='result'","timeout":180000,"label":"result"},
+ {"read":"result","save":"off-4-result.jpg"}
+]

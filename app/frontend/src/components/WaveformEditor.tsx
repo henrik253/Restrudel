@@ -52,6 +52,11 @@ export function WaveformEditor({ file, minLen, maxLen, active, onReady, onDecode
       barGap: 1,
       barRadius: 2,
       normalize: true,
+      // The decoded buffer goes to the model when the browser cuts the snippet
+      // itself (upload not through yet). Wavesurfer decodes at 8 kHz by
+      // default, which throws away everything above 4 kHz — half of what the
+      // transcriber listens to. Decode at the rate the model wants.
+      sampleRate: 16000,
       interact: false, // clicking never seeks; the region is the only control
       autoScroll: true,
       autoCenter: true,

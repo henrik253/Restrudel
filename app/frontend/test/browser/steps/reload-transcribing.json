@@ -1,0 +1,16 @@
+[
+ {"size":[390,844,2],"mobile":true,"url":"http://localhost:5173/","wait":3000},
+ {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
+ {"reload":true,"wait":2500},
+ {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":40000,"label":"idle page"},
+ {"tap":"[class*=exampleChip]"},
+ {"until":"document.querySelector('main').dataset.stage==='loaded' && !document.querySelector('.btn-primary').disabled","timeout":90000,"label":"ready to convert"},
+ {"tap":".btn-primary"},
+ {"until":"document.querySelector('main').dataset.stage==='transcribing'","timeout":40000,"label":"stage transcribing"},
+ {"read":"before-reload","save":"tra-1-before.jpg"},
+ {"reload":true,"wait":1500},
+ {"until":"!!document.querySelector('main').dataset.job","timeout":40000,"label":"job back after reload"},
+ {"read":"after-reload","save":"tra-2-after.jpg"},
+ {"until":"document.querySelector('main').dataset.stage==='result'","timeout":180000,"label":"result"},
+ {"read":"result","save":"tra-3-result.jpg"}
+]

@@ -1,0 +1,23 @@
+[
+ {"size":[390,844,2],"mobile":true,"url":"http://localhost:5173/","wait":3000},
+ {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
+ {"reload":true,"wait":2500},
+ {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":40000,"label":"idle page"},
+ {"tap":"[class*=exampleChip]"},
+ {"until":"document.querySelector('main').dataset.stage==='loaded' && !document.querySelector('.btn-primary').disabled","timeout":90000,"label":"ready to convert"},
+ {"tap":".btn-primary"},
+ {"until":"document.querySelector('main').dataset.stage==='result'","timeout":180000,"label":"first result"},
+ {"until":"!!document.querySelector('strudel-editor')?.editor","timeout":60000,"label":"editor loaded"},
+ {"run":"(()=>{const e=document.querySelector('strudel-editor');e.dataset.mine='1';e.editor.setCode('// typed by the visitor');return 'typed into the editor'})()"},
+ {"read":"first-result"},
+ {"run":"(()=>{[...document.querySelectorAll('.btn-ghost')].find(b=>b.textContent.includes('Transform')).setAttribute('data-transform','');return 'found'})()"},
+ {"tap":"[data-transform]"},
+ {"until":"document.querySelector('main').dataset.stage==='transcribing'","timeout":60000,"label":"the second selection is being transcribed"},
+ {"until":"document.querySelector('strudel-editor')?.dataset.mine==='1' && document.body.innerText.includes('typed by the visitor')","timeout":1000,"label":"the first result is still there, with what was typed"},
+ {"read":"both-on-the-page","save":"sel-1-both.jpg"},
+ {"until":"document.querySelector('main').dataset.stage==='result'","timeout":180000,"label":"second result"},
+ {"wait":500},
+ {"until":"document.querySelector('strudel-editor')?.dataset.mine==='1' && !document.body.innerText.includes('typed by the visitor')","timeout":5000,"label":"the same editor now shows the new code"},
+ {"until":"!document.querySelector('[role=alert]')","timeout":1000,"label":"no error on the page"},
+ {"read":"second-result","save":"sel-2-second.jpg"}
+]

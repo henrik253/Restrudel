@@ -1,0 +1,21 @@
+[
+ {"size":[390,844,2],"mobile":true,"url":"http://localhost:5173/","wait":3000},
+ {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
+ {"reload":true,"wait":2500},
+ {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":40000,"label":"idle page"},
+ {"tap":"[class*=exampleChip]"},
+ {"until":"document.querySelector('main').dataset.stage==='loaded' && !document.querySelector('.btn-primary').disabled","timeout":90000,"label":"ready to convert"},
+ {"tap":".btn-primary"},
+ {"until":"document.querySelector('main').dataset.stage==='transcribing'","timeout":60000,"label":"stage transcribing"},
+ {"read":"before-replace","save":"rep-1-before.jpg"},
+ {"run":"(async()=>{const r=await fetch('http://localhost:8787/healthz');return 'before replace: '+JSON.stringify(await r.json())})()"},
+ {"tap":"header .btn-ghost"},
+ {"until":"document.querySelector('main').dataset.stage==='idle'","timeout":20000,"label":"back to the start screen"},
+ {"read":"after-replace","save":"rep-2-after.jpg"},
+ {"wait":2000},
+ {"run":"(async()=>{const r=await fetch('http://localhost:8787/healthz');return 'after replace: '+JSON.stringify(await r.json())})()"},
+ {"run":"(async()=>{const db=await new Promise(r=>{const q=indexedDB.open('restrudel',1);q.onupgradeneeded=()=>{try{q.result.createObjectStore('track')}catch(e){}};q.onsuccess=()=>r(q.result);q.onerror=()=>r(null)});if(!db)return 'no database';const v=await new Promise(r=>{const t=db.transaction('track','readonly').objectStore('track').get('current');t.onsuccess=()=>r(t.result===undefined?null:'SONG');t.onerror=()=>r('error')});db.close();return 'kept song: '+v+', kept job: '+sessionStorage.getItem('restrudel.job')})()"},
+ {"reload":true,"wait":3000},
+ {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":30000,"label":"still the start screen after a reload"},
+ {"read":"after-reload","save":"rep-3-reload.jpg"}
+]

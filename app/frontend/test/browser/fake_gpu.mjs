@@ -1,0 +1,78 @@
+// fake_gpu.mjs — a stand-in for the RunPod endpoint, so the browser tests never
+// touch a GPU (and cost nothing). Point the backend at it with
+// TRANSCRIBER=runpod RUNPOD_BASE_URL=http://127.0.0.1:9099.
+//
+// How long it pretends to work is read from <out>/gpu_polls before every
+// answer, so one run can be slow (reload during "transcribing") and the next
+// fast. Environment: OUT_DIR (default: ./out next to this file), PORT.
+import { createServer } from 'node:http';
+import { readFileSync, appendFileSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const here = new URL('.', import.meta.url).pathname;
+const OUT_PATH = resolve(process.env.OUT_DIR ?? join(here, 'out'));
+mkdirSync(OUT_PATH, { recursive: true });
+const log = (line) => {
+  const s = `${new Date().toISOString()} ${line}\n`;
+  appendFileSync(join(OUT_PATH, 'gpu.log'), s);
+  process.stdout.write(s);
+};
+
+const pollsWanted = () => {
+  try {
+    return Number.parseInt(readFileSync(join(OUT_PATH, 'gpu_polls'), 'utf8').trim(), 10) || 0;
+  } catch {
+    return 0;
+  }
+};
+
+// The note events this fake returns: four bass notes and two drums, a tidy 120 BPM.
+const OUT = {
+  events: [
+    { onset_s: 0.0, offset_s: 0.5, pitch: 57, velocity: 96, program: 38, is_drum: false },
+    { onset_s: 0.5, offset_s: 1.0, pitch: 60, velocity: 96, program: 38, is_drum: false },
+    { onset_s: 1.0, offset_s: 1.5, pitch: 64, velocity: 96, program: 38, is_drum: false },
+    { onset_s: 1.5, offset_s: 2.0, pitch: 67, velocity: 96, program: 38, is_drum: false },
+    { onset_s: 0.0, offset_s: 0.1, pitch: 36, velocity: 100, program: 128, is_drum: true },
+    { onset_s: 0.5, offset_s: 0.6, pitch: 42, velocity: 100, program: 128, is_drum: true },
+    { onset_s: 1.0, offset_s: 1.1, pitch: 38, velocity: 100, program: 128, is_drum: true },
+    { onset_s: 1.5, offset_s: 1.6, pitch: 42, velocity: 100, program: 128, is_drum: true },
+  ],
+  tempo_bpm: 120,
+  beats_s: [0, 0.5, 1, 1.5],
+  downbeats_s: [0],
+  model_version: 'fake-step2',
+  timings: { infer_s: 0.1, device: 'none' },
+};
+
+const jobs = new Map(); // id -> polls so far
+
+const server = createServer(async (req, res) => {
+  for await (const c of req) void c; // drain
+  const send = (payload) => {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(payload));
+  };
+  if (req.url.endsWith('/run')) {
+    const id = `fake-${jobs.size + 1}`;
+    jobs.set(id, 0);
+    log(`run -> ${id} (will report IN_PROGRESS ${pollsWanted()} times)`);
+    return send({ id, status: 'IN_QUEUE' });
+  }
+  if (req.url.includes('/status/')) {
+    const id = req.url.split('/status/')[1];
+    const seen = (jobs.get(id) ?? 0) + 1;
+    jobs.set(id, seen);
+    if (seen <= pollsWanted()) {
+      log(`status ${id} #${seen}: IN_PROGRESS`);
+      return send({ status: 'IN_PROGRESS' });
+    }
+    log(`status ${id} #${seen}: COMPLETED`);
+    return send({ status: 'COMPLETED', output: OUT });
+  }
+  log(`other ${req.url}`);
+  return send({ status: 'CANCELLED' });
+});
+
+const port = Number(process.env.PORT ?? 9099);
+server.listen(port, '127.0.0.1', () => log(`fake gpu listening on ${port}`));

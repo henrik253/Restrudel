@@ -1,0 +1,18 @@
+[
+ {"size":[390,844,2],"mobile":true,"url":"http://localhost:5173/","wait":3000},
+ {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
+ {"inject":"slow-answers.js"},
+ {"reload":true,"wait":2500},
+ {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":40000,"label":"idle page"},
+ {"tap":"[class*=exampleChip]"},
+ {"until":"document.querySelector('main').dataset.stage==='loaded' && !document.querySelector('.btn-primary').disabled","timeout":90000,"label":"ready to convert"},
+ {"tap":".btn-primary"},
+ {"until":"document.querySelector('main').dataset.stage==='sending'","timeout":500,"label":"the page says that it is sending"},
+ {"again":true},
+ {"read":"after-two-taps","save":"dbl-1-tapped.jpg"},
+ {"wait":1500},
+ {"until":"!document.querySelector('[role=alert]')","timeout":1000,"label":"no error on the page"},
+ {"until":"document.querySelector('main').dataset.job && document.querySelector('main').dataset.stage==='result'","timeout":180000,"label":"result"},
+ {"until":"!document.querySelector('[role=alert]')","timeout":1000,"label":"no error on the page"},
+ {"read":"result","save":"dbl-2-result.jpg"}
+]
