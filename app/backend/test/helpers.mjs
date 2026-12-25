@@ -4,8 +4,10 @@ import { once } from 'node:events';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { afterEach } from 'node:test';
 import WebSocket from 'ws';
 import { loadConfig } from '../src/config.mjs';
+import { parseWavHeader } from '../src/protocol.mjs';
 
 /**
  * Locate a data_gen with installed node_modules. In a git worktree the
@@ -95,6 +97,18 @@ export function makeTestWav(seconds, sampleRate = 16000) {
   return buf;
 }
 
+/** The loudest sample of a PCM16 WAV, as int16 magnitude. */
+export function pcm16Peak(wav) {
+  const header = parseWavHeader(wav);
+  const dataOffset = wav.length - header.dataBytes;
+  let peak = 0;
+  for (let o = dataOffset; o + 2 <= wav.length; o += 2) {
+    const a = Math.abs(wav.readInt16LE(o));
+    if (a > peak) peak = a;
+  }
+  return peak;
+}
+
 /** Frame a binary job.create message: [u32 headerLen][JSON][wav]. */
 export function encodeJobCreate(header, wav) {
   const json = Buffer.from(JSON.stringify({ type: 'job.create', ...header }), 'utf8');
@@ -154,6 +168,25 @@ export async function until(what, isSo, timeoutMs = 30_000) {
     if (Date.now() > end) throw new Error(`timeout while waiting for ${what}`);
     await new Promise((r) => setTimeout(r, 20));
   }
+}
+
+/**
+ * `const closing = closeAfterEach()`: what goes through closing() is closed when
+ * the test is over, also when it has failed. A server that is left behind keeps
+ * the process alive, and the run never ends.
+ */
+export function closeAfterEach() {
+  const open = new Set();
+  afterEach(async () => {
+    for (const one of open) {
+      open.delete(one);
+      await one.close();
+    }
+  });
+  return (one) => {
+    open.add(one);
+    return one;
+  };
 }
 
 const tempDirs = [];

@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { cutToWav, encodeWavPcm16, probeAudio, TARGET_SAMPLE_RATE } from '../src/lib/audio.mjs';
 import { parseWavHeader } from '../src/protocol.mjs';
 import { createApp } from '../src/server.mjs';
-import { findDataGenDir, makeTestWav, testConfig } from './helpers.mjs';
+import { findDataGenDir, makeTestWav, pcm16Peak, testConfig } from './helpers.mjs';
 
 // ffmpeg is a deployment dependency of this path, not of the whole backend.
 const hasFfmpeg = await (async () => {
@@ -71,18 +71,6 @@ function makeFloatWav(seconds, amp, sampleRate = 44100) {
 
 /** The same second of tone as bare samples: what ffmpeg hands the encoder. */
 const makeFloats = (amp) => makeFloatWav(1, amp, 16000).subarray(44);
-
-/** Max |sample| of a PCM16 WAV, as int16 magnitude. */
-function pcm16Peak(wav) {
-  const header = parseWavHeader(wav);
-  const dataOffset = wav.length - header.dataBytes;
-  let peak = 0;
-  for (let o = dataOffset; o + 2 <= wav.length; o += 2) {
-    const a = Math.abs(wav.readInt16LE(o));
-    if (a > peak) peak = a;
-  }
-  return peak;
-}
 
 async function upload(port, body, filename = 'track.wav') {
   const res = await fetch(`http://127.0.0.1:${port}/api/upload`, {

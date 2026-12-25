@@ -3,7 +3,9 @@
 // that are really killed, are in restart.test.mjs.
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
@@ -11,11 +13,12 @@ import { loadConfig } from '../src/config.mjs';
 import { createApp } from '../src/server.mjs';
 import { NO_STORE, openStore, readSteps } from '../src/store.mjs';
 import {
-  encodeJobCreate, fakeM2S, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
+  closeAfterEach, encodeJobCreate, fakeM2S, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
 } from './helpers.mjs';
 
 const sqlite = process.getBuiltinModule?.('node:sqlite');
 const HOUR = 60 * 60 * 1000;
+const closing = closeAfterEach();
 
 /** An app with its store in `dataDir` that converts in no time: nothing in it is real but the store. */
 async function startApp(dataDir, overrides = {}) {
@@ -30,7 +33,7 @@ async function startApp(dataDir, overrides = {}) {
     ...overrides,
   }));
   await new Promise((r) => { app.server.listen(0, '127.0.0.1', r); });
-  return app;
+  return closing(app);
 }
 
 /** What a visitor sends, with everything in it that must not stay. */
@@ -50,6 +53,16 @@ const ended = (job) => until('the job to end', () => job.finishedAt !== null);
 const filesWith = (dir, text) => readdirSync(dir, { recursive: true })
   .map((name) => join(dir, name))
   .filter((path) => statSync(path).isFile() && readFileSync(path).includes(text));
+
+/** A song that was uploaded `age` ms ago, in the folder and on the list. */
+function song(store, { age = 0, bytes = 128_044 } = {}) {
+  const id = randomUUID();
+  const file = `${id}.wav`;
+  writeFileSync(join(store.uploadDir, file), makeTestWav(4));
+  const probe = { durationSec: 4, codec: 'pcm_s16le', channels: 1, sampleRate: 16000, format: 'wav' };
+  store.saveUpload({ id, file, filename: 'My song.wav', bytes, probe, lastUsedAt: Date.now() - age });
+  return id;
+}
 
 /** A log that can be read. */
 function notebook() {
@@ -71,7 +84,6 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     assert.equal(visitor, null, 'after a restart a job belongs to nobody');
     const { visitor: _, abort: __, ...before } = job;
     assert.deepEqual(back, JSON.parse(JSON.stringify(before)));
-    await app.close();
   });
 
   it('is gone after its hour, from every file; the visitor\'s address was never there', async () => {
@@ -88,7 +100,6 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     for (const trace of TRACES) assert.deepEqual(filesWith(dir, trace), [], `"${trace}" is still there`);
     // The numbers stay, and they are all that stays.
     assert.deepEqual(readSteps(dir, 0).map((s) => s.step), ['queue', 'transcribe', 'convert', 'check', 'conversion']);
-    await app.close();
   });
 
   it('is gone too when the server was off at the end of the hour', async () => {
@@ -102,7 +113,18 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     assert.equal(app.jobManager.get(job.id), undefined);
     app.jobManager.sweep();
     for (const trace of TRACES) assert.deepEqual(filesWith(dir, trace), [], `"${trace}" is still there`);
-    await app.close();
+  });
+
+  it('is gone too when the server died between the deletion and the next sweep', async () => {
+    const [dir, dead] = [tempDir(), tempDir()];
+    const app = await startApp(dir);
+    const job = app.jobManager.createJob(request());
+    await ended(job);
+    app.store.deleteJob(job.id);
+    cpSync(dir, dead, { recursive: true }); // as a killed server leaves it: nothing was closed
+    assert.notDeepEqual(filesWith(dead, TRACES[0]), [], 'the log of the database still has it');
+    closing(openStore({ dataDir: dead }, notebook())).sweep(0);
+    for (const trace of TRACES) assert.deepEqual(filesWith(dead, trace), [], `"${trace}" is still there`);
   });
 
   it('keeps the snippet from the browser only while it is needed', async () => {
@@ -114,7 +136,6 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     const cancelled = app.jobManager.createJob(request());
     app.jobManager.cancel(cancelled.id);
     assert.equal(app.store.clipOf(cancelled.id), null, 'nobody wants it any more');
-    await app.close();
   });
 
   it('is written when something changes, not with every progress message', async () => {
@@ -134,7 +155,6 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     await ended(app.jobManager.createJob(request()));
     assert.ok(messages > 100);
     assert.equal(writes, 5, 'new, transcribing, notes, generating, done');
-    await app.close();
   });
 
   it('leaves its numbers for 90 days', async () => {
@@ -145,7 +165,6 @@ describe('a conversion on the disk', { skip: noSqlite }, () => {
     app.store.addStep({ ...step, startedAt: Date.now() - 89 * 24 * HOUR });
     app.jobManager.sweep();
     assert.equal(readSteps(dir, 0).length, 1);
-    await app.close();
   });
 });
 
@@ -183,8 +202,6 @@ describe('without a disk that works, conversions still do', () => {
     assert.equal(last.type, 'job.result', JSON.stringify(last));
     const health = await (await fetch(`http://127.0.0.1:${port}/healthz`)).json();
     assert.equal(health.storage, 'memory');
-    tab.close();
-    await app.close();
   });
 
   it('the folder or the file is write-protected', { skip: noSqlite }, () => {
@@ -230,7 +247,7 @@ describe('without a disk that works, conversions still do', () => {
   it('the disk fails later: said once, and once when it works again', { skip: noSqlite }, async () => {
     let file;
     const log = notebook();
-    const store = openStore({ dataDir: tempDir() }, log, { sqlite: withFile((db) => { file = db; }) });
+    const store = closing(openStore({ dataDir: tempDir() }, log, { sqlite: withFile((db) => { file = db; }) }));
     const app = await startApp(null);
     app.jobManager.store = store;
 
@@ -247,8 +264,6 @@ describe('without a disk that works, conversions still do', () => {
     assert.ok(store.works);
     assert.equal(log.lines.length, 2);
     assert.match(log.lines[1], /^info .*works again/);
-    await app.close();
-    store.close();
   });
 
   /** node:sqlite, and the opened file goes through our hands first. */
@@ -265,16 +280,10 @@ describe('without a disk that works, conversions still do', () => {
 });
 
 describe('the uploaded songs', { skip: noSqlite }, () => {
-  const probe = { durationSec: 4, codec: 'pcm_s16le', channels: 1, sampleRate: 16000, format: 'wav' };
-
   it('are there again after a restart, and their hour goes on', async () => {
     const dir = tempDir();
     let app = await startApp(dir);
-    const id = randomUUID();
-    const file = `${id}.wav`;
-    const path = join(dir, 'uploads', file);
-    writeFileSync(path, makeTestWav(4));
-    app.store.saveUpload({ id, file, filename: 'My song.wav', bytes: 128_044, probe, lastUsedAt: Date.now() - HOUR / 2 });
+    const path = join(dir, 'uploads', `${song(app.store, { age: HOUR / 2 })}.wav`);
     await app.close();
     assert.ok(existsSync(path), 'the stop has not deleted it');
 
@@ -288,15 +297,12 @@ describe('the uploaded songs', { skip: noSqlite }, () => {
     await app.close();
     app = await startApp(dir);
     assert.equal(app.uploads.count, 0);
-    await app.close();
   });
 
   it('are used again: the hour begins anew, also on the disk', async () => {
     const dir = tempDir();
     const store = openStore({ dataDir: dir }, notebook());
-    const id = randomUUID();
-    writeFileSync(join(dir, 'uploads', id), '');
-    store.saveUpload({ id, file: id, filename: null, bytes: 1, probe, lastUsedAt: Date.now() - HOUR / 2 });
+    const id = song(store, { age: HOUR / 2 });
     store.close();
     const app = await startApp(dir);
     assert.equal(app.uploads.get(id).durationSec, 4);
@@ -308,10 +314,10 @@ describe('the uploaded songs', { skip: noSqlite }, () => {
   it('list and folder say the same after a start', async () => {
     const dir = tempDir();
     const store = openStore({ dataDir: dir }, notebook());
-    const lost = randomUUID();
-    store.saveUpload({ id: lost, file: `${lost}.wav`, filename: null, bytes: 1, probe, lastUsedAt: Date.now() });
+    const lost = song(store);
     store.close();
     const folder = join(dir, 'uploads');
+    rmSync(join(folder, `${lost}.wav`));
     writeFileSync(join(folder, `${randomUUID()}.mp3`), 'the server died while it was saving this one');
     writeFileSync(join(folder, 'notes.txt'), 'not ours');
     mkdirSync(join(folder, 'folder'));
@@ -321,6 +327,42 @@ describe('the uploaded songs', { skip: noSqlite }, () => {
     assert.deepEqual(readdirSync(folder).sort(), ['folder', 'notes.txt'], 'only our own files are cleaned up');
     await app.close();
     assert.deepEqual(openStore({ dataDir: dir }, notebook()).takeKept('uploads'), []);
+  });
+});
+
+describe('a song whose file is gone', { skip: noSqlite }, () => {
+  // The page answers this error by sending the song again, and the visitor notices nothing.
+  const lost = { code: 'upload_not_found', message: 'that upload has expired — pick the file again' };
+  const source = (uploadId) => ({ wavBuffer: undefined, source: { uploadId, startSec: 0, endSec: 4 } });
+
+  it('is a lost upload for a conversion that waits, and off the list', async () => {
+    const dir = tempDir();
+    const store = openStore({ dataDir: dir }, notebook());
+    const id = song(store);
+    store.close();
+    const app = await startApp(dir);
+    assert.equal(app.uploads.count, 1);
+    const job = app.jobManager.createJob(request(source(id)));
+    rmSync(join(app.store.uploadDir, `${id}.wav`));
+    await ended(job);
+    assert.deepEqual(job.error, lost);
+    assert.equal(app.uploads.count, 0);
+  });
+
+  it('is a lost upload for a conversion from before a restart', async () => {
+    const dir = tempDir();
+    const store = openStore({ dataDir: dir }, notebook());
+    const id = song(store);
+    const app = await startApp(tempDir());
+    const job = app.jobManager.createJob(request(source(id))); // only its fields are of interest
+    store.saveJob({ ...job, status: 'queued', finishedAt: null, error: null });
+    store.close();
+    rmSync(join(dir, 'uploads', `${id}.wav`));
+
+    const next = await startApp(dir);
+    const back = next.jobManager.get(job.id);
+    await ended(back);
+    assert.deepEqual(back.error, lost);
   });
 });
 
@@ -335,7 +377,10 @@ describe('the data folder', () => {
 
   it('is for the server alone', { skip: noSqlite }, () => {
     const dir = join(tempDir(), 'data');
+    const umask = process.umask(0o022); // the usual one: others may read new files
     openStore({ dataDir: dir }, notebook()).close();
-    for (const path of [dir, join(dir, 'uploads')]) assert.equal(statSync(path).mode & 0o777, 0o700);
+    process.umask(umask);
+    const rights = (...path) => statSync(join(dir, ...path)).mode & 0o777;
+    assert.deepEqual([rights(), rights('uploads'), rights('restrudel.db')], [0o700, 0o700, 0o600]);
   });
 });

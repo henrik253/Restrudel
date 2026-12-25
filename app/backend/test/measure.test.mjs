@@ -14,9 +14,10 @@ import { tokenCost } from '../src/llm/prices.mjs';
 import { createApp } from '../src/server.mjs';
 import { report } from '../src/stats.mjs';
 import { readSteps } from '../src/store.mjs';
-import { fakeM2S, makeTestWav, noSqlite, tempDir, testConfig, until } from './helpers.mjs';
+import { closeAfterEach, fakeM2S, makeTestWav, noSqlite, tempDir, testConfig, until } from './helpers.mjs';
 
 const CODE = '```js\ns("bd sd hh hh")\n```';
+const closing = closeAfterEach();
 
 /** A server that answers everything with what `answer(path)` returns. */
 async function fakeServer(answer) {
@@ -28,7 +29,7 @@ async function fakeServer(answer) {
   });
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  return { url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
+  return closing({ url: `http://127.0.0.1:${server.address().port}`, close: () => server.close() });
 }
 
 describe('the stopwatch', () => {
@@ -83,7 +84,6 @@ describe('what a call to the language model costs', () => {
       assert.equal(tokenCost(answer.ran, answer.usage), 0.0045);
     } finally {
       delete process.env.ANTHROPIC_BASE_URL;
-      api.close();
     }
   });
 });
@@ -91,18 +91,17 @@ describe('what a call to the language model costs', () => {
 describe('the numbers of a conversion', { skip: noSqlite }, () => {
   const EVENTS = [{ onset_s: 0, offset_s: 0.5, pitch: 40, velocity: 90, program: 38, is_drum: false }];
 
-  async function appWithGpu(status, overrides = {}) {
+  async function appWithGpu(status) {
     const gpu = await fakeServer((path) => [200, path.endsWith('/run') ? { id: 'g1', status: 'IN_QUEUE' } : status]);
     const dir = tempDir();
-    const app = createApp(testConfig({
+    const app = closing(createApp(testConfig({
       dataDir: dir,
       transcriber: 'runpod',
       runpod: { apiKey: 'k', endpointId: 'e', baseUrl: gpu.url, pollIntervalMs: 5, usdPerHour: 0.72 },
       llm: { provider: 'fake' },
       logLevel: 'error',
       ...fakeM2S(),
-      ...overrides,
-    }));
+    })));
     app.jobManager.llm = {
       complete: async () => ({
         text: CODE, model: 'claude-haiku-4-5', ran: 'claude-haiku-4-5-20251001', source: 'sdk', stopReason: 'end_turn',
@@ -110,11 +109,11 @@ describe('the numbers of a conversion', { skip: noSqlite }, () => {
       }),
     };
     const job = app.jobManager.createJob({ wavBuffer: makeTestWav(4), codegen: 'm2s+polish' });
-    return { app, dir, job, close: async () => { await app.close(); gpu.close(); } };
+    return { app, dir, job };
   }
 
   it('one row per step, with model, tokens, GPU times and cost', async () => {
-    const { app, dir, job, close } = await appWithGpu({
+    const { app, dir, job } = await appWithGpu({
       status: 'COMPLETED',
       delayTime: 4000,
       executionTime: 6000,
@@ -147,18 +146,16 @@ describe('the numbers of a conversion', { skip: noSqlite }, () => {
     const parts = rows.filter((r) => r.revision === 1 && r !== whole).reduce((sum, r) => sum + r.ms, 0);
     assert.ok(whole.ms >= parts - 5, `${whole.ms} ms in all, ${parts} ms in parts`);
     assert.equal(whole.usd_estimate, null, 'no cost of its own, or it would count twice');
-    await close();
   });
 
   it('a step that fails says so with its code, and so does the whole', async () => {
-    const { dir, job, close } = await appWithGpu({ status: 'FAILED', error: 'out of memory', delayTime: 0, executionTime: 5000 });
+    const { dir, job } = await appWithGpu({ status: 'FAILED', error: 'out of memory', delayTime: 0, executionTime: 5000 });
     await until('the job', () => job.finishedAt);
     const rows = readSteps(dir, 0);
     assert.deepEqual(rows.map((r) => [r.step, r.error]), [
       ['queue', null], ['transcribe', 'gpu_failed'], ['conversion', 'gpu_failed'],
     ]);
     assert.equal(rows[1].usd_estimate, 0.001, 'the GPU has worked for it all the same');
-    await close();
   });
 });
 
@@ -202,7 +199,7 @@ describe('npm run stats', () => {
 
   it('reads next to the running server', { skip: noSqlite }, async () => {
     const dir = tempDir();
-    const app = createApp(testConfig({ dataDir: dir, logLevel: 'error' }));
+    const app = closing(createApp(testConfig({ dataDir: dir, logLevel: 'error' })));
     app.store.addStep({ job: 'j', revision: 1, step: 'conversion', startedAt: Date.now(), ms: 1234 });
     app.store.addStep({ job: 'j', revision: 1, step: 'rewrite', startedAt: Date.now() - 3 * DAY, ms: 99 });
     const { stdout } = await stats('--dir', dir, '--days', '2');
@@ -210,7 +207,6 @@ describe('npm run stats', () => {
     assert.deepEqual(cells(stdout, 'rewrite'), ['rewrite', '0', '0'], 'older than the days asked for');
     app.store.addStep({ job: 'j', revision: 1, step: 'llm', startedAt: Date.now(), ms: 1 });
     assert.ok(app.store.works, 'the server writes on');
-    await app.close();
   });
 
   it('says where it looked when there is nothing', async () => {

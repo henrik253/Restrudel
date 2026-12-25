@@ -15,7 +15,9 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 import { runCommand } from '../src/lib/subprocess.mjs';
-import { encodeJobCreate, fakeM2S, makeTestWav, noSqlite, openTab, tempDir, until } from './helpers.mjs';
+import {
+  encodeJobCreate, fakeM2S, makeTestWav, noSqlite, openTab, pcm16Peak, tempDir, until,
+} from './helpers.mjs';
 
 const SERVER = fileURLToPath(new URL('../src/server.mjs', import.meta.url));
 const hasFfmpeg = await runCommand('ffmpeg', ['-version'], { timeoutMs: 5000 }).then(() => true, () => false);
@@ -32,15 +34,27 @@ const OUTPUT = {
 
 /** RunPod, which knows nothing of our restarts. */
 async function fakeGpu() {
-  const gpu = { runs: 0, asked: [], cancelled: [], forgotten: new Set(), hold: false };
+  const gpu = {
+    peaks: [], // the loudest sample of every snippet it was sent
+    get runs() { return gpu.peaks.length; },
+    asked: [],
+    cancelled: [],
+    forgotten: new Set(),
+    hold: false,
+  };
   const server = createServer(async (req, res) => {
-    for await (const chunk of req) void chunk;
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
     const [, , verb, id] = req.url.split('/'); // /endpoint/verb/id
     const send = (status, body) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
     };
-    if (verb === 'run') return send(200, { id: `gpu-${gpu.runs += 1}`, status: 'IN_QUEUE' });
+    if (verb === 'run') {
+      const { input } = JSON.parse(Buffer.concat(chunks));
+      gpu.peaks.push(pcm16Peak(Buffer.from(input.audio_b64, 'base64')));
+      return send(200, { id: `gpu-${gpu.runs}`, status: 'IN_QUEUE' });
+    }
     if (verb === 'cancel') return send(200, gpu.cancelled.push(id));
     gpu.asked.push(id);
     if (gpu.forgotten.has(id)) return send(404, { error: 'job not found' });
@@ -125,9 +139,9 @@ exec ffmpeg "$@"
     },
 
     /** Convert a part of an upload, or without one a snippet the browser has cut. */
-    async convert(uploadId) {
+    async convert(uploadId, options) {
       const tab = await openTab(w.port);
-      const request = { requestId: 'r', codegen: 'm2s', snippet: SELECTION };
+      const request = { requestId: 'r', codegen: 'm2s', snippet: SELECTION, ...options };
       tab.ws.send(uploadId
         ? JSON.stringify({ type: 'job.create', uploadId, ...request })
         : encodeJobCreate(request, makeTestWav(4)));
@@ -175,7 +189,7 @@ describe('the server goes away in the middle of the work', { skip }, () => {
 
         const queued = await w.convert(); // its audio is nowhere but in the store
         w.shut('cut');
-        const cutting = await w.convert(song);
+        const cutting = await w.convert(song, { peakDb: -12 });
         await cutting.stage('cutting');
         assert.equal(w.gpu.runs, 4);
 
@@ -202,6 +216,9 @@ describe('the server goes away in the middle of the work', { skip }, () => {
           assert.deepEqual(last.events, before.events, stage);
         }
         assert.equal(w.gpu.runs, 6, 'six conversions, six runs: the GPU did nothing twice');
+        const level = Math.round(10 ** (-12 / 20) * 32767);
+        assert.equal(w.gpu.peaks.filter((peak) => Math.abs(peak - level) <= 2).length, 1,
+          `cut after the restart, at the level from before it: ${w.gpu.peaks}`);
         const { activeJobs, uploads } = await w.health();
         assert.deepEqual({ activeJobs, uploads }, { activeJobs: 0, uploads: 1 });
         assert.ok(await w.upload(), 'and new work is welcome');
