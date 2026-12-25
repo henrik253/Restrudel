@@ -524,7 +524,7 @@ void main() {
 export const OPEN = measure({ kind: 0, p: 8, q: [2.35, -2.19, 0.36, 0.31], e: [0.15, 0, 0, 0] });
 
 // the tooth of the paper: r = fine grain, g = soft clouds, b = single fibres. One tile of 512 x 512, used by the
-// picture and by the page
+// picture and by the page. Every visit waits for it before anything can be drawn or tapped: hence the plain loops
 export function grain(size = 512) {
   const n = size * size,
     rnd = (() => {
@@ -535,18 +535,23 @@ export function grain(size = 512) {
       );
     })(),
     out = new Uint8Array(n * 4);
+  // the average of 2r + 1 neighbours, along the rows and then down the columns. The sum moves on point by point, so a
+  // wide blur costs no more than a narrow one
   const blur = (a, r) => {
     const b = new Float32Array(n);
-    for (const [dx, dy] of [
-      [1, 0],
-      [0, 1],
+    for (const [step, line] of [
+      [1, size],
+      [size, 1],
     ]) {
-      for (let y = 0; y < size; y++)
-        for (let x = 0; x < size; x++) {
-          let e = 0;
-          for (let k = -r; k <= r; k++) e += a[((y + dy * k + size) % size) * size + ((x + dx * k + size) % size)];
-          b[y * size + x] = e / (2 * r + 1);
+      for (let l = 0; l < size; l++) {
+        const from = l * line;
+        let e = 0;
+        for (let k = -r; k <= r; k++) e += a[from + ((k + size) % size) * step];
+        for (let i = 0; i < size; i++) {
+          b[from + i * step] = e / (2 * r + 1);
+          e += a[from + ((i + r + 1) % size) * step] - a[from + ((i - r + size) % size) * step];
         }
+      }
       a.set(b);
     }
     return a;
@@ -554,14 +559,19 @@ export function grain(size = 512) {
   const even = (a) => {
     let m = 0,
       v = 0;
-    for (const x of a) m += x;
+    for (let i = 0; i < n; i++) m += a[i];
     m /= n;
-    for (const x of a) v += (x - m) ** 2;
+    for (let i = 0; i < n; i++) v += (a[i] - m) ** 2;
     v = Math.sqrt(v / n);
-    return a.map((x) => Math.min(1, Math.max(0, 0.5 + ((x - m) / v) * 0.21)));
+    for (let i = 0; i < n; i++) a[i] = Math.min(1, Math.max(0, 0.5 + ((a[i] - m) / v) * 0.21));
+    return a;
   };
-  const noise = () => Float32Array.from({ length: n }, rnd),
-    a = blur(noise(), 1),
+  const noise = () => {
+    const a = new Float32Array(n);
+    for (let i = 0; i < n; i++) a[i] = rnd();
+    return a;
+  };
+  const a = blur(noise(), 1),
     b = blur(blur(noise(), 2), 2),
     fine = even(a.map((x, i) => x + 1.6 * b[i])),
     cloud = even(blur(blur(noise(), 13), 13)),

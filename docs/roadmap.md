@@ -914,8 +914,16 @@ Work packages, in dependency order:
   - [x] **What others see when somebody sends the address:** a title, two sentences
         and a picture, which the page has drawn itself (`public/card.jpg`), and an
         icon of its own.
-MEASURED
-  - [x] Proof: PROOF
+  - [x] **It answers sooner.** Before anything can be drawn or tapped, the page
+        computes the grain of its paper. It did so in a slow way: 2.7 s on the test
+        machine, 0.4 s now, and the same grain to the last byte.
+  - [x] Proof: 14 browser runs, two of them with the built files. One converts a song
+        on the earlier page and opens the start page: it says "… is ready", and one
+        tap shows the code. Opened with an empty cache, the page asks for nothing
+        outside its own address.
+  - [ ] Without a graphics chip the first drawing takes several seconds, and the
+        buttons wait for it: about 5 s on the test machine, where the earlier page
+        answers after 1 s. Next: begin with a small drawing on such a machine.
   - [ ] Not tested here: a real phone, Safari and a graphics chip.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
