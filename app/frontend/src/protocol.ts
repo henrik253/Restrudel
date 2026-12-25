@@ -68,6 +68,8 @@ export interface HelloMsg {
     minSnippetSec: number;
     maxSnippetSec: number;
     maxPromptChars: number;
+    /** Code that is to be changed. Not there: a server that cannot do it yet. */
+    maxCodeChars?: number;
   };
 }
 
@@ -121,7 +123,9 @@ export interface JobResultMsg {
     /** Present on 'auto' jobs when the transcriber ran the genre router. */
     classifier?: ClassifierDecision;
   };
-  timings: { transcribeMs?: number; generateMs?: number };
+  timings: { cutMs?: number; transcribeMs?: number; generateMs?: number };
+  /** The code before was changed in words, and with these. Not there when it was written from the notes. */
+  change?: { wish: string };
   /** An example that somebody else has converted before: when that was (ms). */
   madeAt?: number;
 }
@@ -154,6 +158,16 @@ export interface JobCreateHeader {
     sourceName?: string;
     sourceDurationSec?: number;
   };
+}
+
+/** Once more, without the GPU: written from the notes again, or with `code` that text, changed as `prompt` says. */
+export interface JobRegenerate {
+  prompt?: string;
+  codegen?: CodegenMode;
+  bpmOverride?: number;
+  code?: string;
+  /** A piece of `code`, as places in the text. No line outside of it comes back different. */
+  marked?: { from: number; to: number };
 }
 
 /** Frame a binary job.create message: [u32 BE header length][JSON header][WAV bytes]. */

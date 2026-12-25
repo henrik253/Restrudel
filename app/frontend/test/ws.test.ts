@@ -38,11 +38,12 @@ const wrappers: ReconnectingSocket[] = [];
 afterEach(() => wrappers.splice(0).forEach((socket) => socket.close()));
 
 /** A wrapper on a fake socket; `made` is every socket it has opened. */
-function connected(opts: { autoPong?: boolean; patienceMs?: number } = {}) {
+function connected(opts: { autoPong?: boolean; patienceMs?: number; heldUpMs?: number } = {}) {
   const made: FakeSocket[] = [];
   const socket = new ReconnectingSocket('ws://test/ws', {
     ...FAST,
     patienceMs: opts.patienceMs,
+    heldUpMs: opts.heldUpMs,
     open: ((u: string) => {
       const s = new FakeSocket(u);
       s.autoPong = !!opts.autoPong;
@@ -124,6 +125,25 @@ test('once the server has answered the snippet, silence counts again', async () 
   first.deliver({ type: 'job.accepted', jobId: 'job-1', revision: 1, status: 'queued' });
   await pause(110);
   assert.equal(states.at(-1), 'closed');
+  socket.close();
+});
+
+// A slow computer draws for ten seconds, and the timer for the pong is over before
+// anybody could read it. Hanging up then would lose what was asked for just before.
+test('a page that was held up itself reads the answer before it gives up', async () => {
+  device();
+  const { socket, states, made, first } = connected({ heldUpMs: 150 });
+  first.accept();
+  await pause(25); // the first ping is out
+  for (const end = Date.now() + 250; Date.now() < end; ); // nothing else runs in here
+  await pause(10); // the timer has fired, late
+  assert.equal(states.at(-1), 'open', 'nobody could have read the pong by now');
+  first.deliver({ type: 'pong' });
+  await pause(15);
+  assert.equal(states.at(-1), 'open', 'there it was');
+  assert.equal(made.length, 1);
+  await pause(300);
+  assert.equal(states.at(-1), 'closed', 'silence still counts');
   socket.close();
 });
 

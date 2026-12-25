@@ -32,6 +32,25 @@ stands on the sheet, in Strudel's own editor when there is room for it). The
 drawing follows the recording, or the code as it stands there: after every change
 the page asks Strudel which notes the code plays now.
 
+The code belongs to the visitor, who can change it in three ways:
+
+- **by typing.** What is typed is kept at once, in this tab, for the hour of the
+  song.
+- **in words**, in the line below the code. The server changes the text that stands
+  on the sheet, not the notes it began with, so nothing that was typed gets lost.
+  A marked piece: only that can change. Meanwhile the music goes on and nobody can
+  type; then the highlighter shows what is different.
+- **by its tempo**, "− 96 +" beside *Play*. That is one number in the code, and
+  needs no server.
+
+Every answer of the server is a version of its own, and *Undo* and *Redo* say what
+they take away or bring back. The rules for this are in `../lib/versions.ts`,
+`../lib/keep.ts` and `../lib/conversion.ts`. What nobody needs for the first try is
+behind the words *More* and *Details*.
+
+Without a server there is no language model: the line for words is not there, and
+nothing on the page speaks of it.
+
 ## The modules, in the order they may use each other
 
 | file | what it holds |
@@ -50,8 +69,15 @@ the page asks Strudel which notes the code plays now.
 | `write.js` | notes become Strudel code, with the place of every note in it |
 | `lead.ts` | which tones are the melody |
 | `score.ts` | the converter's result as a song this page can draw and follow |
+| `tempo.ts` | the tempo line of a code: read it, change it, put one in |
+| `changes.ts` | which words of a code are different from the one before |
+| `details.ts` | how a code came about, in words |
 | `editor.ts` | Strudel's own editor: write, read, play, light up notes |
 | `rack.js` | the big window for that editor |
+| `strokes.js` | the strokes of the highlighter, and of the pencil over a marked piece |
+| `ask.js` | the line below the code: the field for words, what became of them, *Undo* and *Redo* |
+| `speed.js` | the two buttons for the tempo, also when somebody keeps one pressed |
+| `slips.js` | the slips of paper behind *More* and *Details* |
 | `converter.ts` | what the page knows about whoever turns a song into code |
 | `server.ts` | the Restrudel server as the converter, through `../lib/conversion.ts` |
 | `hear.js`, `listener.js` | the small listener as the converter, without a server |
@@ -89,8 +115,9 @@ The modules hand a song to each other as a *score*:
 
 The only library is `@strudel/repl`, a separate chunk that is loaded when a song
 is being converted or the "Strudel editor" button is pressed. The tests are in
-`../../test/`: `score.test.ts` for the notes, and the runs `paper-*` in
-`browser/` for the whole page.
+`../../test/`: `score`, `tempo`, `changes`, `details` and `paper_server` for these
+modules, `versions`, `keep` and `conversion` for the rules, and the runs `paper-*`
+in `browser/` for the whole page.
 
 ## Of other people
 

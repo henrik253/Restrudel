@@ -14,7 +14,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 /** Where the service keeps it: StateDirectory= in deploy/restrudel-backend.service. */
 const SERVICE_DIR = '/var/lib/restrudel';
 
-/** The parts of a conversion, in their order. A rewrite has only the last three. */
+/** The parts of a conversion, in their order. A rewrite has only the last three, a change in words the last two. */
 const PARTS = ['cut', 'queue', 'transcribe', 'convert', 'llm', 'check'];
 const COSTS_MONEY = new Set(['transcribe', 'llm']);
 /** Broken off on purpose, by the visitor or by a restart: neither a failure nor a time to learn from. */
@@ -54,7 +54,7 @@ export function report(rows, days) {
   const dates = [...new Set(rows.map((r) => day(r.started_at)))].sort().map((date) => {
     const those = rows.filter((r) => day(r.started_at) === date);
     const conversions = those.filter((r) => r.step === 'conversion');
-    const rewrites = those.filter((r) => r.step === 'rewrite');
+    const rewrites = those.filter((r) => r.step === 'rewrite' || r.step === 'change'); // one limit for both, too
     const examples = count(those, (r) => r.step === 'example');
     return [date, conversions.length, count(conversions, failed), rewrites.length, count(rewrites, failed), examples, cost(those)];
   });
@@ -82,7 +82,7 @@ export function report(rows, days) {
     // An example that was there already is no conversion: it took no time and cost nothing.
     table([['day', 'conversions', 'failed', 'rewrites', 'failed', 'examples', 'cost'], ...dates]),
     table([['step', 'times', 'failed', 'median', '90 %', 'cost'],
-      line('conversion', 'conversion'), line('rewrite', 'rewrite'), ...steps]),
+      line('conversion', 'conversion'), line('rewrite', 'rewrite'), line('change in words', 'change'), ...steps]),
     errors.length ? table([['error', 'times'], ...errors]) : 'No errors.',
     `Cost: ${cost(rows) || '$0'}, an estimate from GPU seconds and tokens.`
       + (unknown ? ` Not in it: ${unknown} runs whose cost is not known.` : ''),

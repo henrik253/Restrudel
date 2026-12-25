@@ -14,6 +14,7 @@ const FRIENDLY: Record<string, string> = {
   unsupported_media: 'The server cannot read this file. Try an mp3, wav, m4a, ogg or flac.',
   snippet_out_of_range: 'The selection must be between 3 and 10 seconds.',
   prompt_too_long: 'The guidance prompt is too long (2000 characters max).',
+  code_too_long: 'This code is too long to be changed in words (20000 characters max).',
   bad_message: 'The page and the server disagree about something. Reload the page and try again.',
   job_not_found: 'This job has expired on the server. Convert the selection again.',
   upload_not_found: 'The server no longer has this track — uploads are deleted after an hour. Pick the file again.',
@@ -29,6 +30,7 @@ const FRIENDLY: Record<string, string> = {
   llm_failed: 'The code-writing model could not be reached. Try again.',
   validation_exhausted:
     'The model could not produce valid Strudel code for this snippet. Try a different selection, or add a guidance prompt.',
+  change_failed: 'This change did not work out, so your code is as it was. Try other words.',
   codegen_failed: 'The Strudel code for this snippet could not be written. Try again, or another selection.',
   codegen_unavailable: 'The code writer is not available right now.',
   cancelled: 'Conversion cancelled.',

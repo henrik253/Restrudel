@@ -4,8 +4,10 @@ The unit tests next door (`../*.test.ts`) prove the rules. These prove the
 *app*: a real page in a real browser, reloaded, pulled offline, frozen like a
 locked phone — and checked that the conversion is still there afterwards.
 
-They need no GPU, no API key and no Python with the model: a fake RunPod
-endpoint answers the backend, and `LLM_PROVIDER=fake` writes canned code.
+They need no GPU, no API key and no Python with the model: one small server,
+`fake_gpu.mjs`, stands in for the RunPod endpoint and for the language model. The
+backend asks both of them the same way as the real ones, the language model
+through Anthropic's SDK.
 
 ## Why the page carries `data-` attributes
 
@@ -19,10 +21,10 @@ app reads them, so please do not remove them without removing these tests too.
 Four things, each in its own terminal, all local:
 
 ```sh
-# 1. the fake GPU (port 9099)
+# 1. the fake GPU, which is also the language model (port 9099)
 node app/frontend/test/browser/fake_gpu.mjs
 
-# 2. the backend (port 8787), talking to the fake GPU and a fake LLM. "Cutting"
+# 2. the backend (port 8787), talking to that one for both. "Cutting"
 #    is slow enough to reload the page inside it, and when the backend ends, it
 #    is started again, as systemd does it on the server.
 mkdir -p app/frontend/test/browser/out
@@ -46,7 +48,8 @@ site looks like.
 `node` must be 23.6 or newer (the same version the unit tests need). Chrome is
 taken from `CHROME_BIN` (default `google-chrome`); everything a run writes goes
 to `OUT_DIR` (default `out/` next to this file, git-ignored): `NAME.json` with
-every read, every step and the console, and `img/*.jpg`.
+every read, every step and the console, and `img/*.jpg`. A run that fails also
+leaves what the page showed then: the read `failed`, and `img/NAME-failed.jpg`.
 
 Codegen: the page asks for `m2s+polish`, which needs `vendor/MIDI-To-Strudel`
 and a Python with `mido`. Without them a run ends in `codegen_unavailable`;
@@ -86,6 +89,9 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-second` | a wrong file costs neither the song nor its code; while a second song is being read, nothing can be sent under its name; "Show the code" does not wait for the drawing; "Delete my song" leaves nothing on the device |
 | `paper-faults` | the GPU breaks off, then hears nothing, then the network is pulled, once in the middle of a conversion that is stopped: each time the page says so, and one can go on |
 | `paper-editor` | on a wide screen: type into the code, read about a mistake and about a sound that does not exist, play and stop with the keys; what was typed is still there after the connection broke |
+| `paper-words` | change the code in words while it plays: a wish, *Undo* and *Redo*, a marked piece, an answer that goes beyond it, a language model that breaks off, *Cancel*; the same in the editor, into which nobody can type meanwhile |
+| `paper-typed` | type into the code and reload at once; *Undo*, the tempo by a tap and by holding, the big window of a phone; "Delete my song" takes what was typed with it |
+| `paper-more` | what is behind *More* and *Details*: words, model and level for the first version, the code before the AI, and writing it again on half the beat |
 
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
 never inherits the previous one's song. The two runs of the examples also start
@@ -112,13 +118,15 @@ lived through it and only its socket had to come back.
 
 `{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{signal}` `{fresh}`
 `{tap}` `{file}` `{type}` `{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}`
-`{polls}` `{hears}` `{breaks}` `{reload}` `{save}` `{wait}` — the list with its
+`{polls}` `{hears}` `{breaks}` `{llm}` `{asked}` `{reload}` `{save}` `{wait}` — the list with its
 arguments is at the top of `drive.mjs`. `signal` ends the backend that
 `backend.sh` has started, `fresh` also empties its data folder. `file` chooses a
 recording from `public/examples/`; with `big` it becomes a WAV file of 5 MB, so
 that a slow line needs a while for it.
 `polls` says how long the fake GPU works, `hears` which notes it finds, and
-`breaks` lets it fail. `inject` puts a small script from `inject/` in front of
+`breaks` lets it fail. `llm` says what the language model answers to a wish, after
+how long, or with which error; `asked` checks what it was asked last. (Asked to write
+code, it always writes the same four voices.) `inject` puts a small script from `inject/` in front of
 the page's own, for what a fast machine never shows: answers that take a second,
 a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
 (`Page.setWebLifecycleState`), which is as close to a locked phone as a desktop
@@ -130,4 +138,5 @@ again, and the page then has to notice on its own that it is talking to nobody.
 
 A real phone, Safari, and the sound. Chrome's freeze is not an iOS lock screen,
 and the audio in the result is never played here: nothing in this harness can
-hear.
+hear. And no real language model: the runs show what the page and the server do with
+an answer, not how good the answers are.

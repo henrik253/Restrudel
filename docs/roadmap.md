@@ -812,10 +812,9 @@ Work packages, in dependency order:
         with Prettier. Without blanks and comments the old and the new files are
         identical, so nothing on the page has changed.
   - [ ] Not tested here: a real phone, Safari, a graphics chip, and the sound.
-  - [ ] Not on this page yet: wishes in words, tempo, writing the code again,
-        changing a marked piece of it, the choice of model, way of writing and
-        input level, and the details. Code that was changed by hand is gone after
-        a reload; the page then shows the server's code.
+  - [x] Next: wishes in words, tempo, writing the code again, changing a marked
+        piece of it, the choice of model, way of writing and input level, the
+        details, and code changed by hand that survives a reload: A19.
 
 - [x] **A18 — An example opens at once** (architecture step 4, first half, built
       2026-12-25, branch `arch-4-examples-and-money`; active on the server after
@@ -900,6 +899,60 @@ Work packages, in dependency order:
   - [ ] Next (architecture step 4, second half): a limit in dollars instead of a
         number of conversions per day. Then the library: a list of songs to choose
         from, mainly classical.
+
+- [x] **A19 — The code changes in words, and nothing typed gets lost** (built
+      2026-12-25, branch `paper-change-with-words`; active on the server after the
+      next deploy):
+  - [x] **One line below the code:** "darker bass, softer drums". A few seconds
+        later exactly that is different, and the music goes on. The highlighter
+        runs over what has changed, and *Undo* says what it takes back. With a
+        piece of the code marked, only that can change. An error is one sentence
+        at the line, and the words stay in the field.
+  - [x] **The server changes the code that is there** (`codegen/edit.mjs`), not the
+        notes it came from. The language model sees the lines with numbers and
+        writes only those that change; the server puts them in. So every other line
+        is the same letter by letter, also what was typed by hand. A bad answer
+        gets one more try with the reason, then the code stays as it was.
+        `job.regenerate` without `code` does what it did before.
+  - [x] **What is typed belongs to the visitor.** Every answer is a version of its
+        own (`lib/versions.ts`), with what was typed into it. All of them are kept
+        in the tab for the hour of the song: a reload in the middle of a word loses
+        nothing, and "Delete my song" takes them along.
+  - [x] **"− 96 +" beside Play** changes the tempo in the code, in the page and at
+        once. That is not the beat that was heard wrong: for this, *More* below the
+        code writes the same notes again on another beat.
+  - [x] **More and Details,** behind two quiet words, hold what the earlier page has
+        in its options and its details. The code before the AI can be put on the
+        sheet and played.
+  - [x] On a phone the line also stands at the foot of the code window, above the
+        keyboard. Held sideways, the music is on the left and the code on the right.
+  - [x] Without a server there is no language model, and nothing on the page speaks
+        of it. Tempo, *Undo* and typed code work there as well.
+  - [x] Found on the way: a stop before the server had taken a rewrite did not stop
+        it; a wish that was lost with the connection was not mentioned; in a window
+        made narrower the text and the editor stood side by side; an iPhone, which
+        moves the page before it tells of its keyboard, could make the line fade
+        while somebody writes in it; and a page that a slow computer had held up for
+        ten seconds hung up on a server that had answered long ago.
+  - [x] Proof: 240 server tests and 203 page tests, none skipped, and all 27 browser
+        runs, two of them once more with the built files. Three are new. `paper-words`:
+        a wish, a marked piece, an answer that goes beyond the piece, a language
+        model that breaks off, *Cancel*. `paper-typed`: a reload in the middle of a
+        word, the tempo, "Delete my song". `paper-more`: the same notes on half the
+        beat, and the code before the AI. Also tried by hand: nine sizes from 320 to
+        1440 px, a simulated phone keyboard, the Tab key alone, less motion, and no
+        server. The text on the drawing keeps a contrast of 4.5:1 or more while the
+        music plays.
+  - [x] The page did not get slower to open. Nine visits each, in turn with the page
+        of A20, on a busy test machine (median): text after 0.6 s with both, buttons
+        after 2.6 s, and 2.8 s before. It loads 12 kB more.
+  - [ ] Not tested here: **no real language model has answered a wish yet.** The
+        runs show what the server and the page do with an answer, not how good the
+        answers are. Also a real phone, Safari and the sound.
+  - [ ] For the limit in dollars (architecture step 4, second half): a change in
+        words is its own step in `npm run stats`. An estimate from the length of the
+        question: 0.4 cents for usual code, 6 cents for the longest code that is
+        allowed, with two attempts.
 
 - [x] **A20 — The page on paper is the start page** (built 2026-12-25, branch
       `paper-start`; active on the server after the next deploy):

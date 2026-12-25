@@ -5,7 +5,8 @@
 //
 // Below page.js: shapes, traits, look, lace, music, rose, letters, marks, scribble, forms (the
 // drawing), examples, write (the examples and their code), converter, server, score, lead (a
-// song of one's own), editor and rack (Strudel's editor). The only library is Strudel, and it is
+// song of one's own), ask, tempo, speed, changes, strokes (changing its code), slips, details
+// (More and Details), editor and rack (Strudel's editor). The only library is Strudel, and it is
 // fetched when somebody needs it.
 import './songs.js';
 import './with-server.ts';

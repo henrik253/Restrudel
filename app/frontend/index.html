@@ -5,7 +5,7 @@
     <title>Restrudel: turn a song into code you can play</title>
     <meta
       name="description"
-      content="Choose an mp3, mark the part you like, and get Strudel code that plays it. Change the code by hand, and watch every song draw a figure of its own."
+      content="Choose an mp3, mark the part you like, and get Strudel code that plays it. Change the code by hand or in words, and watch every song draw a figure of its own."
     />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
@@ -16,7 +16,7 @@
     <meta property="og:title" content="Restrudel: turn a song into code you can play" />
     <meta
       property="og:description"
-      content="Choose an mp3, mark the part you like, and get Strudel code that plays it. Change the code by hand, and watch every song draw a figure of its own."
+      content="Choose an mp3, mark the part you like, and get Strudel code that plays it. Change the code by hand or in words, and watch every song draw a figure of its own."
     />
     <meta property="og:image" content="https://restrudel.tech/card.jpg" />
     <meta property="og:image:width" content="1200" />
@@ -61,7 +61,7 @@
             <div class="corners" data-on="play" hidden>
               <span>
                 <button class="plain" type="button" data-home>New song</button>
-                <button class="plain" type="button" id="again" hidden>Another part</button>
+                <button class="plain" type="button" id="again" data-own hidden>Another part</button>
               </span>
               <button class="plain" type="button" id="full">Whole sheet</button>
             </div>
@@ -111,7 +111,9 @@
                 <button class="line" type="button" id="listen"><span class="label">Listen</span></button>
                 <button class="gold" type="button" id="convert">Turn into code</button>
               </div>
+              <p id="goes" class="small" hidden>Your changes to the code go when the new code comes. Copy it first.</p>
               <div class="ways">
+                <button class="plain" type="button" id="more" aria-haspopup="dialog" hidden>More</button>
                 <button class="plain" type="button" data-choose>Another file</button>
                 <button class="plain" type="button" id="back">Back</button>
               </div>
@@ -144,15 +146,21 @@
                 <h2 tabindex="-1" id="title"></h2>
                 <p id="meter"></p>
               </div>
-              <p id="only" class="small" hidden>A first draft to play with: some notes may be wrong.</p>
-              <div id="which" class="chips" role="group" aria-label="What you hear" hidden>
+              <p id="only" class="small" data-own hidden>A first draft to play with: some notes may be wrong.</p>
+              <div id="which" class="chips" role="group" aria-label="What you hear" data-own hidden>
                 <button type="button" data-which="original" aria-pressed="true">Recording</button>
                 <button type="button" data-which="code" aria-pressed="false">Code</button>
               </div>
               <div class="acts">
                 <button class="gold" type="button" data-play="code"><span class="label">Play</span></button>
-                <button class="line copy phone" type="button">Copy code</button>
-                <button class="line phone" type="button" data-strudel>Strudel editor</button>
+                <div id="tempo" role="group" aria-label="Tempo" data-own hidden>
+                  <button type="button" id="slower" aria-label="Slower">−</button>
+                  <p>
+                    <output id="bpm" for="slower faster"></output>
+                    <small>beats a minute</small>
+                  </p>
+                  <button type="button" id="faster" aria-label="Faster">+</button>
+                </div>
               </div>
             </div>
             <div class="tries">
@@ -168,6 +176,23 @@
             <div class="sheet"><pre id="code" tabindex="0" aria-label="The code of the song"></pre></div>
             <p id="loads" class="small" role="status" hidden><span class="dots">Loading the sounds</span></p>
             <p id="fault" role="alert" hidden></p>
+            <form id="ask" data-own autocomplete="off" hidden>
+              <div class="asking">
+                <span class="field">
+                  <input type="text" id="wish" enterkeyhint="send" aria-describedby="asks" />
+                </span>
+                <button class="line" type="submit" id="askit">Change it</button>
+                <button class="line" type="button" id="cease" aria-label="Cancel this change" hidden>Cancel</button>
+              </div>
+              <div class="asked">
+                <p id="asks" role="status"></p>
+                <button class="plain" type="button" id="unmark" hidden>Unmark</button>
+                <span class="steps">
+                  <button class="plain" type="button" id="undo" hidden></button>
+                  <button class="plain" type="button" id="redo" hidden></button>
+                </span>
+              </div>
+            </form>
             <div class="next" aria-hidden="true">
               <ol class="folds">
                 <li>
@@ -190,8 +215,14 @@
               <button type="button" data-mod="back" aria-pressed="false">Backwards</button>
               <button type="button" data-mod="synth" aria-pressed="false">Synth</button>
             </div>
-            <button class="line copy wide" type="button">Copy code</button>
-            <button class="line wide" type="button" data-strudel>Strudel editor</button>
+            <div class="tools">
+              <button class="line copy wide" type="button">Copy code</button>
+              <button class="line wide" type="button" data-strudel>Strudel editor</button>
+              <button class="plain copy phone" type="button">Copy code</button>
+              <button class="plain phone" type="button" data-strudel>Strudel editor</button>
+              <button class="plain" type="button" id="rewrite" aria-haspopup="dialog" hidden>More</button>
+              <button class="plain" type="button" id="details" aria-haspopup="dialog" hidden>Details</button>
+            </div>
           </div>
           <a class="how" href="#wave">How it works</a>
         </div>
@@ -247,10 +278,10 @@
     <footer>
       <p id="about">
         This is a beta. A song you choose goes to the Restrudel server. With the help of a graphics card and a language
-        model in the cloud it turns the marked part into code. The server deletes the song an hour after you last used
-        it, and the code an hour after it was made. This browser keeps a copy of the song for up to an hour, so that a
-        reload does not lose it; the copy goes at the latest the next time you open this page. What you change in the
-        code is gone after a reload, so copy it first.
+        model in the cloud it turns the marked part into code. When you change the code in words, your words and the
+        code on the sheet go to that language model too. The server deletes the song an hour after you last used it, and
+        the code an hour after it was made. This browser keeps the song, its code and what you type into it for up to an
+        hour, so that a reload loses nothing; all of that goes at the latest the next time you open this page.
       </p>
       <p>
         <button class="plain" type="button" id="forget">Delete my song from this device now</button>
@@ -282,6 +313,61 @@
       </div>
       <div id="verse" aria-hidden="true"><div id="lines"></div></div>
     </section>
+    <dialog class="slip" id="wants" aria-labelledby="wantshead">
+      <form method="dialog" autocomplete="off">
+        <h2 id="wantshead" tabindex="-1" autofocus>More</h2>
+        <button class="plain away" type="button">Close</button>
+        <label for="first">What should the code be like?</label>
+        <span class="field"><input type="text" id="first" placeholder="only the melody, as a soft pad" /></span>
+        <fieldset id="ways"><legend>How the notes become code</legend></fieldset>
+        <fieldset id="ears"><legend>Who listens to the song</legend></fieldset>
+        <label for="level">
+          How loud the part is made for the listener:
+          <output id="peak" for="level"></output>
+        </label>
+        <input type="range" id="level" step="1" />
+        <div class="acts">
+          <button class="gold" type="submit">Done</button>
+          <button class="plain" type="button" id="usual">All as usual</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog class="slip" id="anew" aria-labelledby="againhead">
+      <form method="dialog" autocomplete="off">
+        <h2 id="againhead" tabindex="-1" autofocus>Write the code again</h2>
+        <button class="plain away" type="button">Close</button>
+        <p class="small">From the same notes. The code you have now stays one Undo away.</p>
+        <label for="beat">Was the beat heard wrong?</label>
+        <p class="beat">
+          <button class="line" type="button" id="half">Half</button>
+          <span class="field"><input type="number" id="beat" inputmode="numeric" required /></span>
+          <button class="line" type="button" id="twice">Double</button>
+          <span>beats a minute</span>
+        </p>
+        <fieldset id="waysagain"><legend>How the notes become code</legend></fieldset>
+        <div class="acts"><button class="gold" type="submit">Write it again</button></div>
+      </form>
+    </dialog>
+    <dialog class="slip" id="story" aria-labelledby="storyhead">
+      <div>
+        <h2 id="storyhead" tabindex="-1" autofocus>How this code came about</h2>
+        <button class="plain away" type="button">Close</button>
+        <p id="leftout" hidden>The AI’s clean-up was left out this time.</p>
+        <dl id="facts"></dl>
+        <section id="prior">
+          <h3>The code before the AI</h3>
+          <pre tabindex="0" aria-label="The code before the AI"></pre>
+          <button class="line" type="button" id="lay">Put it on the sheet</button>
+        </section>
+        <section id="grid">
+          <h3>The notes, as the AI reads them</h3>
+          <pre tabindex="0" aria-label="The notes, as the AI reads them"></pre>
+        </section>
+        <p class="acts">
+          <a class="plain" id="strudelcc" target="_blank" rel="noreferrer">Open the code in strudel.cc</a>
+        </p>
+      </div>
+    </dialog>
     <dialog id="rack" aria-label="Strudel’s own editor">
       <div class="rackbar">
         <p id="rackwhat">Strudel editor</p>

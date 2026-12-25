@@ -3,8 +3,9 @@
 // the code of a converted song stays when the window is closed.
 //
 // audio: the audio context of the page. now: what stands on the sheet, { title, code }.
-// opens: the window is about to take the editor. closed: gets the text as it stood in the window.
-export function createRack(pen, { audio, now, opens, closed }) {
+// opens: the window is about to take the editor. stands: the editor is there; the page may put
+// something between it and the foot of the window. closed: with true if the editor was there.
+export function createRack(pen, { audio, now, opens, stands, closed }) {
   const $ = (id) => document.getElementById(id);
   const rack = $('rack');
   const box = $('racked');
@@ -44,6 +45,7 @@ export function createRack(pen, { audio, now, opens, closed }) {
     instead = null;
     rack.classList.remove('without');
     say(null);
+    if (view) fit();
     rack.showModal();
     playButton.disabled = !pen.ready();
     $('rackload').hidden = pen.ready();
@@ -54,9 +56,25 @@ export function createRack(pen, { audio, now, opens, closed }) {
     seen = code;
     pen.write(code);
     pen.standIn(box);
+    stands(rack, foot);
     playButton.disabled = false;
     show();
   }
+
+  // The keyboard of a phone lies over the page. The window ends above it, so the line at its foot can be seen.
+  const view = window.visualViewport;
+  const fit = () => {
+    const whole = document.documentElement.clientHeight;
+    const near = Math.abs(view.scale - 1) < 0.01; // not when somebody has zoomed in
+    const under = near ? Math.max(0, Math.round(whole - view.height - view.offsetTop)) : 0;
+    rack.style.setProperty('--over', `${near ? Math.round(view.offsetTop) : 0}px`);
+    rack.style.setProperty('--under', `${under}px`);
+    rack.classList.toggle('keys', under > 100);
+  };
+  for (const kind of ['resize', 'scroll'])
+    view?.addEventListener(kind, () => {
+      if (rack.open) fit();
+    });
 
   const say = (wrong) => {
     foot.textContent = wrong || HELP;
@@ -95,7 +113,7 @@ export function createRack(pen, { audio, now, opens, closed }) {
   rack.addEventListener('close', () => {
     if (rack.open) return;
     starting = false;
-    closed(pen.ready() ? pen.codeNow() : null);
+    closed(pen.ready());
     pen.stop();
     show();
   });

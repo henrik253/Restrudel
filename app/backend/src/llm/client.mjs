@@ -26,7 +26,7 @@ export const measuredLlm = (llm, measure) => ({
   }),
 });
 
-/** @returns {{complete: (system, prompt, {signal}) => Promise<{text, model, source, ran?, usage?, stopReason?}>}} */
+/** @returns {{complete: (system, prompt, {signal, maxTokens}) => Promise<{text, model, source, ran?, usage?, stopReason?}>}} */
 export function createLlmClient(config) {
   const { provider, model, apiKey, timeoutMs } = config.llm;
 
@@ -41,7 +41,7 @@ export function createLlmClient(config) {
   if (apiKey) {
     let client = null;
     return {
-      async complete(system, prompt, { signal } = {}) {
+      async complete(system, prompt, { signal, maxTokens = 2000 } = {}) {
         if (!client) {
           const { default: Anthropic } = await import('@anthropic-ai/sdk');
           client = new Anthropic({ apiKey, timeout: timeoutMs });
@@ -49,7 +49,7 @@ export function createLlmClient(config) {
         const resp = await client.messages.create(
           {
             model,
-            max_tokens: 2000,
+            max_tokens: maxTokens,
             system,
             messages: [{ role: 'user', content: prompt }],
           },

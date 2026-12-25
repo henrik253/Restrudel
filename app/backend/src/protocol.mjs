@@ -9,6 +9,10 @@ export const MSG = {
   // Two forms: a binary frame carrying a client-cut WAV, or a text message
   // referencing an uploaded track ({uploadId, snippet}) — see connection.mjs.
   JOB_CREATE: 'job.create',
+  // Two forms as well. Without `code` the code is written from the notes again:
+  // {prompt?, codegen?, bpmOverride?}. With `code` it is that text which changes,
+  // and `prompt` says how: {code, prompt, marked?: {from, to}}. `marked` is a piece
+  // of it, as places in the text; no line outside of it comes back different.
   JOB_REGENERATE: 'job.regenerate',
   JOB_CANCEL: 'job.cancel',
   JOB_SUBSCRIBE: 'job.subscribe',
@@ -60,6 +64,7 @@ export const ERR = {
   INVALID_WAV: 'invalid_wav',
   SNIPPET_OUT_OF_RANGE: 'snippet_out_of_range',
   PROMPT_TOO_LONG: 'prompt_too_long',
+  CODE_TOO_LONG: 'code_too_long', // the code that is to be changed
   BAD_MESSAGE: 'bad_message',
   JOB_NOT_FOUND: 'job_not_found',
   UPLOAD_NOT_FOUND: 'upload_not_found',
@@ -77,6 +82,7 @@ export const ERR = {
   NOTHING_HEARD: 'nothing_heard', // the model heard no notes in this selection
   LLM_FAILED: 'llm_failed',
   VALIDATION_EXHAUSTED: 'validation_exhausted',
+  CHANGE_FAILED: 'change_failed', // no usable answer to "change this code", which stays as it was
   CODEGEN_FAILED: 'codegen_failed',
   CODEGEN_UNAVAILABLE: 'codegen_unavailable',
   CANCELLED: 'cancelled',

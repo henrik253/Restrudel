@@ -7,10 +7,12 @@
 //
 // Lifecycle: queued -> transcribing -> generating -> done | error.
 // regenerate() re-runs ONLY the LLM stage against the cached events (never
-// re-transcribes) and bumps `revision`.
+// re-transcribes) and bumps `revision`. With the visitor's own code it changes
+// that instead (codegen/edit.mjs).
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { changeCode } from './codegen/edit.mjs';
 import { generateCode, normalizeMode } from './codegen/index.mjs';
 import { NO_EXAMPLES } from './examples.mjs';
 import { cutToWav } from './lib/audio.mjs';
@@ -24,6 +26,9 @@ import { NO_STORE } from './store.mjs';
 const normalizeModel = (m) => (MODEL_CHOICES.includes(m) ? m : DEFAULT_MODEL_CHOICE);
 
 const TERMINAL = new Set(['done', 'error']);
+
+/** What a result says of the way its code was written from the notes. A change in words does not change that. */
+const writingOf = ({ codegen: mode, rawCode, tempoBpm, describeText, meta } = {}) => ({ mode, rawCode, tempoBpm, describeText, meta });
 
 /** A job that was running every time the server died may well be the reason. */
 const MAX_CRASHES = 2;
@@ -117,6 +122,7 @@ export class JobManager extends EventEmitter {
       startedAt: Date.now(),
       finishedAt: null,
       ...wishes,
+      edit: null, // {code, wish, marked}: this revision changes the visitor's code, see regenerate()
       // The answer that this conversion becomes, when it is an example's. Fixed
       // now: after a restart there may be another recording under the same name.
       answerKey: this.examples.keyOf(wishes),
@@ -192,7 +198,12 @@ export class JobManager extends EventEmitter {
     this.sweep();
   }
 
-  regenerate(jobId, { prompt, bpmOverride, codegen, visitor } = {}) {
+  /**
+   * Once more, without the GPU. Without `code` it is written from the notes again.
+   * With `code` that changes, as `prompt` says it, and the notes, the tempo and the
+   * guidance of the first version stay what they are for the next time.
+   */
+  regenerate(jobId, { prompt, bpmOverride, codegen, code, marked, visitor } = {}) {
     const job = this.jobs.get(jobId);
     if (!job) throw Object.assign(new Error('job not found (it may have expired)'), { code: 'job_not_found' });
     if (!TERMINAL.has(job.status)) throw Object.assign(new Error('job is still running'), { code: 'job_busy' });
@@ -200,11 +211,14 @@ export class JobManager extends EventEmitter {
       throw Object.assign(new Error('no cached transcription for this job — convert again'), { code: 'job_not_found' });
     }
     job.revision += 1;
-    if (prompt !== undefined) job.prompt = prompt;
-    // Switching codegen mode re-runs only this stage against cached events —
-    // comparing the three paths costs no GPU time.
-    if (codegen !== undefined) job.codegen = normalizeMode(codegen);
-    if (Number.isFinite(bpmOverride) && bpmOverride >= 40 && bpmOverride <= 260) job.tempoBpm = Math.round(bpmOverride);
+    job.edit = code === undefined ? null : { code, wish: prompt, marked: marked ? { from: marked.from, to: marked.to } : null };
+    if (!job.edit) {
+      if (prompt !== undefined) job.prompt = prompt;
+      // Switching codegen mode re-runs only this stage against cached events —
+      // comparing the three paths costs no GPU time.
+      if (codegen !== undefined) job.codegen = normalizeMode(codegen);
+      if (Number.isFinite(bpmOverride) && bpmOverride >= 40 && bpmOverride <= 260) job.tempoBpm = Math.round(bpmOverride);
+    }
     job.error = null;
     job.startedAt = Date.now();
     job.finishedAt = null;
@@ -286,20 +300,21 @@ export class JobManager extends EventEmitter {
   }
 
   async #generate(job) {
-    this.#update(job, 'generating', 'writing Strudel code …');
+    this.#update(job, 'generating', job.edit ? 'changing the code …' : 'writing Strudel code …');
     const t0 = Date.now();
     const measure = this.#measure(job);
-    const g = await generateCode({
-      mode: job.codegen,
+    const work = {
       events: job.events,
       tempoBpm: job.tempoBpm,
-      userPrompt: job.prompt,
       config: this.config,
       llm: measuredLlm(this.llm, measure),
       signal: job.abort.signal,
       onProgress: (message, extra) => this.#update(job, 'generating', message, extra),
       measure,
-    });
+    };
+    const g = job.edit
+      ? { ...writingOf(job.result ?? undefined), ...await changeCode({ ...work, ...job.edit }) }
+      : await generateCode({ ...work, mode: job.codegen, userPrompt: job.prompt });
     job.timings.generateMs = Date.now() - t0;
     job.result = {
       revision: job.revision,
@@ -314,6 +329,8 @@ export class JobManager extends EventEmitter {
       attempts: g.attempts,
       llm: g.llm,
       meta: g.meta,
+      // {wish}: how the code before became this one. Not there when it was written from the notes.
+      change: g.change,
       transcriber: job.transcriberMeta
         ? {
             adapter: job.transcriberMeta.adapter,
@@ -328,10 +345,10 @@ export class JobManager extends EventEmitter {
     job.status = 'done';
     job.message = null;
     this.#finish(job, { result: job.result });
-    this.log?.info(
-      `job ${job.id} r${job.revision} done via ${g.mode} (${job.timings.generateMs} ms)`
-      + (g.meta?.polishSkipped ? ` — polish skipped: ${g.meta.polishSkipped}` : ''),
-    );
+    this.log?.info(job.edit
+      ? `job ${job.id} r${job.revision} changed as the visitor wished (${job.timings.generateMs} ms, ${g.attempts} attempts)`
+      : `job ${job.id} r${job.revision} done via ${g.mode} (${job.timings.generateMs} ms)`
+        + (g.meta?.polishSkipped ? ` — polish skipped: ${g.meta.polishSkipped}` : ''));
     this.examples.keep(job);
   }
 
@@ -378,7 +395,7 @@ export class JobManager extends EventEmitter {
   }
 
   /** Over, well or not: write it down, with one row for the time the visitor has waited. */
-  #finish(job, parts, step = job.revision === 1 ? 'conversion' : 'rewrite') {
+  #finish(job, parts, step = job.revision === 1 ? 'conversion' : job.edit ? 'change' : 'rewrite') {
     job.finishedAt = Date.now();
     this.store.saveJob(job, parts);
     this.store.addStep({

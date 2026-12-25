@@ -137,6 +137,7 @@ export function loadConfig(env = process.env) {
       maxSnippetSec: 10,
       snippetToleranceSec: 0.05,
       maxPromptChars: 2000,
+      maxCodeChars: 20_000, // code that a visitor wants changed; the converter writes about 1000
       // How much may be used, see limits.mjs. LIMITS=off is for development.
       enabled: env.LIMITS !== 'off',
       conversionsPerHour: int(env.LIMIT_CONVERSIONS_PER_HOUR, 20), // one visitor

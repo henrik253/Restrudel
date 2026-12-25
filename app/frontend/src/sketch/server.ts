@@ -7,14 +7,17 @@ import { Conversion, type ConversionState } from '../lib/conversion.ts';
 import { sentenceFor, type Fault } from '../lib/errors.ts';
 import { isWorking } from '../lib/jobstate.ts';
 import type { Part } from '../lib/keep.ts';
+import { codeOf, redoes, undoes } from '../lib/versions.ts';
 import { DEFAULT_PEAK_DB } from '../lib/wav.ts';
-import type { Converter, ConverterState, Piece } from './converter.ts';
+import type { JobResultMsg } from '../protocol.ts';
+import type { Choices, Converter, ConverterState, Piece } from './converter.ts';
+import { detailsOf, type Details } from './details.ts';
 import { drawn, played } from './score.ts';
 
 const STEPS = { cutting: 0, transcribing: 1, generating: 2 } as const;
 const percent = (x: number) => `${Math.round(100 * x)} %`;
 
-/** On this page one marks a part, and there is no line for extra wishes. */
+/** On this page one marks a part. */
 const WORDS: Record<string, string> = {
   nothing_heard: 'No clear notes in this part. Try another one.',
   transcriber_failed: 'No clear notes in this part. Try another one.',
@@ -28,9 +31,27 @@ const WORDS: Record<string, string> = {
   request_lost: 'The connection broke off before the server had your part. Try it again.',
   job_not_found: 'The server has forgotten this conversion. Try it again.',
   upload_not_found: 'The server has forgotten this song. Choose the file again.',
+  job_busy: 'Something of yours is still being made. Try it again when that is done.',
+  prompt_too_long: 'Your wish is too long. Say it in fewer words.',
+  disconnected: 'There is no connection to the server. Try it again in a moment.',
+  wish_lost: 'The connection broke off before the server had your wish. Try it again.',
 };
-const inWords = (fault: Fault) =>
-  WORDS[fault.code] ?? sentenceFor(fault) ?? `Something went wrong. ${fault.message}`.trim();
+/** The same when it is about the code on the sheet: nothing has happened to it, and that is what one wants to know. */
+const WITH_CODE: Record<string, string> = {
+  llm_failed: 'The AI could not be reached, so your code is as it was. Try it again.',
+  interrupted: 'The server broke off in the middle, so your code is as it was. Try it again.',
+  validation_exhausted: 'No code that plays came out of it, so yours is as it was. Try it again, or another way.',
+  codegen_failed: 'No code that plays came out of it, so yours is as it was. Try it again, or another way.',
+  job_not_found: 'The server keeps a song for an hour and has forgotten this one. Your code is still here, so copy it.',
+};
+const inWords = (fault: Fault, withCode: boolean) =>
+  (withCode ? WITH_CODE[fault.code] : undefined) ??
+  WORDS[fault.code] ??
+  sentenceFor(fault) ??
+  `Something went wrong. ${fault.message}`.trim();
+
+/** Is this job the one whose code lies on the sheet? */
+const onSheet = ({ jobId, result }: ConversionState['job']) => result !== null && result.jobId === jobId;
 
 /** What is awaited while none of the three steps is running. */
 function awaited({ job, track, repairing, preparing }: ConversionState): string | null {
@@ -57,8 +78,9 @@ export class Server implements Converter {
   private own: Fault | null = null;
   private lastFault: Fault | null = null;
   private problem: { text: string } | null = null;
-  private lastResult: ConversionState['job']['result'] = null;
   private piece: Piece | null = null;
+  private explained: JobResultMsg | null = null;
+  private details: Details | null = null;
   private listeners: (() => void)[] = [];
 
   constructor(conversion = new Conversion()) {
@@ -70,6 +92,9 @@ export class Server implements Converter {
   }
   get longest() {
     return this.conversion.getState().job.hello?.limits.maxSnippetSec ?? 10;
+  }
+  get longestWish() {
+    return this.conversion.getState().job.hello?.limits.maxPromptChars;
   }
 
   open = () => {
@@ -84,15 +109,16 @@ export class Server implements Converter {
     this.conversion.pick(file, known);
   };
 
-  convert = (part: Part, sound: AudioBuffer) => {
+  convert = (part: Part, sound: AudioBuffer, { wish, way, model, level }: Choices = {}) => {
     this.own = null;
     this.asked = this.starting = part;
     void this.conversion
       .convert({
         selection: part,
-        codegen: 'm2s+polish',
-        model: 'auto',
-        peakDb: DEFAULT_PEAK_DB,
+        prompt: wish,
+        codegen: way ?? 'm2s+polish',
+        model: model ?? 'auto',
+        peakDb: level ?? DEFAULT_PEAK_DB,
         audioBuffer: sound,
         maxWavBytes: this.conversion.getState().job.hello?.limits.maxWavBytes ?? 700_000,
       })
@@ -106,6 +132,21 @@ export class Server implements Converter {
 
   stop = () => this.conversion.cancel();
 
+  type = (code: string) => this.conversion.type(code);
+  undo = () => this.conversion.undo();
+  redo = () => this.conversion.redo();
+  put = (name: string, code: string) => this.conversion.put(name, code);
+
+  change = (wish: string, marked?: { from: number; to: number }) => {
+    this.own = null;
+    this.conversion.change(wish, marked);
+  };
+
+  rewrite = ({ bpm, way }: Parameters<NonNullable<Converter['rewrite']>>[0]) => {
+    this.own = null;
+    if (!isWorking(this.conversion.getState().job)) this.conversion.regenerate({ bpmOverride: bpm, codegen: way });
+  };
+
   forget = async (every = false) => {
     this.own = this.asked = this.starting = null;
     if (every) await this.conversion.forgetEverySong();
@@ -114,8 +155,10 @@ export class Server implements Converter {
 
   getState = (): ConverterState => {
     const state = this.conversion.getState();
-    const { job, track, repairing, preparing } = state;
-    const working = isWorking(job) || almostOver(job) || repairing || preparing || this.starting !== null;
+    const { job, track, sheet, repairing, preparing } = state;
+    const busy = isWorking(job) || almostOver(job);
+    const changing = busy && onSheet(job);
+    const working = (busy && !changing) || repairing || preparing || this.starting !== null;
     const said = awaited(state);
     const step = preparing ? 0 : said ? null : (STEPS[job.status as keyof typeof STEPS] ?? null);
     return {
@@ -123,12 +166,19 @@ export class Server implements Converter {
       file: track.file,
       sending: track.progress,
       working,
+      changing,
       part: this.asked ?? (job.jobId ? this.conversion.partOf(job.jobId) : null),
       marked: markedIn(track.uploadId),
       step: working ? step : null,
-      said,
-      problem: this.problemOf(this.own ?? (repairing ? null : job.error)),
+      said: changing ? (sheet?.wish ? 'Changing the code' : 'Writing the code once more') : said,
+      problem: this.problemOf(this.own ?? (repairing ? null : job.error), onSheet(job)),
       piece: this.pieceOf(job.result),
+      code: sheet && codeOf(sheet.history),
+      undo: sheet && undoes(sheet.history),
+      redo: sheet && redoes(sheet.history),
+      words: job.hello?.limits.maxCodeChars !== undefined,
+      wish: sheet?.wish ?? null,
+      details: this.detailsOf(job.result),
       stage: job.restoring
         ? 'restoring'
         : job.pendingRequestId
@@ -151,37 +201,45 @@ export class Server implements Converter {
   }
 
   /** One object for one problem: the page shows every problem once. */
-  private problemOf(fault: Fault | null) {
+  private problemOf(fault: Fault | null, withCode: boolean) {
     // The visitor has pressed "Stop" and knows it.
     const shown = fault?.code === 'cancelled' ? null : fault;
     if (shown !== this.lastFault) {
       this.lastFault = shown;
-      this.problem = shown && { text: inWords(shown) };
+      this.problem = shown && { text: inWords(shown, withCode) };
     }
     return this.problem;
   }
 
-  private pieceOf(result: ConversionState['job']['result']) {
-    if (result !== this.lastResult) {
-      this.lastResult = result;
-      // After a reconnect the server says it once more: what was typed into the code stays.
-      if (result && this.piece?.id === `${result.jobId}/${result.revision}`) return this.piece;
-      this.piece = null;
-      if (result) {
-        const { jobId, revision, events, tempoBpm, code } = result;
-        const end = Math.max(1, ...events.map((e) => e.onset + e.duration));
-        const part = this.conversion.partOf(jobId) ?? { start: 0, end };
-        this.piece = {
-          id: `${jobId}/${revision}`,
-          part,
-          drawn: drawn(events, tempoBpm),
-          heard: played(events, part.end - part.start, tempoBpm),
-          code,
-          written: null,
-          ready: result.madeAt !== undefined,
-        };
-      }
-    }
+  /**
+   * One object for one conversion. When its code is changed or written again the
+   * notes stay what they are, and so do the picture and the music. Only another
+   * tempo puts them on another grid.
+   */
+  private pieceOf(result: JobResultMsg | null) {
+    if (!result) return (this.piece = null);
+    const { jobId, events, tempoBpm, madeAt } = result;
+    const id = `${jobId}/${tempoBpm}`;
+    if (this.piece?.id === id) return this.piece;
+    const end = Math.max(1, ...events.map((e) => e.onset + e.duration));
+    const part = this.conversion.partOf(jobId) ?? { start: 0, end };
+    this.piece = {
+      id,
+      job: jobId,
+      part,
+      drawn: drawn(events, tempoBpm),
+      heard: played(events, part.end - part.start, tempoBpm),
+      written: null,
+      ready: madeAt !== undefined,
+    };
     return this.piece;
+  }
+
+  private detailsOf(result: JobResultMsg | null) {
+    if (result !== this.explained) {
+      this.explained = result;
+      this.details = result && detailsOf(result);
+    }
+    return this.details;
   }
 }

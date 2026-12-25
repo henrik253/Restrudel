@@ -427,7 +427,8 @@ footer p {
 }
 
 .playing header :is(a, a small, .wide),
-.playing :is(.corners button, #title, #meter, #only, .folding h2, .folding .folds, #halt) {
+.playing :is(.corners button, #title, #meter, #only, .folding h2, .folding .folds, #halt),
+.playing :is(.asked, .tools) {
   text-shadow:
     0 0 3px var(--paper),
     0 0 3px var(--paper),
@@ -662,8 +663,6 @@ footer p {
 
 .corners > span {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
 }
 
 .corners button {
@@ -918,7 +917,8 @@ footer p {
   order: 3;
 }
 
-.code > .chips {
+.code > .chips,
+#ask {
   order: 5;
 }
 
@@ -927,9 +927,13 @@ footer p {
   margin-top: 17px;
 }
 
+.tools {
+  order: 7;
+}
+
 @media not all and (min-width: 1000px) and (min-height: 560px) {
   #bench:not([data-step='home']) :is(.tries, .how),
-  #bench:not([data-step='play']) :is(.sheet, .chips, #fault, #loads) {
+  #bench:not([data-step='play']) :is(.sheet, .chips, .tools, #ask, #fault, #loads) {
     display: none;
   }
 }
@@ -1000,6 +1004,251 @@ pre.long {
 mark {
   background: none;
   color: var(--red);
+}
+
+/* while the code is being changed one can read it, but not type into it */
+.held {
+  opacity: 0.8;
+  transition: opacity 0.34s;
+}
+
+/* A stroke behind the text (strokes.js): the highlighter over what is different, and a blue pencil over the piece that
+   somebody has marked. */
+.strokes {
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.strokes span {
+  position: absolute;
+  border-radius: 3px 7px 4px 8px / 55% 45% 60% 40%;
+}
+
+.news span {
+  background: linear-gradient(
+    94deg,
+    rgba(247, 207, 44, 0.42),
+    rgba(247, 207, 44, 0.68) 9px calc(100% - 9px),
+    rgba(247, 207, 44, 0.5)
+  );
+  transform: rotate(-0.3deg) skewX(-9deg);
+}
+
+.pencil span {
+  background: repeating-linear-gradient(118deg, rgba(63, 120, 173, 0.42) 0 2px, rgba(63, 120, 173, 0.16) 2px 4.5px);
+}
+
+/* the line below the code: there one says in words what should be different */
+#ask {
+  position: relative;
+  margin: 18px -2px 0;
+  text-align: left;
+  font-size: 17px;
+}
+
+#ask.empty,
+.wordless .asking {
+  display: none;
+}
+
+.asking {
+  display: flex;
+  gap: 21px;
+}
+
+.field {
+  position: relative;
+  z-index: 0;
+  flex: 1;
+  min-width: 0;
+}
+
+.field::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -4px -7px;
+  background: var(--box) center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+
+.field::after {
+  content: '';
+  position: absolute;
+  z-index: -2;
+  inset: 0 -2px;
+  background: rgba(252, 251, 247, 0.92);
+}
+
+#wish {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  /* the lines of the frame stand further in when the field is wide */
+  padding: 3px max(10px, 4%) 6px;
+  /* below 16 px an iPhone enlarges the whole page as soon as somebody writes here */
+  font-size: 16px;
+  border: 0;
+  border-radius: 0;
+  appearance: none;
+  background: none;
+}
+
+#wish::placeholder {
+  color: #5f646c;
+  opacity: 1;
+}
+
+#wish:read-only {
+  color: var(--lead);
+}
+
+#ask .line {
+  min-height: 46px;
+  padding: 5px 12px 7px;
+}
+
+#askit[disabled] {
+  color: #6d7480;
+  cursor: default;
+}
+
+#wish:focus-visible {
+  outline-offset: 3px;
+}
+
+.asked {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 11px;
+  min-height: 44px;
+  padding-top: 5px;
+  font-size: 15px;
+  line-height: 1.3;
+  color: var(--lead);
+}
+
+.playing :is(.asked, .tools)::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 4px -8px 0;
+  background: rgba(243, 241, 235, 0.86);
+}
+
+#asks {
+  flex: 1 1 118px;
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  display: flex;
+  gap: 13px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+#asks.wrong {
+  flex-basis: 100%;
+  color: var(--red);
+}
+
+.asked .plain {
+  flex: 0 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.asked .plain[disabled] {
+  color: #6d7480;
+  cursor: default;
+}
+
+/* slower and faster, beside Play */
+#tempo {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+}
+
+#tempo::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -6px -8px;
+  background: var(--box) center / 100% 100% no-repeat;
+  opacity: 0.72;
+  pointer-events: none;
+}
+
+.playing #tempo::after {
+  content: '';
+  position: absolute;
+  z-index: -2;
+  inset: -4px -6px;
+  background: rgba(243, 241, 235, 0.82);
+}
+
+#tempo button {
+  width: 46px;
+  min-height: 52px;
+  padding: 0 0 4px;
+  font-size: 27px;
+  line-height: 1;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+#tempo button:hover {
+  color: #28508a;
+}
+
+#tempo button[disabled] {
+  color: #8a93a0;
+  cursor: default;
+}
+
+#tempo p {
+  min-width: 84px;
+  line-height: 1.05;
+  text-align: center;
+}
+
+#bpm {
+  display: block;
+  font-size: 21px;
+  font-variant-numeric: tabular-nums;
+}
+
+#tempo small {
+  display: block;
+  font-size: 13px;
+  color: var(--lead);
+}
+
+/* what one does with the code, one quiet line */
+.tools {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 5px;
+  margin-top: 8px;
+  font-size: 16px;
 }
 
 .fresh {
@@ -1245,6 +1494,18 @@ mark {
   font-size: 17px;
   line-height: 1.3;
   margin-top: 5px;
+}
+
+#goes {
+  margin-top: 13px;
+  line-height: 1.3;
+}
+
+/* "More" also says what is not as usual */
+#more {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .folding {
@@ -1549,8 +1810,7 @@ mark {
     grid-column: 2;
     grid-row: 1;
   }
-  #bench:is([data-step='pick'], [data-step='fold'])
-    :is(.sheet, .chips, .copy.wide, [data-strudel].wide, #fault, #loads),
+  #bench:is([data-step='pick'], [data-step='fold']) :is(.sheet, .chips, .tools, #ask, #fault, #loads),
   #bench .folding .folds {
     display: none;
   }
@@ -1628,17 +1888,38 @@ mark {
     padding: 5px 13px 7px;
     flex: 1;
   }
-  #bench .copy.wide {
-    order: 6;
-    margin: 18px 6px 3px;
-    min-height: 48px;
-    font-size: 19px;
+  #ask {
+    margin: 17px 6px 0;
+    font-size: 18px;
   }
-  #bench [data-strudel].wide {
-    order: 7;
-    margin: 10px 6px 3px;
-    min-height: 48px;
-    font-size: 19px;
+  .asking {
+    flex-wrap: wrap;
+    gap: 15px 23px;
+  }
+  .field {
+    flex-basis: 230px;
+  }
+  #ask .line {
+    flex: 0 1 auto;
+  }
+  #wish,
+  .asked {
+    font-size: 17px;
+  }
+  .playing :is(.asked, .tools)::before {
+    display: none;
+  }
+  .tools {
+    gap: 5px 21px;
+    margin: 12px 6px 0;
+    font-size: 17px;
+  }
+  .tools .line {
+    flex: 1 1 calc(50% - 11px);
+    min-height: 46px;
+    margin-block: 6px;
+    padding: 5px 13px 7px;
+    font-size: 18px;
   }
   .playing .code :is(.line, .chips button)::after {
     display: none;
@@ -1655,6 +1936,10 @@ mark {
     left: -8px;
     right: -8px;
     font-size: 18px;
+  }
+  .corners > span {
+    flex-direction: column;
+    align-items: flex-start;
   }
   #bench h1 {
     font-size: clamp(34px, 3.35vw, 58px);
@@ -1742,6 +2027,10 @@ mark {
   .pick b {
     font-size: 14px;
   }
+  .tools .line {
+    padding-inline: 7px;
+    font-size: 16px;
+  }
 }
 
 @media (min-width: 1000px) and (min-height: 860px) {
@@ -1784,6 +2073,16 @@ mark {
   .chips button {
     padding: 5px 11px;
   }
+  .tools {
+    gap: 0;
+    margin-inline: -8px;
+  }
+  .playing .tools::before {
+    inset-inline: 0;
+  }
+  #only {
+    font-size: 14px;
+  }
   .acts {
     gap: 13px;
   }
@@ -1814,6 +2113,12 @@ mark {
   }
 }
 
+@media (max-width: 339px) {
+  .tools {
+    font-size: 15px;
+  }
+}
+
 @media (max-height: 620px) and (max-width: 559px) {
   .rose {
     width: 47px;
@@ -1834,6 +2139,35 @@ mark {
   }
   #strip {
     height: 63px;
+  }
+  /* a small phone: everything one needs, and the drawing gets what is left */
+  .mine .room {
+    min-height: 55px;
+  }
+  #only {
+    display: none;
+  }
+  #title {
+    font-size: 23px;
+  }
+  #which {
+    margin-top: 8px;
+  }
+  .mine pre {
+    max-height: 96px;
+  }
+  .mine .sheet {
+    min-height: 90px;
+    margin-top: 11px;
+  }
+  #ask {
+    margin-top: 14px;
+  }
+  .mine .acts {
+    margin-top: 9px;
+  }
+  .mine .tools {
+    margin-top: 3px;
   }
 }
 
@@ -1960,6 +2294,45 @@ mark {
   .sheet {
     min-height: 76px;
   }
+  /* with a song of one's own there is more on the right, so the music goes to the left, below the drawing */
+  .mine #which,
+  .mine .now > .acts {
+    position: absolute;
+    grid-area: auto;
+    left: 34px;
+    bottom: 17px;
+    width: calc(50% - 44px);
+    margin: 0;
+  }
+  .mine #which {
+    bottom: 76px;
+  }
+  .mine[data-step='play'] .room {
+    margin-bottom: 112px;
+  }
+  .mine .sheet {
+    margin-top: 19px;
+  }
+  .mine pre {
+    max-height: calc(100svh - 242px);
+  }
+  #only {
+    display: none;
+  }
+  #ask {
+    margin-top: 14px;
+    font-size: 16px;
+  }
+  .asked {
+    min-height: 34px;
+  }
+  .tools {
+    margin-top: 0;
+    font-size: 15px;
+  }
+  #tempo button {
+    min-height: 44px;
+  }
   .now > .acts {
     margin-top: 11px;
   }
@@ -2011,10 +2384,195 @@ mark {
   }
 }
 
+/* a slip of paper: what stands behind "More" and "Details" (slips.js) */
+.slip {
+  width: min(610px, 100vw - 2 * var(--edge) - 16px);
+  max-height: min(720px, 100dvh - 2 * var(--edge) - 16px);
+  margin: auto;
+  padding: 0;
+  border: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 18px;
+  line-height: 1.35;
+  box-shadow:
+    0 2px 3px rgba(40, 50, 64, 0.34),
+    0 34px 55px -21px rgba(40, 50, 64, 0.5);
+}
+
+.slip::backdrop {
+  background: rgba(70, 78, 68, 0.55);
+}
+
+.slip > * {
+  position: relative;
+  padding: 21px 26px 26px;
+}
+
+.slip h2 {
+  margin-right: 89px;
+  font-size: 28px;
+}
+
+.slip h3 {
+  margin-top: 21px;
+  font-size: 18px;
+  font-weight: 400;
+}
+
+.slip .away {
+  position: absolute;
+  top: 13px;
+  right: 18px;
+  font-size: 17px;
+}
+
+.slip label {
+  display: block;
+  margin-top: 17px;
+}
+
+.slip .field {
+  display: block;
+  margin: 13px 7px 0;
+}
+
+.slip .field input {
+  display: block;
+  width: 100%;
+  min-height: 46px;
+  padding: 3px max(10px, 4%) 6px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+}
+
+.slip input::placeholder {
+  color: #5f646c;
+  opacity: 1;
+}
+
+.slip input:focus-visible {
+  outline-offset: 3px;
+}
+
+.slip fieldset {
+  min-width: 0;
+  margin-top: 21px;
+  padding: 0;
+  border: 0;
+}
+
+.slip fieldset label {
+  display: flex;
+  gap: 11px;
+  align-items: baseline;
+  margin: 0;
+  padding: 7px 0;
+  cursor: pointer;
+}
+
+.slip fieldset small {
+  display: block;
+  font-size: 16px;
+  color: var(--lead);
+}
+
+.slip :is([type='radio'], [type='range']) {
+  accent-color: var(--ink);
+}
+
+.slip [type='radio'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  transform: translateY(3px);
+}
+
+.slip [type='range'] {
+  width: 100%;
+  min-height: 44px;
+}
+
+.slip .acts {
+  align-items: center;
+  margin-top: 21px;
+  font-size: 18px;
+}
+
+.beat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 15px 21px;
+  margin: 13px 7px 0;
+}
+
+.slip .beat .field {
+  flex: none;
+  width: 89px;
+  margin: 0;
+}
+
+.beat .line {
+  min-height: 46px;
+  padding: 5px 15px 7px;
+}
+
+#facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 5px 17px;
+  margin-top: 17px;
+}
+
+#facts dt {
+  color: var(--lead);
+}
+
+#facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+#leftout {
+  margin-top: 13px;
+  color: var(--red);
+}
+
+.slip pre {
+  max-height: 210px;
+  margin: 8px 0 17px;
+  padding: 11px 13px;
+  font-size: 15px;
+  line-height: 1.5;
+  background: rgba(226, 231, 229, 0.96);
+}
+
+@media (max-width: 559px) {
+  .slip > * {
+    padding: 17px 18px 21px;
+  }
+  .slip .away {
+    top: 8px;
+    right: 10px;
+  }
+  #facts {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+  #facts dd {
+    margin-bottom: 8px;
+  }
+}
+
 /* Strudel’s own editor, on a sheet pulled over the page. Only loaded when it is asked for. */
 #rack {
   position: fixed;
-  inset: var(--edge);
+  /* rack.js: so much of the page lies under the keyboard of a phone, or above what one sees */
+  inset: calc(var(--edge) + var(--over, 0px)) var(--edge) calc(var(--edge) + var(--under, 0px));
   width: auto;
   max-width: none;
   max-height: none;
@@ -2101,7 +2659,8 @@ mark {
   display: flex;
 }
 
-.sheet.typed pre {
+.sheet.typed pre,
+.sheet:not(.typed) .pen {
   display: none;
 }
 
@@ -2146,8 +2705,23 @@ mark {
   overflow-x: auto;
 }
 
-#rack.without .rackfoot {
+#rack.without .rackfoot,
+#rack.asks .rackfoot:not(.wrong) {
   display: none;
+}
+
+/* the line below the code, when the code stands in this window */
+#rack #ask {
+  margin: 14px 20px max(8px, env(safe-area-inset-bottom));
+}
+
+/* with the keyboard open every line of the code counts */
+#rack.keys .rackbar {
+  padding-block: 5px 3px;
+}
+
+#rack.keys #ask {
+  margin-block: 9px 3px;
 }
 
 .rackfoot {

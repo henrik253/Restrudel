@@ -93,6 +93,20 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
     return null;
   }
 
+  /** "Change this code" (codegen/edit.mjs): is it all there, and is `marked` a piece of it? */
+  function validateChange({ code, prompt, marked }) {
+    const wrong = (message) => ({ code: ERR.BAD_MESSAGE, message });
+    if (typeof code !== 'string' || !code.trim()) return wrong('code has to be the text that is to be changed');
+    if (code.length > config.limits.maxCodeChars) {
+      return { code: ERR.CODE_TOO_LONG, message: `code exceeds ${config.limits.maxCodeChars} characters` };
+    }
+    if (typeof prompt !== 'string' || !prompt.trim()) return wrong('prompt has to say what is to be different in the code');
+    if (marked === undefined) return null;
+    const { from, to } = marked ?? {};
+    const isPiece = Number.isInteger(from) && Number.isInteger(to) && from >= 0 && to <= code.length && code.slice(from, to).trim();
+    return isPiece ? null : wrong('marked has to be a piece of the code: {from, to}');
+  }
+
   /** Refuse the request when there is no room for a job or the visitor has had enough. */
   function refused(ws, visitor, what, ids) {
     // An example that is converted already takes nobody's place.
@@ -113,6 +127,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
         minSnippetSec: config.limits.minSnippetSec,
         maxSnippetSec: config.limits.maxSnippetSec,
         maxPromptChars: config.limits.maxPromptChars,
+        maxCodeChars: config.limits.maxCodeChars,
       },
     });
 
@@ -232,10 +247,12 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
         if (typeof msg.prompt === 'string' && msg.prompt.length > config.limits.maxPromptChars) {
           return send(ws, { type: MSG.JOB_ERROR, requestId, jobId, code: ERR.PROMPT_TOO_LONG, message: `prompt exceeds ${config.limits.maxPromptChars} characters` });
         }
+        const changeProblem = msg.code === undefined ? null : validateChange(msg);
+        if (changeProblem) return send(ws, { type: MSG.JOB_ERROR, requestId, jobId, ...changeProblem });
         if (refused(ws, state.visitor, 'regenerate', { requestId, jobId })) return;
         try {
           const job = jobManager.regenerate(jobId, {
-            prompt: msg.prompt, bpmOverride: msg.bpmOverride, codegen: msg.codegen, visitor: state.visitor,
+            prompt: msg.prompt, bpmOverride: msg.bpmOverride, codegen: msg.codegen, code: msg.code, marked: msg.marked, visitor: state.visitor,
           });
           state.activeJobId = job.id;
           subscribe(ws, job.id);
