@@ -151,6 +151,10 @@ the other way round.
   before and after it.
 - `../../public/sketch/thumbs.webp` holds the small figures of the examples.
   Make it again when the figures change.
+- `../../public/card.jpg` is what others see when somebody sends the address: this
+  page at 1200 x 630 while Für Elise plays on the whole sheet, with a slip of paper
+  for the name. `icon.svg`, and `icon.png` for the home screen of a phone, are a
+  flower with seven petals.
 - The files are formatted with Prettier; the settings are in
   `../../.prettierrc.json`. In `app/frontend`:
   `npx prettier@3 --write index.html "src/sketch/*.{js,ts,css}"`.

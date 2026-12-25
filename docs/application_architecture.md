@@ -112,6 +112,10 @@ user-facing).
   this project — the renderer *is* the target runtime.
 
 ### Frontend (`app/frontend/`, React + Vite)
+Since December 2026 the start page is another one, in plain JavaScript on a sheet of
+paper (`src/sketch/`, roadmap A14, A17 and A20). What follows describes the React
+page, now at `/classic.html`; the rules in `src/lib/` belong to both.
+
 - Upload → decoded waveform via **wavesurfer.js** with a draggable/resizable
   region (snap-to-beat once the tempo estimate exists is a nice v1.1).
 - **Upload flow (implemented 2026-07-24, roadmap A8):** the full song is sent

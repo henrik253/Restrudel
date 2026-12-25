@@ -6,7 +6,8 @@ editable Strudel code in an embedded REPL. Design:
 
 ```
 app/
-├─ frontend/   React + Vite + TypeScript SPA (waveform selection, progress, REPL)
+├─ frontend/   Vite, two pages: the start page on paper (plain JS), and the
+│              earlier one at /classic.html (React)
 └─ backend/    Node (plain ESM) WebSocket server (jobs, transcription, LLM codegen)
 ```
 
@@ -142,6 +143,10 @@ progress UI.
 
 ## Frontend
 
+- Two pages with one set of rules, `src/lib/`: what is sent, what survives a
+  reload, whose answer counts. `index.html` is the start page, plain JavaScript on
+  a sheet of paper: [src/sketch/](frontend/src/sketch/README.md). `classic.html` is
+  the earlier page in React; how it does things is described here.
 - The song is decoded in the browser (wavesurfer) for the waveform and the
   preview, and uploaded once, so every further selection is only a time range.
   The backend cuts it and deletes the song after an hour. While the upload is

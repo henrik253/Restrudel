@@ -59,7 +59,7 @@ either install both (see `app/README.md`) or pick "raw" in the Convert panel.
 | steps file | what it shows |
 | --- | --- |
 | `smoke` | the whole way: choose a file → convert → result |
-| `example` | an example: the first conversion goes through the fake GPU, and from then on its answer opens at once, without an upload, with the GPU broken. Another part of it is a normal conversion |
+| `example` | an example: the first conversion goes through the fake GPU, and from then on its answer opens at once, without an upload, with the GPU broken. Strudel's editor is there before the button is pressed. After a reload nobody can convert a part before the waveform shows which one is marked |
 | `reload-uploading` | reload while the song is still going up (the uplink is throttled) |
 | `reload-cutting` | reload while the server is cutting |
 | `reload-transcribing` | reload while the model works |

@@ -10,6 +10,8 @@
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
+    "@fontsource/gidole": "^6.0.0",
+    "@fontsource/share-tech-mono": "^6.0.0",
     "@strudel/repl": "^1.2.6",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

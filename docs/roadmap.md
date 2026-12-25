@@ -153,8 +153,12 @@ songs use — the evidence that drives generation.
       `render_browser.mjs` not needed.
 - [x] Renders from the **same pattern string** used for labels (guarantees alignment).
 - [x] Output standardized: 16 kHz mono WAV (matches the AMT front end).
-- [ ] Remaining gap: AudioWorklet FX (crush/distort/coarse) don't load under
-      `node-web-audio-api` yet — songs using them are skipped by the validity gate.
+- [ ] Remaining gap: what the renderer cannot play it leaves out, and it still ends
+      with 0. That is every note with an AudioWorklet sound or effect (`supersaw`,
+      `pulse`, `distort`, `shape`, `crush`, `coarse`, `phaser`, `tremolo`: they don't
+      load under `node-web-audio-api` yet), and every sample name that the loaded
+      banks do not have. The validity gate drops only songs that are silent as a
+      whole, so the labels of these notes stay. Counted in A18.
 
 ## Phase 4 — Synthetic data generation  ✅ DONE (500 sampled + 500 enhanced)
 **Outcome:** the actual training corpus of aligned triples — the data YourMT3+
@@ -476,7 +480,8 @@ Work packages, in dependency order:
   - [ ] Deploy: upload the base checkpoint to the RunPod network volume as
         `base-2024/` **with its `model.json`** (released exp_id + project
         "2024" — see `app/gpu-worker/README.md`) and push the rebuilt worker
-        image.
+        image. Until then the backend copes by itself (2026-12-25): a worker
+        that does not know `auto` gets the fine-tuned checkpoint's name instead.
 - [x] **A8 — Upload-flow rework: backend-side snippet cutting** (done
       2026-07-24; supersedes A3's client-side slicing):
   - [x] Full song uploads to the backend **immediately on file select** via
@@ -670,8 +675,7 @@ Work packages, in dependency order:
         fades in, one that has scrolled behind the header, and one line of code
         at the edge of its box (4.46:1, the limit is 4.5:1).
   - [x] Next: the working screens (upload, marking, the real conversion) on this
-        page: A17. It stays a test page, not a replacement; `index.html` is the
-        app.
+        page: A17. It is the start page since A20.
 
 - [x] **A15 — The right level for the model** (pull request 15 from July 2026,
       brought onto today's code 2026-12-25; active on the server after the next
@@ -753,8 +757,11 @@ Work packages, in dependency order:
         on the page, and the GPU got the snippet once. And 50 deliberate breaks
         of the code, each one noticed by a test; eleven of them only after a new
         test.
-  - [ ] Not tested here: the real GPU endpoint, a real phone, and systemd on a
-        real server (the unit passes `systemd-analyze verify`).
+  - [x] The unit ran under systemd (2026-12-25, a user's service with the settings
+        of the file, Node 26): after a crash in the middle of a conversion the
+        server was back 3 s later and the conversion ended well; a restart in the
+        middle took 0.2 s, a stop 0.3 s, and it never used more than 344 MB.
+  - [ ] Not tested here: the real GPU endpoint and a real phone.
   - [ ] Left open: when the server dies, or is stopped, between sending a snippet
         and reading the id that the GPU gives it, that snippet is computed twice.
         A call to the language model that a restart breaks off is made again
@@ -764,8 +771,8 @@ Work packages, in dependency order:
         limit in dollars is its second half.
 
 - [x] **A17 — The page in the paper look converts real songs** (built
-      2026-12-25, branch `paper-app`; still a second page at `/sketch.html`, and
-      no page links to it. Today's page looks and works as before):
+      2026-12-25, branch `paper-app`; until A20 a second page at `/sketch.html`
+      that no page linked to):
   - [x] **The whole way on one sheet.** Choose a song or drop it anywhere, mark 3
         to 10 seconds, and three steps are ticked off while the server works.
         Then the code stands on the sheet, next to the drawing of the song.
@@ -824,8 +831,9 @@ Work packages, in dependency order:
   - [x] **When an answer is kept:** only the marked part, only when nothing else
         was changed, only when the conversion went well and the language model did
         its part. One answer per example, in a second version of the database;
-        it goes when the recording, the part or the list changes. Both pages say
-        that this part was converted before.
+        it goes when there is another recording or part, or when the example is off
+        the list; a missing file or a mistake in the list takes none away. Both
+        pages say that this part was converted before.
   - [x] **`npm run examples`** has every example converted, and again when the
         checkpoint, the language model or the converter is a new one.
         `setup_server.sh` calls it at the end of a deploy; what fails there is a
@@ -837,27 +845,54 @@ Work packages, in dependency order:
         4.8 MB. Every note of the scores was found in them, and the loudest sample
         is at −1 dBFS. Sources, licences and how to add a song:
         `app/frontend/public/examples/README.md`.
-  - [x] Found on the way: **the offline renderer left out notes.** superdough
-        stops the oldest sounds beyond 128, and offline every event is there
-        before the first one is heard. In a song with more events than that, notes
-        were silent that the labels contain. Repaired in
-        `data_gen/render_offline.mjs`.
-  - [ ] **To look at, for Track B:** training audio that this renderer made before
-        2026-12-25 has the same gap in every song with more than 128 events. An
-        estimate from 1,000 songs of `generate.mjs`: 8 % of the songs, and 3 % of
-        all notes never sound. Render those songs again before the next training.
-  - [x] Measured in the browser, from the press to the code (phone size, a fake GPU
-        with which a conversion takes about 20 s): today's page 25 s the first
-        time and 0.7 s from then on, the paper page 27 s and then 0.2 to 0.6 s
-        until the code stands in the page (6 of 7 measurements; once 1.0 s, right
-        after a build). How fast a phone draws the paper page then is not known:
-        the test browser has no graphics chip.
-  - [x] Proof: 209 server tests, 136 page tests, and two browser runs
-        (`example`, `paper-example`): the first time through the fake GPU, the
-        second time in less than a second while the GPU is broken, the same code
-        after a reload, and no upload in any of it. The other 22 runs choose a
-        file of their own now, and pass. 34 deliberate faults in the new code: a
-        test noticed each of them.
+  - [x] Found on the way: **the program that turns Strudel songs into training
+        audio leaves out notes without failing.** One of three causes is repaired
+        here (`data_gen/render_offline.mjs`): superdough stops the oldest sounds
+        beyond 128, and offline every event is there before the first one is heard,
+        so a song with more events than that lost notes.
+  - [ ] **The other two, before the next training (Track B).** The renderer cannot
+        play `supersaw`, `pulse` and some effects, and it does not know every sample
+        name (the "remaining gap" of Phase 3). The labels contain all these notes.
+        Counted over the real songs, which the project's own tools rebuild exactly:
+
+        | labelled notes without any sound | training + validation (974 songs, 60,793 notes) | test (48 songs, 6,535 notes) |
+        |---|---|---|
+        | sample name not in the banks | 9.6 % | 16.3 % |
+        | `supersaw`, `pulse`, effects | 2.0 % | 6.8 % |
+        | more than 128 events (repaired) | at most 0.9 % | about 6.5 % |
+        | together | about 12 %, in 37 % of the songs | about 30 %, in half of the songs |
+
+        What follows: both models heard the same test audio, so the comparison
+        0.21 → 0.46 stands, but both values are probably too low. Next, in a pull
+        request of its own: the renderer reports what it left out and ends with an
+        error, the pipeline drops those labels, render again, measure again.
+  - [x] **Measured like a new visitor:** a new page every time, the built files,
+        compression, a line of 9 Mbit/s with 60 ms, phone size, 23 visits. From the
+        press on the button:
+
+        | | the code is in the page | and drawn |
+        |---|---|---|
+        | today's page, after 2.5 s of looking at the song | 0.2 to 0.4 s | 0.3 to 0.6 s |
+        | today's page, pressed as early as possible | 0.8 to 1.4 s | 1.0 to 1.5 s |
+        | paper page | 0.2 to 1.0 s, once 3.5 s | 1.3 to 6.3 s |
+
+        The first conversion of an example takes 21 to 23 s on today's page and 27 s on
+        the paper page in the two test runs below, about 16 s of it waits that the test
+        builds in (8 s of cutting, 8 s of a fake GPU). The test browser has no graphics
+        chip, and the paper page needs one to draw quickly (in other runs up to 8 s); a
+        real phone was not measured. Today's page loads Strudel's editor as soon as a
+        song is picked. When it did so after the press, a new visitor waited 1.1 to
+        2.3 s. The price: the button of an example works about 1.1 s after the tap on
+        it, 0.2 s later than before.
+  - [x] **Nobody converts a part by mistake:** "Transform selection" waits until the
+        waveform is there. Before, a quick press after a reload took the first ten
+        seconds instead of the marked part.
+  - [x] Proof: 213 server tests (the last full run on Node 26.15.1; the deploy script
+        installs Node 26), 138 page tests, and two browser runs (`example`,
+        `paper-example`): the first time through the fake GPU, the second time in less
+        than a second while the GPU is broken, the same code after a reload, and no
+        upload in any of it. The other 22 runs choose a file of their own now, and
+        pass. 45 deliberate faults in the new code: a test noticed each of them.
   - [ ] Not tested here: the real GPU endpoint. **Nobody has seen the real
         converter's answer to these two recordings yet**: after the deploy, open
         both examples and look at the code.
@@ -894,8 +929,10 @@ Work packages, in dependency order:
   - [x] Without a server there is no language model, and nothing on the page speaks
         of it. Tempo, *Undo* and typed code work there as well.
   - [x] Found on the way: a stop before the server had taken a rewrite did not stop
-        it; a wish that was lost with the connection was not mentioned; and in a
-        window made narrower the text and the editor stood side by side.
+        it; a wish that was lost with the connection was not mentioned; in a window
+        made narrower the text and the editor stood side by side; and an iPhone,
+        which moves the page before it tells of its keyboard, could make the line
+        fade while somebody writes in it.
   - [x] Proof: PROOF
   - [ ] Not tested here: **no real language model has answered a wish yet.** The
         runs show what the server and the page do with an answer, not how good the
@@ -904,6 +941,34 @@ Work packages, in dependency order:
         words is its own step in `npm run stats`. An estimate from the length of the
         question: 0.4 cents for usual code, 6 cents for the longest code that is
         allowed, with two attempts.
+
+- [x] **A20 — The page on paper is the start page** (built 2026-12-25, branch
+      `paper-start`; active on the server after the next deploy):
+  - [x] **Two pages, two addresses.** `/` is the page on paper
+        (`app/frontend/index.html`), `/classic.html` the React page from before; one
+        quiet link in the footer leads there. The test address `/sketch.html` goes
+        on working, because the server answers every address it does not know with
+        the start page.
+  - [x] **Opening it asks no other server.** Its two fonts came from Google, and the
+        page stayed empty until Google had answered. They are part of the site now
+        (`src/sketch/fonts.css`).
+  - [x] **What others see when somebody sends the address:** a title, two sentences
+        and a picture, which the page has drawn itself (`public/card.jpg`), and an
+        icon of its own.
+  - [x] **It answers sooner.** Before anything can be drawn or tapped, the page
+        computes the grain of its paper. It did so in a slow way: 2.7 s on the test
+        machine, 0.4 s now, and the same grain to the last byte.
+  - [x] Proof: 14 browser runs, two of them with the built files. One converts a song
+        on the earlier page and opens the start page: it says "… is ready", and one
+        tap shows the code. Opened with an empty cache, the page asks for nothing
+        outside its own address.
+  - [x] Opened like a new visitor (phone size, 9 Mbit/s, two cores without a graphics
+        chip, median of five): text to be seen after 0.4 s, buttons that answer after
+        1.5 s. As the test page it took 0.9 s and 2.5 s; the earlier page takes 0.5 s
+        and 0.4 s.
+  - [ ] Next: buttons that answer before the first drawing is computed, and a small
+        drawing to begin with where there is no graphics chip.
+  - [ ] Not tested here: a real phone, Safari and a graphics chip.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while

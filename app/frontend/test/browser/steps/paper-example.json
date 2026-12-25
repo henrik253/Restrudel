@@ -1,5 +1,5 @@
 [
- {"fresh":true,"inject":"paper.js","size":[390,844,2],"mobile":true,"url":"http://localhost:5173/sketch.html","wait":100},
+ {"fresh":true,"inject":"paper.js","size":[390,844,2],"mobile":true,"url":"http://localhost:5173/","wait":100},
  {"inject":"examples.js"},
  {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
  {"reload":true,"wait":2500},

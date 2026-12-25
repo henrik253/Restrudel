@@ -33,8 +33,17 @@ keeps conversions in memory there: `node:sqlite` needs 22.13.
 
 ## Updating
 
+Get the new code into the folder, then run the same script again. It keeps
+`app/backend/.env`. On a server with a git clone:
+
 ```bash
-# from your machine: sync the code, then re-run the script on the server
+cd ~/restrudel && git pull && sudo DOMAIN=your.domain.com ./deploy/setup_server.sh
+```
+
+Or from your machine, with rsync:
+
+```bash
+# sync the code, then re-run the script on the server
 rsync -avz --delete --exclude '.git' --exclude 'node_modules' --exclude '.venv' \
   --exclude 'models' --exclude 'datasets' --exclude 'dataset' --exclude 'runs' \
   --include 'app/frontend/public/examples/*.mp3' \
@@ -46,6 +55,33 @@ ssh user@server 'cd restrudel && sudo DOMAIN=your.domain.com ./deploy/setup_serv
 (`--delete` mirrors code but leaves everything excluded untouched: the
 server-installed dirs `node_modules` and `.venv`, and the server's own
 `app/backend/.env` with the keys.)
+
+### From a version of July 2026 or older
+
+Look at these once, before the first update:
+
+- **Copy `app/backend/.env` to a place outside the folder.** An `rsync --delete`
+  without the excludes above deletes it.
+- **Node:** the script replaces the server's Node by version 26. If other
+  programs on this server use Node, look at them first.
+- **Caddy:** when `/etc/caddy/Caddyfile` has other sites too, the script leaves it
+  as it is and says so. Otherwise it writes the file anew and keeps the old one as
+  `Caddyfile.before`.
+- **The GPU worker** has an image of its own (`app/gpu-worker/README.md`), and an
+  older one goes on working: the backend notices that it does not know the genre
+  router, asks for the fine-tuned model instead and says so in the log.
+- **The examples:** at its end the script has the two examples of the start page
+  converted, by the GPU and the language model like any song. That needs working
+  keys in `app/backend/.env`, and an endpoint that may start a worker (a sleeping
+  one wakes up by itself). Otherwise the script says so after about ten minutes at
+  the most, and everything else is online all the same. Try again with
+  `npm run examples` in `app/backend`.
+- Conversions that run during this update are lost, later updates lose none (next
+  part).
+
+Then convert one song on the page. When it stays at "waiting for a GPU worker",
+look at the endpoint in the RunPod console: after two weeks without a request
+RunPod sets the number of its workers to 0, and only you can raise it again.
 
 ## A restart loses no conversion
 
@@ -86,11 +122,15 @@ else about them (another part, guidance, another model) is a normal conversion.
 - `npm run examples -- --again` asks for all of them again,
   `npm run examples -- --again fur-elise` for one. **Look at the code after such a
   run**, because every visitor gets it: open the example on the page.
+- Ask for all of them again when a new image of the GPU worker is online, or a
+  checkpoint has come onto its network volume. The server cannot see that, and the
+  genre router may choose another model for a piano piece then.
 - Raise `CONVERTER` in `src/examples.mjs` when the code of the converter itself
   got better. Until the next `npm run examples` visitors keep the old answer.
 - A new recording, another part or an example that is taken off the list makes
-  its old answer go with the next start. How to add a song:
-  `app/frontend/public/examples/README.md`.
+  its old answer go with the next start. A missing file or a mistake in the list
+  does not: the log says what is left out, and after the repair the answer is
+  there again. How to add a song: `app/frontend/public/examples/README.md`.
 - `curl -s localhost:8787/healthz` says how many are on the list and how many
   open at once.
 
@@ -204,6 +244,7 @@ deploy:
 - `setup_server.sh` — the idempotent one-shot installer (re-run after updates).
 - `restrudel-backend.service` — systemd unit template (`__APP_DIR__`,
   `__RUN_USER__` substituted at install).
-- `Caddyfile` — vhost template (`__DOMAIN__`, `__APP_DIR__` substituted):
-  static SPA with `index.html` fallback, `/ws` + `/api/*` + `/healthz`
-  proxied to the backend, automatic HTTPS.
+- `Caddyfile` — vhost template (`__DOMAIN__`, `__APP_DIR__` substituted): the
+  built pages (`/` is the start page, `/classic.html` the earlier one, and an
+  address that does not exist shows the start page), `/ws` + `/api/*` +
+  `/healthz` proxied to the backend, automatic HTTPS.

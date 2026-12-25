@@ -58,6 +58,12 @@
   font-size: 12px;
   margin: 6px 0 0;
 }
+.credit a {
+  color: inherit;
+}
+.credit a:hover {
+  color: var(--text-2);
+}
 
 .idleError {
   max-width: 560px;

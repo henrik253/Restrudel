@@ -1,5 +1,5 @@
 [
- {"size":[1280,800,1],"url":"http://localhost:5173/","wait":3000},
+ {"size":[1280,800,1],"url":"http://localhost:5173/classic.html","wait":3000},
  {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
  {"reload":true,"wait":2500},
  {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":40000,"label":"idle page (desktop)"},

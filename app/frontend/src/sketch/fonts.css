@@ -1,0 +1,4 @@
+/* The two fonts are part of the site: a visit asks no other server for them, and the page never waits for one.
+   A browser fetches only the alphabets that it needs. */
+@import '@fontsource/gidole/400.css';
+@import '@fontsource/share-tech-mono/400.css';

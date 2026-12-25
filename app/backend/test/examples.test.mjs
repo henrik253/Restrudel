@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -322,6 +322,45 @@ describe('the kept answers on the disk', { skip: noSqlite || noEngine }, () => {
     app = await start({ dataDir, examples });
     assert.deepEqual(app.app.examples.count, { listed: 2, ready: 0 });
     assert.deepEqual(inFile(dataDir, 'SELECT count(*) AS n FROM answers').map((r) => r.n), [0]);
+    await (await visitor(app.port)).open();
+    await app.stop();
+
+    writeFileSync(list, JSON.stringify([other])); // taken off the list
+    app = await start({ dataDir, examples });
+    assert.deepEqual(inFile(dataDir, 'SELECT count(*) AS n FROM answers').map((r) => r.n), [0]);
+  });
+
+  it('stay when the server starts while a recording is missing or the list is damaged', async () => {
+    const dataDir = tempDir();
+    const examples = listOf(SONG);
+    const recording = join(examples.dir, SONG.file);
+    const good = readFileSync(examples.list, 'utf8');
+    const first = await start({ dataDir, examples });
+    await (await visitor(first.port)).open();
+    await first.stop();
+
+    const damages = {
+      'no recording': () => renameSync(recording, `${recording}.away`),
+      'a comma too many': () => writeFileSync(examples.list, good.replace('}]', '},]')),
+      'an entry without its length': () => writeFileSync(examples.list, good.replace('"seconds":12,', '')),
+      'a mistake in the id': () => writeFileSync(examples.list, good.replace('my-song"', 'my song"')),
+    };
+    for (const [what, damage] of Object.entries(damages)) {
+      damage();
+      const bad = await start({ dataDir, examples });
+      assert.deepEqual(bad.app.examples.count, { listed: 0, ready: 0 }, what);
+      const [, answer] = await (await visitor(bad.port)).open();
+      assert.equal(answer.code, 'upload_not_found', what);
+      await bad.stop();
+
+      writeFileSync(examples.list, good);
+      if (existsSync(`${recording}.away`)) renameSync(`${recording}.away`, recording);
+      const again = await start({ dataDir, examples });
+      assert.deepEqual(again.app.examples.count, { listed: 1, ready: 1 }, what);
+      assert.equal((await (await visitor(again.port)).open())[0].status, 'done', what);
+      assert.deepEqual(again.asked, { gpu: 0, llm: 0 }, what);
+      await again.stop();
+    }
   });
 
   it('a conversion from before a restart is not kept for the recording that came with it', async () => {
@@ -342,6 +381,7 @@ describe('the kept answers on the disk', { skip: noSqlite || noEngine }, () => {
     await until('the job to end', () => two.app.jobManager.get(jobId)?.finishedAt);
     assert.equal(two.app.jobManager.get(jobId).status, 'done');
     assert.deepEqual(two.app.examples.count, { listed: 1, ready: 0 });
+    assert.deepEqual(two.app.examples.kept, []);
   });
 
   it('a file of the version before gets the new table and loses nothing', async () => {
@@ -418,6 +458,24 @@ describe('npm run examples', { skip: noEngine }, () => {
       return true;
     });
     assert.deepEqual(app.examples.count, { listed: 2, ready: 1 });
+  });
+
+  it('ends with 1 when an entry of the list is left out, and when a name is not on it', async () => {
+    const examples = listOf(SONG, other);
+    const { port } = await start({ examples });
+    rmSync(join(examples.dir, other.file));
+    /** Ends with 1, and has done what it could. */
+    const fails = (args, why) => assert.rejects(command(port, examples, ...args), (e) => {
+      assert.equal(e.code, 1);
+      assert.match(e.stdout, /^My Song: .+\n$/);
+      assert.match(e.stderr, why);
+      return true;
+    });
+    await fails([], /"other" is left out: there is no /);
+    await command(port, examples, 'my-song'); // nobody has asked for the other one
+    await fails(['my-song', 'other'], /No such example: other\. There are: my-song\n/);
+    writeFileSync(examples.list, '[');
+    await assert.rejects(command(port, examples), (e) => e.code === 1 && /^no examples: /.test(e.stderr));
   });
 
   it('says so when half of it worked, when the song is unknown, and when there is no server', async () => {
