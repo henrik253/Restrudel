@@ -102,7 +102,7 @@ account of the backend can read it.
 | what | gone |
 |---|---|
 | uploaded songs (`uploads/`) | one hour after their last use |
-| conversions: name of the song, guidance, snippet, notes, code (`restrudel.db`) | one hour after they ended |
+| conversions: name of the song, guidance, snippet, notes, code, and for a change in words the visitor's own code and wish (`restrudel.db`) | one hour after they ended |
 | the answers of the example songs: notes and code (`restrudel.db`) | when the recording, its part or the answer is replaced |
 | one row of numbers per step: which step, start, duration, error code, model, tokens, GPU time, estimated cost (`restrudel.db`) | after 90 days (`KEEP_NUMBERS_DAYS`) |
 | the visitor's network address | never stored |
@@ -147,11 +147,12 @@ are never logged or stored; a restart sets them to zero.
 | what | default | variable in `app/backend/.env` |
 |---|---|---|
 | conversions per visitor and hour | 20 | `LIMIT_CONVERSIONS_PER_HOUR` |
-| regenerations per visitor and hour | 40 | `LIMIT_REGENERATIONS_PER_HOUR` |
+| regenerations and changes in words per visitor and hour | 40 | `LIMIT_REGENERATIONS_PER_HOUR` |
 | uploads per visitor and hour | 30 | `LIMIT_UPLOADS_PER_HOUR` |
 | examples that open at once, per visitor and hour | 200 | `LIMIT_EXAMPLES_PER_HOUR` |
 | conversions per day, all visitors | 300 | `LIMIT_CONVERSIONS_PER_DAY` |
-| regenerations per day, all visitors | 600 | `LIMIT_REGENERATIONS_PER_DAY` |
+| regenerations and changes in words per day, all visitors | 600 | `LIMIT_REGENERATIONS_PER_DAY` |
+| code that is to be changed in words | 20,000 characters | – (`config.mjs`) |
 | running at once: all / one visitor | 8 / 3 | – (`config.mjs`) |
 | uploads arriving at once / stored | 4 / 2 GB | – (`config.mjs`) |
 

@@ -66,8 +66,9 @@ progress UI.
   one binary frame type for job creation
   (`[u32 header length][JSON header][WAV bytes]`). Job lifecycle:
   `queued → transcribing → generating → done | error`; `job.regenerate` bumps
-  `revision` and never re-transcribes; `job.subscribe` reattaches after a
-  reconnect and gets the current state resent.
+  `revision` and never re-transcribes: it writes the code from the notes again,
+  or, when it carries `code`, changes that text ("Change this code" below);
+  `job.subscribe` reattaches after a reconnect and gets the current state resent.
 - **Jobs** ([src/jobs.mjs](backend/src/jobs.mjs)): TTL-swept (60 min), survive
   socket drops and a restart (next point); transcription runs through a
   concurrency-1 queue (the local adapter is CPU-heavy).
@@ -81,6 +82,16 @@ progress UI.
   lives in memory as before, and one log line says so. `npm run dev` sets no
   folder; `DATA_DIR=data npm run dev` does. What is stored and for how long:
   [deploy/README.md](../deploy/README.md#what-is-stored-and-for-how-long).
+- **Change this code** ([src/codegen/edit.mjs](backend/src/codegen/edit.mjs)):
+  "darker bass, softer drums" about the code that stands on the visitor's sheet,
+  with everything typed into it. The language model gets that code with numbered
+  lines, the wish and the notes as background, and answers with the lines that
+  change and nothing else, so every other line stays letter by letter. When a
+  piece was marked, only its lines can come out different, whatever the answer
+  says. The sandbox runs the new code; a bad answer gets one more try with the
+  reason, and then the code stays as it was (`change_failed`). It counts as a
+  regeneration in the limits and as `change` in the numbers. The code and the wish
+  go to the language model and into no log.
 - **Examples** ([src/examples.mjs](backend/src/examples.mjs)): the songs on the
   start page. They are on the server already, so the page names them
   (`example:<id>`) and uploads nothing. The answer to the marked part is kept in

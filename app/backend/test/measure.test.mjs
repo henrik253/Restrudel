@@ -19,11 +19,12 @@ import { closeAfterEach, fakeM2S, makeTestWav, noSqlite, tempDir, testConfig, un
 const CODE = '```js\ns("bd sd hh hh")\n```';
 const closing = closeAfterEach();
 
-/** A server that answers everything with what `answer(path)` returns. */
+/** A server that answers everything with what `answer(path, body)` returns. */
 async function fakeServer(answer) {
   const server = createServer(async (req, res) => {
-    for await (const chunk of req) void chunk;
-    const [status, body] = answer(req.url);
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const [status, body] = answer(req.url, Buffer.concat(chunks).toString());
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body));
   });
@@ -69,15 +70,20 @@ describe('what a call to the language model costs', () => {
     assert.equal(tokenCost('claude-haiku-4-5', { ...million, cache_read_input_tokens: 5 }), null);
   });
 
-  it('the client reads model, tokens and the reason to stop from the answer', async () => {
-    const api = await fakeServer(() => [200, {
-      id: 'msg', type: 'message', role: 'assistant', model: 'claude-haiku-4-5-20251001', stop_reason: 'end_turn',
+  it('the client reads model, tokens and the reason to stop from the answer, which has a limit', async () => {
+    const limits = [];
+    const api = await fakeServer((path, body) => [200, {
+      id: 'msg', type: 'message', role: 'assistant', model: 'claude-haiku-4-5-20251001',
+      stop_reason: limits.push(JSON.parse(body).max_tokens) && 'end_turn',
       content: [{ type: 'text', text: CODE }], usage: { input_tokens: 2000, output_tokens: 500 },
     }]);
     process.env.ANTHROPIC_BASE_URL = api.url;
     try {
       const { llm } = testConfig({ llm: { apiKey: 'test-key', model: 'claude-haiku-4-5' } });
-      const answer = await createLlmClient({ llm }).complete('system', 'prompt');
+      const client = createLlmClient({ llm });
+      const answer = await client.complete('system', 'prompt');
+      await client.complete('system', 'prompt', { maxTokens: 700 });
+      assert.deepEqual(limits, [2000, 700]);
       assert.equal(answer.model, 'claude-haiku-4-5', 'the page goes on showing the name from the config');
       assert.equal(answer.ran, 'claude-haiku-4-5-20251001');
       assert.equal(answer.stopReason, 'end_turn');
@@ -194,12 +200,15 @@ describe('npm run stats', () => {
       row('llm', 1500, { usd_estimate: 0.0045, stop_reason: 'max_tokens' }),
       row('llm', 1500),
       row('rewrite', 2500),
+      row('change', 1800),
       row('example', 1),
       row('example', 1),
     ], 7);
-    assert.deepEqual(cells(text, '2026-12-20'), ['2026-12-20', '11', '0', '1', '0', '2', '$0.0065'], 'an example that was ready is no conversion');
+    assert.deepEqual(cells(text, '2026-12-20'), ['2026-12-20', '11', '0', '2', '0', '2', '$0.0065'], 'an example that was ready is no conversion');
     assert.deepEqual(cells(text, '2026-12-21'), ['2026-12-21', '1', '1', '0', '0', '0']);
     assert.deepEqual(cells(text, 'conversion'), ['conversion', '12', '1', '5.0 s', '9.0 s'], 'only the times of those that worked');
+    assert.deepEqual(cells(text, 'rewrite'), ['rewrite', '1', '0', '2.5 s', '2.5 s']);
+    assert.deepEqual(cells(text, 'change in words'), ['change in words', '1', '0', '1.8 s', '1.8 s']);
     assert.deepEqual(cells(text, 'transcribe'), ['transcribe', '2', '0', '900 ms', '900 ms', '$0.0020']);
     assert.deepEqual(cells(text, 'until the GPU starts'), ['until the GPU starts', '120 ms', '120 ms']);
     assert.deepEqual(cells(text, 'conversion: gpu_timeout'), ['conversion: gpu_timeout', '1']);
