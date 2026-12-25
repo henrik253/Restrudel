@@ -1,10 +1,11 @@
 // keep.ts — the little that has to survive a reload or a locked phone: which
-// job is running and the song it belongs to.
+// job is running, the song it belongs to, and the code on the sheet with
+// everything the visitor has typed into it.
 //
 // Two stores, on purpose:
-//   * sessionStorage holds the job id and which song it belongs to. It is per
-//     tab, so a second tab never steals the first tab's job, and it is gone
-//     with the tab.
+//   * sessionStorage holds the job id, which song it belongs to, and the code.
+//     It is per tab, so a second tab never steals the first tab's job, and it
+//     is gone with the tab.
 //   * IndexedDB holds the picked file itself — a song is megabytes, and
 //     sessionStorage takes strings only. There is one place for it, shared by
 //     all tabs of this browser. So a song is known by the moment it was picked
@@ -16,11 +17,11 @@
 // and a browser without them behaves exactly as the app did before this file.
 // Nothing is ever sent anywhere; this is the visitor's own device.
 //
-// Both are dropped by forgetAll() ("Replace file", or the visitor wants no song
-// left on this device) and by age — KEEP_TTL_MS
-// matches the hour the server keeps an upload, so a restored song can still be
-// cut server-side. "By age" means all three of these, which is what the footer
-// line on the page promises:
+// Everything is dropped by forgetAll() ("Replace file", or the visitor wants no
+// song left on this device) and by age — KEEP_TTL_MS matches the hour the
+// server keeps an upload, so a restored song can still be cut server-side. The
+// code goes with its song, by the same clock. "By age" means all three of
+// these, which is what the footer line on the page promises:
 //   * forgetWhenStale() deletes them the moment the hour is up while the page
 //     is open (and re-checks when the phone comes back, because a suspended tab
 //     does not run its timers);
@@ -29,6 +30,7 @@
 // A tab that is closed before the hour is up keeps the bytes until the next
 // visit: pagehide cannot tell a reload from a close, and deleting there would
 // break the one feature this file exists for.
+import { isHistory, onlyShown, type History } from './versions.ts';
 
 /** How long a kept song and job stay usable. The server's upload TTL. */
 export const KEEP_TTL_MS = 60 * 60 * 1000;
@@ -44,6 +46,16 @@ export interface KeptJob {
   savedAt: number;
   /** The part of the song this job is about, so that it can be played again. */
   part: Part | null;
+}
+
+/** The code on the sheet. */
+export interface Sheet {
+  /** The conversion it came from, and the newest of its results that is in here. */
+  jobId: string;
+  revision: number;
+  history: History;
+  /** The change in words that the server is working on, or could not make. */
+  wish: string | null;
 }
 
 export interface KeptTrack {
@@ -66,6 +78,7 @@ interface Kept {
 
 const JOB_KEY = 'restrudel.job';
 const SONG_KEY = 'restrudel.song';
+const SHEET_KEY = 'restrudel.sheet';
 const DB_NAME = 'restrudel';
 const DB_VERSION = 1;
 const STORE = 'track';
@@ -209,6 +222,50 @@ export function forgetJob(): void {
   }
 }
 
+/**
+ * Keep the code on the sheet, for as long as the song it belongs to
+ * (`savedAt`). Called with every letter somebody types: a reload does not ask.
+ */
+export function rememberSheet(sheet: Sheet, savedAt: number): void {
+  const store = session();
+  if (!store || !isFresh(savedAt)) return;
+  const put = (kept: Sheet) => store.setItem(SHEET_KEY, JSON.stringify({ ...kept, savedAt }));
+  try {
+    put(sheet);
+  } catch {
+    try {
+      // No room for the way back. What lies on the sheet is worth more.
+      put({ ...sheet, history: onlyShown(sheet.history) });
+    } catch {
+      // blocked, or no room at all: then a reload finds what there was room for before
+    }
+  }
+}
+
+/** The code this tab had on its sheet, or null when there is none or it is too old. */
+export function rememberedSheet(now = Date.now()): Sheet | null {
+  try {
+    const kept = JSON.parse(session()?.getItem(SHEET_KEY) ?? 'null') as (Partial<Sheet> & { savedAt?: number }) | null;
+    if (!kept) return null;
+    const { jobId, revision, history, wish, savedAt } = kept;
+    if (isFresh(savedAt, now) && typeof jobId === 'string' && Number.isInteger(revision) && isHistory(history)) {
+      return { jobId, revision: revision!, history, wish: typeof wish === 'string' ? wish : null };
+    }
+  } catch {
+    // blocked, or damaged
+  }
+  forgetSheet();
+  return null;
+}
+
+export function forgetSheet(): void {
+  try {
+    session()?.removeItem(SHEET_KEY);
+  } catch {
+    // same as forgetJob
+  }
+}
+
 /** Note which song this tab is working on. */
 export function rememberSong(savedAt: number): void {
   try {
@@ -338,12 +395,13 @@ export async function keptTrack(now = Date.now()): Promise<KeptTrack | null> {
 }
 
 /**
- * "Replace file", or the hour is up: the song of this tab and its job leave
- * this device together. A song another tab has put there since stays, except
- * with 'any': then no song is left here.
+ * "Replace file", or the hour is up: the song of this tab, its job and its code
+ * leave this device together. A song another tab has put there since stays,
+ * except with 'any': then no song is left here.
  */
 export async function forgetAll(which: number | 'any'): Promise<void> {
   forgetJob();
+  forgetSheet();
   forgetSong();
   await change((kept) => (which === 'any' || kept?.savedAt === which ? 'delete' : 'leave'));
 }

@@ -10,8 +10,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   forgetAll, forgetJob, forgetWhenStale, isFresh, keepTrack, keepUploadId, keptTrack, KEEP_TTL_MS,
-  msUntilStale, rememberJob, rememberedJob, rememberedSong, rememberSong,
+  msUntilStale, rememberJob, rememberedJob, rememberedSheet, rememberedSong, rememberSheet, rememberSong,
 } from '../src/lib/keep.ts';
+import { begin, type } from '../src/lib/versions.ts';
 import { fakeIndexedDb, noIndexedDb } from './fake_idb.ts';
 import { fakeSession, noSession } from './fake_session.ts';
 
@@ -64,6 +65,29 @@ test('a damaged record is thrown away, not thrown at the visitor', () => {
   assert.equal(rememberedJob(), null);
 });
 
+test('the code comes back for the hour of its song; damaged or too old it is thrown away', () => {
+  const { store, map } = fakeSession();
+  const sheet = { jobId: 'job-7', revision: 2, history: type(begin('one'), 'typed'), wish: null };
+  const now = Date.now();
+  rememberSheet(sheet, now);
+  assert.deepEqual(rememberedSheet(), sheet);
+  assert.equal(rememberedSheet(now + KEEP_TTL_MS), null);
+  assert.equal(map.size, 0, 'and the stale record is gone');
+  rememberSheet(sheet, now - KEEP_TTL_MS);
+  assert.equal(map.size, 0, 'too old to be kept at all');
+  const kept = { ...sheet, savedAt: now };
+  for (const bad of [
+    '{not json', '7', '[]', JSON.stringify({ ...kept, jobId: 7 }), JSON.stringify({ ...kept, revision: 'two' }),
+    JSON.stringify({ ...kept, history: { versions: [], at: 0, bare: false } }), JSON.stringify({ ...kept, savedAt: null }),
+  ]) {
+    store.setItem('restrudel.sheet', bad);
+    assert.equal(rememberedSheet(), null, bad);
+    assert.equal(map.size, 0, bad);
+  }
+  store.setItem('restrudel.sheet', JSON.stringify({ ...kept, wish: 7 }));
+  assert.deepEqual(rememberedSheet(), sheet, 'a wish that is no text is no wish');
+});
+
 test('a browser that refuses its stores just behaves as it did before', async () => {
   (globalThis as Record<string, unknown>).sessionStorage = {
     getItem() { throw new Error('private mode'); },
@@ -72,6 +96,8 @@ test('a browser that refuses its stores just behaves as it did before', async ()
   };
   assert.doesNotThrow(() => rememberJob({ jobId: 'job-7' }));
   assert.equal(rememberedJob(), null);
+  assert.doesNotThrow(() => rememberSheet({ jobId: 'job-7', revision: 1, history: begin('one'), wish: null }, Date.now()));
+  assert.equal(rememberedSheet(), null);
   assert.doesNotThrow(() => forgetJob());
   noSession();
   assert.doesNotThrow(() => rememberJob({ jobId: 'job-7' }));

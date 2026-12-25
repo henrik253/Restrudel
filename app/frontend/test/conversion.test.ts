@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { Conversion, type ConversionState, type ConvertRequest } from '../src/lib/conversion.ts';
 import { KEEP_TTL_MS } from '../src/lib/keep.ts';
+import { codeOf, redoes, TYPED, undoes } from '../src/lib/versions.ts';
 import { fakeIndexedDb } from './fake_idb.ts';
 import { fakeSession, noSession } from './fake_session.ts';
 import { FakeSocket } from './fake_socket.ts';
@@ -724,4 +725,293 @@ test('whoever listens hears every change, until they leave', async () => {
   const heard = calls;
   p.page.replace();
   assert.equal(calls, heard);
+});
+
+// ---------------------------------------------------------------- the code on the sheet
+
+/** The page with the code of a song, and the server's hand on the job. */
+async function withCode() {
+  const p = await openPage();
+  p.page.pick(song('one.mp3'));
+  await p.uploads[0].done('up-1');
+  void p.page.convert(REQUEST);
+  await accept(p, 'job-1');
+  await p.server(result('job-1'));
+  return p;
+}
+/** What lies on the sheet, and what Undo and Redo would do. */
+const sheet = (p: Page) => {
+  const { history } = p.state.sheet!;
+  return [codeOf(history), undoes(history), redoes(history)];
+};
+/** The page goes away and comes back. The server says nothing yet. */
+const reload = (p: Page) => {
+  p.page.close();
+  return openPage();
+};
+const status = (state: string, revision: number) => ({ type: 'job.status', jobId: 'job-1', revision, status: state });
+/** The server takes the newest wish. */
+const takeWish = (p: Page, revision = 2) => p.server({
+  type: 'job.accepted', requestId: p.ofType('job.regenerate').at(-1)!.requestId, jobId: 'job-1', revision, status: 'generating',
+});
+const changed = (code: string, wish: string, revision = 2) => ({ ...result('job-1', revision), code, change: { wish } });
+const failed = (code: string, more: object = {}) => ({ type: 'job.error', jobId: 'job-1', code, message: 'for developers', ...more });
+
+test('what was typed survives a reload, and Undo leads to what the server had sent', async () => {
+  let p = await withCode();
+  assert.deepEqual(sheet(p), ['code of job-1', null, null]);
+  p.page.type('code of job-1, louder');
+  p.page.type('code of job-1, louder!');
+  p = await reload(p);
+  assert.equal(p.state.sheet, null, 'not before the server has the job as well');
+  await p.server(status('done', 1));
+  await p.server(result('job-1'));
+  assert.deepEqual(sheet(p), ['code of job-1, louder!', TYPED, null]);
+  p.page.undo();
+  assert.deepEqual(sheet(p), ['code of job-1', null, TYPED]);
+  p = await reload(p);
+  await p.server(result('job-1'));
+  assert.deepEqual(sheet(p), ['code of job-1', null, TYPED], 'and where one was between Undo and Redo');
+  p.page.redo();
+  assert.deepEqual(sheet(p), ['code of job-1, louder!', TYPED, null]);
+});
+
+test('no moment shows a new result next to the code of the one before', async () => {
+  const p = await withCode();
+  p.page.type('typed');
+  p.page.change('darker');
+  await takeWish(p);
+  await p.server(changed('typed, darker', 'darker'));
+  for (const { job, sheet: laid } of p.seen) assert.equal(job.result?.revision, laid?.revision);
+});
+
+test('a wish is about the code as it stands there, and the answer is a version of its own', async () => {
+  const p = await withCode();
+  p.page.type('typed by hand');
+  p.page.change('darker bass', { from: 0, to: 5 });
+  const [message] = p.ofType('job.regenerate');
+  assert.deepEqual({ ...message, requestId: 'x' }, {
+    type: 'job.regenerate', jobId: 'job-1', requestId: 'x',
+    prompt: 'darker bass', code: 'typed by hand', marked: { from: 0, to: 5 },
+  });
+  p.page.change('darker bass');
+  assert.equal(p.ofType('job.regenerate').length, 1, 'a second tap sends nothing');
+  assert.equal(p.state.sheet?.wish, 'darker bass');
+  await takeWish(p);
+  await p.server(changed('typed by hand, darker', 'darker bass'));
+  assert.deepEqual(sheet(p), ['typed by hand, darker', 'darker bass', null]);
+  assert.equal(p.state.sheet?.wish, null);
+  p.page.undo();
+  assert.deepEqual(sheet(p), ['typed by hand', TYPED, 'darker bass']);
+  // The next wish starts from what lies on the sheet now.
+  p.page.change('softer');
+  assert.equal(p.ofType('job.regenerate')[1].code, 'typed by hand');
+});
+
+test('written again from the notes: one more version, and what was typed is one step away', async () => {
+  const p = await withCode();
+  p.page.type('typed by hand');
+  p.page.regenerate({ bpmOverride: 90 });
+  await takeWish(p);
+  await p.server({ ...result('job-1', 2), code: 'at 90' });
+  assert.deepEqual(sheet(p), ['at 90', 'written again', null]);
+  p.page.undo();
+  assert.deepEqual(sheet(p), ['typed by hand', TYPED, 'written again']);
+});
+
+test('a code put there by the visitor has a name and a way back', async () => {
+  const p = await withCode();
+  p.page.type('typed');
+  p.page.put('the code before the AI', 'raw');
+  assert.deepEqual(sheet(p), ['raw', 'the code before the AI', null]);
+  p.page.undo();
+  assert.deepEqual(sheet(p), ['typed', TYPED, 'the code before the AI']);
+});
+
+test('after a reconnect the server says its result once more: the sheet stays as it is', async () => {
+  const p = await withCode();
+  p.page.type('typed');
+  await p.server(status('done', 1));
+  await p.server(result('job-1'));
+  assert.deepEqual(sheet(p), ['typed', TYPED, null]);
+});
+
+for (const [when, answers] of [
+  ['while the page was away', [status('done', 2), changed('two', 'darker')]],
+  ['after it was back', [result('job-1'), status('generating', 2), status('done', 2), changed('two', 'darker')]],
+] as const) {
+  test(`a reload in the middle of a change: the answer that comes ${when} is one more version`, async () => {
+    let p = await withCode();
+    p.page.type('typed');
+    p.page.change('darker');
+    await takeWish(p);
+    p = await reload(p);
+    for (const [i, answer] of answers.entries()) {
+      await p.server(answer);
+      if (answers.length === 4 && i === 1) {
+        assert.deepEqual(sheet(p), ['typed', TYPED, null], 'the code can be read in the meantime');
+        assert.equal(p.state.sheet?.wish, 'darker', 'and the page knows what is being done');
+      }
+    }
+    assert.deepEqual(sheet(p), ['two', 'darker', null]);
+    assert.deepEqual([p.state.sheet?.wish, p.state.job.error], [null, null]);
+    p.page.undo();
+    assert.deepEqual(sheet(p), ['typed', TYPED, 'darker']);
+  });
+}
+
+test('a change that fails leaves the code as it was; the page knows the wish, also after a reload', async () => {
+  let p = await withCode();
+  p.page.type('typed');
+  p.page.change('darker');
+  await takeWish(p);
+  await p.server(failed('change_failed', { revision: 2 }));
+  assert.deepEqual(sheet(p), ['typed', TYPED, null]);
+  assert.deepEqual([p.state.job.error?.code, p.state.sheet?.wish], ['change_failed', 'darker']);
+  p = await reload(p);
+  await p.server(result('job-1')); // the last good one, then what became of the change
+  await p.server(failed('change_failed', { revision: 2 }));
+  assert.deepEqual([sheet(p)[0], p.state.job.error?.code, p.state.sheet?.wish], ['typed', 'change_failed', 'darker']);
+  p.page.type('typed once more');
+  assert.equal(p.state.sheet?.wish, null, 'gone on without it: then it is over');
+});
+
+test('a wish the server refuses leaves no trace', async () => {
+  const p = await withCode();
+  p.page.change('darker');
+  await p.server(failed('rate_limited', { requestId: p.ofType('job.regenerate')[0].requestId }));
+  assert.deepEqual([p.state.job.error?.code, p.state.sheet?.wish, p.state.job.pendingRequestId], ['rate_limited', null, null]);
+  assert.deepEqual(sheet(p), ['code of job-1', null, null]);
+  p.sockets.at(-1)!.drop();
+  await nextConnection(p);
+  await p.server(status('done', 1));
+  await p.server(result('job-1'));
+  assert.equal(p.state.job.error, null, 'it was not lost, it was refused');
+});
+
+test('without a connection a wish is not sent, and the page says so', async () => {
+  const p = await withCode();
+  p.sockets.at(-1)!.drop();
+  p.page.change('darker');
+  assert.deepEqual([p.state.job.error?.code, p.state.sheet?.wish], ['disconnected', null]);
+  assert.deepEqual(p.ofType('job.regenerate'), []);
+});
+
+test('the connection breaks off with the wish: the server is asked whether it has heard it', async () => {
+  const p = await withCode();
+  p.page.change('darker');
+  p.sockets.at(-1)!.drop();
+  assert.equal(p.state.job.error, null, 'nobody knows yet');
+  await nextConnection(p);
+  // It has not: it says "done" as if nothing had been asked.
+  await p.server(status('done', 1));
+  await p.server(result('job-1'));
+  assert.deepEqual([p.state.job.error?.code, p.state.sheet?.wish], ['wish_lost', 'darker']);
+
+  p.page.change('darker');
+  p.sockets.at(-1)!.drop();
+  await nextConnection(p);
+  // This time it has: it sends the last good code and goes on.
+  await p.server(result('job-1'));
+  assert.equal(p.state.job.error, null);
+  await p.server(status('generating', 2));
+  assert.deepEqual([p.state.job.status, p.state.job.error], ['generating', null]);
+  await p.server(changed('two', 'darker'));
+  assert.deepEqual(sheet(p), ['two', 'darker', null]);
+});
+
+test('"stop" before the server has taken the wish: it is cancelled as soon as it is', async () => {
+  const p = await withCode();
+  p.page.change('darker');
+  p.page.cancel();
+  assert.deepEqual([p.state.job.status, p.state.job.pendingRequestId], ['done', null]);
+  await takeWish(p);
+  assert.deepEqual(p.ofType('job.cancel').map((m) => m.jobId), ['job-1']);
+  assert.equal(p.state.job.status, 'done', 'and the page does not go to work again');
+  await p.server(failed('cancelled', { revision: 2 }));
+  assert.deepEqual(sheet(p), ['code of job-1', null, null]);
+  // The next one is taken as usual.
+  p.page.change('softer');
+  await takeWish(p, 3);
+  assert.equal(p.ofType('job.cancel').length, 1);
+  assert.equal(p.state.job.status, 'generating');
+});
+
+test('another part of the song: its code takes the place of the old one when it is there, and not before', async () => {
+  const p = await withCode();
+  p.page.type('typed');
+  void p.page.convert(REQUEST);
+  await accept(p, 'job-2');
+  assert.deepEqual(sheet(p), ['typed', TYPED, null]);
+  await p.server({ type: 'job.error', jobId: 'job-2', revision: 1, code: 'nothing_heard', message: 'silence' });
+  assert.deepEqual(sheet(p), ['typed', TYPED, null], 'it came to nothing: the old one is still there');
+  void p.page.convert(REQUEST);
+  await accept(p, 'job-3');
+  await p.server(result('job-3'));
+  assert.deepEqual(sheet(p), ['code of job-3', null, null]);
+  assert.doesNotMatch(tab.map.get('restrudel.sheet')!, /"typed":"/, 'also on the device');
+});
+
+for (const [how, leave] of [
+  ['another song', (p: Page) => p.page.pick(song('two.mp3'))],
+  ['"replace file"', (p: Page) => p.page.replace()],
+  ['"delete my song"', (p: Page) => p.page.forgetEverySong()],
+] as const) {
+  test(`${how} takes the code off the page and the device`, async () => {
+    const p = await withCode();
+    p.page.type('typed');
+    assert.match(tab.map.get('restrudel.sheet')!, /typed/);
+    void leave(p);
+    await settle();
+    assert.equal(p.state.sheet, null);
+    assert.equal(tab.map.has('restrudel.sheet'), false);
+    p.page.type('still typing');
+    assert.equal(tab.map.has('restrudel.sheet'), false, 'nothing puts it back');
+  });
+}
+
+test('the code stays for the hour of its song, and not longer', async (t) => {
+  let p = await withCode();
+  p.page.type('typed');
+  const kept = JSON.parse(tab.map.get('restrudel.sheet')!);
+  const { savedAt } = device.data.get('current') as { savedAt: number };
+  assert.equal(kept.savedAt, savedAt, 'by the clock of the song');
+  tab.map.set('restrudel.sheet', JSON.stringify({ ...kept, savedAt: Date.now() - KEEP_TTL_MS }));
+  p = await reload(p);
+  await p.server(result('job-1'));
+  assert.deepEqual(sheet(p), ['code of job-1', null, null], 'after the hour the typed code is not found again');
+
+  // The page is still open when the hour is up: nothing is written after that.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() + KEEP_TTL_MS });
+  tab.map.delete('restrudel.sheet');
+  p.page.type('typed after the hour');
+  assert.equal(tab.map.has('restrudel.sheet'), false);
+  assert.equal(sheet(p)[0], 'typed after the hour', 'but it is on the page');
+});
+
+test('a device without room keeps at least what lies on the sheet', async () => {
+  let p = await withCode();
+  const { setItem } = tab.store;
+  tab.store.setItem = (key, value) => {
+    if (value.length > 500) throw new Error('full');
+    setItem(key, value);
+  };
+  for (const [i, wish] of ['darker', 'softer', 'faster'].entries()) {
+    p.page.change(wish);
+    await takeWish(p, i + 2);
+    await p.server(changed(`${wish} ${'x'.repeat(100)}`, wish, i + 2));
+  }
+  p.page.type('typed');
+  assert.equal(p.state.sheet?.history.versions.length, 4, 'the page itself has them all');
+  p = await reload(p);
+  await p.server(result('job-1', 4));
+  assert.deepEqual(sheet(p), ['typed', TYPED, null]);
+});
+
+test('a browser that keeps nothing: the way back works until the reload', async () => {
+  noSession();
+  const p = await withCode();
+  p.page.type('typed');
+  p.page.undo();
+  assert.deepEqual(sheet(p), ['code of job-1', null, TYPED]);
 });

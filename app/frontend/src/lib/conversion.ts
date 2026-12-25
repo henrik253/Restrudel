@@ -13,8 +13,13 @@
 //      the server does not know it, rule 2 sends it like any other song.
 //   4. A new song and "Replace file" stop the running conversion and take the
 //      old song off the device, so a new song can never show the old one's code.
+//   5. The code on the sheet belongs to the visitor (`sheet`, lib/versions.ts).
+//      Every result of the server is one more version of it, and what was typed
+//      stays with the version before. It survives a reload like the song does:
+//      then the sheet shows what was typed, and Undo leads to what the server
+//      had sent. Only the code of another part or another song takes its place.
 //
-// Five races live here. They could show the wrong song, or let the server work for nobody:
+// Seven races live here. They could show the wrong song, or let the server work for nobody:
 //   * a second file is picked while the first is still going up: the first
 //     upload is aborted, and its late answer is dropped by the pick number;
 //   * the visitor stops, or picks another song, before the server has named the
@@ -23,17 +28,24 @@
 //   * the visitor stops while there is no connection: the page lets go at once,
 //     and the server hears of it with the next connection;
 //   * a second tab picks another song: this tab leaves that one alone, and does
-//     not take it for its own after a reload (lib/keep.ts, savedAt).
-import { encodeJobCreate, type CodegenMode, type ModelChoice, type ServerMsg } from '../protocol.ts';
+//     not take it for its own after a reload (lib/keep.ts, savedAt);
+//   * the visitor stops a rewrite before the server has taken it. Its answer
+//     names the job on the screen, so it would look like ours: it is cancelled;
+//   * a wish is lost with the connection, before the server has heard it. The
+//     server then says "done" as if nothing had been asked: the page says it.
+import {
+  encodeJobCreate, type CodegenMode, type JobRegenerate, type JobResultMsg, type ModelChoice, type ServerMsg,
+} from '../protocol.ts';
 import { sliceAndResample, TARGET_SAMPLE_RATE } from './audio.ts';
 import {
   initialJobState, isOurs, isWorking, jobReducer, keepEffect, type Action, type JobState,
 } from './jobstate.ts';
 import {
-  forgetAll, forgetJob, forgetWhenStale, keepTrack, keepUploadId, keptTrack, rememberedJob, rememberedSong,
-  rememberJob, rememberSong, type ForgetTimer, type Part,
+  forgetAll, forgetJob, forgetSheet, forgetWhenStale, keepTrack, keepUploadId, keptTrack, rememberedJob,
+  rememberedSheet, rememberedSong, rememberJob, rememberSheet, rememberSong, type ForgetTimer, type Part, type Sheet,
 } from './keep.ts';
 import { uploadTrack } from './upload.ts';
+import { add, begin, codeOf, redo, type, undo, type History } from './versions.ts';
 import { encodeWavPcm16Mono } from './wav.ts';
 import { ReconnectingSocket, wsUrl } from './ws.ts';
 
@@ -71,6 +83,8 @@ export interface Problem {
 export interface ConversionState {
   job: JobState;
   track: TrackState;
+  /** The code of the result on the screen, with what the visitor has made of it (rule 5). */
+  sheet: Sheet | null;
   /** The server had lost the song, and it is being sent again (rule 2). */
   repairing: boolean;
   /** The browser is cutting the selection itself (rule 1). */
@@ -89,6 +103,9 @@ const NO_SONG: TrackState = {
   file: null, uploadId: null, durationSec: null, progress: null, restored: false, failed: false,
 };
 const NOT_PREPARED: Problem = { code: 'prepare_failed', message: 'Could not prepare the audio snippet.' };
+const WISH_LOST: Problem = { code: 'wish_lost', message: 'The connection broke off before the server had your wish.' };
+/** A version that no wish has made: written from the notes once more. */
+export const AGAIN = 'written again';
 
 async function cutHere({ audioBuffer, selection, peakDb }: ConvertRequest): Promise<ArrayBuffer> {
   const samples = await sliceAndResample(audioBuffer!, selection.start, selection.end);
@@ -96,7 +113,9 @@ async function cutHere({ audioBuffer, selection, peakDb }: ConvertRequest): Prom
 }
 
 export class Conversion {
-  private state: ConversionState = { job: initialJobState, track: NO_SONG, repairing: false, preparing: false };
+  private state: ConversionState = {
+    job: initialJobState, track: NO_SONG, sheet: null, repairing: false, preparing: false,
+  };
   private readonly listeners = new Set<() => void>();
   private readonly deps: ConversionDeps;
   private socket: ReconnectingSocket | null = null;
@@ -114,6 +133,10 @@ export class Conversion {
   private sentAgain = false;
   /** Jobs the visitor has stopped, until the server has heard of it. */
   private readonly unwanted = new Set<string>();
+  /** The same for a request that had no answer yet when they stopped it. */
+  private readonly letGoOf = new Set<string>();
+  /** Job and revision, when "done" was the last the server has said of it on this connection. */
+  private done = '';
   /** Which part of the song each job of this page is about. */
   private readonly parts = new Map<string, Part>();
 
@@ -139,6 +162,8 @@ export class Conversion {
     socket.onOpen = () => {
       for (const jobId of this.unwanted) socket.send({ type: 'job.cancel', jobId });
       this.unwanted.clear();
+      this.letGoOf.clear(); // no answer comes from the connection before
+      this.done = '';
       this.claimBack();
     };
     this.socket = socket;
@@ -160,10 +185,13 @@ export class Conversion {
   pick = (file: File, known: string | null = null): void => {
     this.cancel();
     forgetJob();
+    forgetSheet();
     this.sentAgain = false;
     const pick = (this.pickNumber += 1);
     const at = Date.now();
-    this.set({ job: jobReducer(this.state.job, { kind: 'reset' }), track: { ...NO_SONG, file, uploadId: known } });
+    this.set({
+      job: jobReducer(this.state.job, { kind: 'reset' }), track: { ...NO_SONG, file, uploadId: known }, sheet: null,
+    });
     void keepTrack(file, at, known).catch(() => {});
     this.own(at);
     if (known === null) void this.send(file, pick);
@@ -194,7 +222,7 @@ export class Conversion {
   };
 
   /** Write the code of the result again. The song is not listened to a second time. */
-  regenerate = (opts: { prompt?: string; bpmOverride?: number; codegen?: CodegenMode }): void => {
+  regenerate = (opts: JobRegenerate): void => {
     // The result on the screen is what gets written again, also when a newer
     // selection has failed in the meantime.
     const { job } = this.state;
@@ -204,10 +232,30 @@ export class Conversion {
     this.request({ requestId, jobId }, (socket) => socket.send({ type: 'job.regenerate', jobId, requestId, ...opts }));
   };
 
+  /**
+   * Change the code on the sheet as this wish says it, and nothing else in it.
+   * `marked`: only this piece, as places in the text.
+   */
+  change = (wish: string, marked?: { from: number; to: number }): void => {
+    const { job, sheet } = this.state;
+    if (!sheet || isWorking(job)) return;
+    this.regenerate({ prompt: wish, code: codeOf(sheet.history), marked });
+    if (this.state.job.pendingRequestId) this.lay({ ...sheet, wish }); // it is on its way
+  };
+
+  /** The visitor has typed: the text on the sheet is this now. */
+  type = (code: string): void => this.turn((history) => type(history, code));
+  /** One step back, or forth again. */
+  undo = (): void => this.turn(undo);
+  redo = (): void => this.turn(redo);
+  /** Another code on the sheet, as a version with this name. */
+  put = (name: string, code: string): void => this.turn((history) => add(history, name, code));
+
   /** Stop the conversion, also one that would start by itself (rule 2). */
   cancel = (): void => {
     this.wanted = null;
     const { job } = this.state;
+    if (job.pendingRequestId) this.letGoOf.add(job.pendingRequestId);
     if (job.jobId && !job.pendingRequestId && isWorking(job)) {
       this.unwanted.add(job.jobId);
       // The server has the last word ("cancelled"): until then its place is
@@ -243,11 +291,36 @@ export class Conversion {
     this.set({ track: { ...this.state.track, ...part } });
   }
 
+  // ---------------------------------------------------------------- the sheet (rule 5)
+
+  /** This lies on the sheet now, and a reload finds it. `job`: what has changed with it. */
+  private lay(sheet: Sheet, job = this.state.job) {
+    this.set({ sheet, job });
+    // After a reload the job can be back before the song is.
+    const savedAt = this.savedAt ?? rememberedSong();
+    if (savedAt !== null) rememberSheet(sheet, savedAt);
+  }
+
+  /** The visitor goes on with the code as it is, so a wish that has failed is over. */
+  private turn(how: (history: History) => History) {
+    const { sheet } = this.state;
+    const history = sheet && how(sheet.history);
+    if (history && history !== sheet.history) this.lay({ ...sheet, history, wish: null });
+  }
+
+  /** The sheet with this result: a new code, one more version, or the same as before a break or a reload. */
+  private sheetWith({ jobId, revision, code, change }: JobResultMsg): Sheet {
+    const sheet = this.state.sheet ?? rememberedSheet();
+    if (sheet?.jobId !== jobId) return { jobId, revision, history: begin(code), wish: null };
+    if (revision <= sheet.revision) return sheet;
+    return { jobId, revision, history: add(sheet.history, change?.wish ?? AGAIN, code), wish: null };
+  }
+
   // ---------------------------------------------------------------- the server's side
 
   private receive(msg: ServerMsg) {
-    const { job, track } = this.state;
-    if (msg.type === 'job.accepted' && !isOurs(msg, job)) {
+    const { job, track, sheet } = this.state;
+    if (msg.type === 'job.accepted' && (!isOurs(msg, job) || this.letGoOf.delete(msg.requestId ?? ''))) {
       // The answer to a request this page has let go of. Nobody will look at
       // the result, so nobody should wait for that job or pay for it.
       this.socket?.send({ type: 'job.cancel', jobId: msg.jobId });
@@ -264,9 +337,23 @@ export class Conversion {
     }
     if (effect.kind === 'forget') forgetJob();
 
+    if (msg.type === 'job.status') this.done = msg.status === 'done' ? `${msg.jobId}/${msg.revision}` : '';
+
     const next = jobReducer(job, { kind: 'server', msg });
-    const lost = next.error !== job.error && next.error?.code === 'upload_not_found';
-    const repairing = lost && !this.sentAgain && this.wanted !== null && track.file !== null;
+    if (next.result && next.result !== job.result) {
+      const laid = this.sheetWith(next.result);
+      // Asked again after a break, the server has nothing more to do, and does not know the wish.
+      const lost = laid.wish !== null && this.done === `${laid.jobId}/${laid.revision}` && !next.pendingRequestId;
+      this.lay(laid, lost ? jobReducer(next, { kind: 'localError', ...WISH_LOST }) : next);
+      return;
+    }
+    // Refused ("not so often"): it never was on its way.
+    if (msg.type === 'job.error' && msg.requestId && sheet?.wish && next.error !== job.error) {
+      this.lay({ ...sheet, wish: null }, next);
+      return;
+    }
+    const gone = next.error !== job.error && next.error?.code === 'upload_not_found';
+    const repairing = gone && !this.sentAgain && this.wanted !== null && track.file !== null;
     this.set(repairing ? { job: next, repairing } : { job: next });
     if (repairing) void this.repair();
   }
@@ -356,13 +443,14 @@ export class Conversion {
   private letGoOfSong() {
     this.cancel();
     forgetJob();
+    forgetSheet();
     this.sentAgain = false;
     this.pickNumber += 1;
     this.stopUpload();
     this.hour?.stop();
     this.hour = null;
     this.savedAt = null;
-    this.set({ job: jobReducer(this.state.job, { kind: 'reset' }), track: NO_SONG });
+    this.set({ job: jobReducer(this.state.job, { kind: 'reset' }), track: NO_SONG, sheet: null });
   }
 
   /** Send the song up; resolves with the new upload id, or null when it failed. */
