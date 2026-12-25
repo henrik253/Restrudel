@@ -97,12 +97,13 @@ converts it like the song of any visitor.
 What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
 `run.sh` prints how many jobs the backend created: one per run, two in
-`replace-at-once`, `second-selection`, `level` and `paper-second`, three in
-`paper-part`, four in `paper-faults`. The server writes with every job which song
-and which part it is. `run.sh` also prints how many snippets went to the GPU,
-which is what costs money. An example that opens at once is no created job: the
-server writes "opened" for it, and no snippet goes anywhere. In both runs,
-`steps` says how many milliseconds passed from the press to the code.
+`replace-at-once`, `second-selection`, `level`, `paper-second` and
+`paper-example`, three in `paper-part` and `example`, four in `paper-faults`.
+The server writes with every job which song and which part it is. `run.sh` also
+prints how many snippets went to the GPU, which is what costs money. An example
+that opens at once is no created job: the server writes "opened" for it, and no
+snippet goes anywhere. In both runs, `steps` says how many milliseconds passed
+from the press to the code.
 `reads[].restored` tells the two recoveries apart: `1` means the page was
 reloaded and took the song back out of IndexedDB, `0` means the same page
 lived through it and only its socket had to come back.

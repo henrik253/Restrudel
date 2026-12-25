@@ -855,8 +855,9 @@ Work packages, in dependency order:
   - [x] Proof: 209 server tests, 136 page tests, and two browser runs
         (`example`, `paper-example`): the first time through the fake GPU, the
         second time in less than a second while the GPU is broken, the same code
-        after a reload, and no upload in any of it. The other 22 runs now choose a
-        file of their own, as they did with the example before.
+        after a reload, and no upload in any of it. The other 22 runs choose a
+        file of their own now, and pass. 34 deliberate faults in the new code: a
+        test noticed each of them.
   - [ ] Not tested here: the real GPU endpoint. **Nobody has seen the real
         converter's answer to these two recordings yet**: after the deploy, open
         both examples and look at the code.
