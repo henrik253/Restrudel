@@ -16,7 +16,7 @@ export interface ExampleSong {
   seconds: number;
   /** the part that is marked when the song opens: from a bar line to a bar line */
   part: [number, number];
-  /** who made the recording, with the licence */
+  /** who made the recording, with the licence (one of LICENCES below) */
   credit: string;
 }
 
@@ -28,6 +28,17 @@ export const uploadIdOf = (song: ExampleSong) => `example:${song.id}`;
 /** The example behind such an id; undefined for a visitor's own song. */
 export const exampleOf = (uploadId: string | null | undefined): ExampleSong | undefined =>
   EXAMPLE_SONGS.find((song) => uploadIdOf(song) === uploadId);
+
+/** Where the text of each licence is. CC BY asks for the address wherever the recording goes. */
+const LICENCES: Partial<Record<string, string>> = {
+  'CC BY 3.0': 'https://creativecommons.org/licenses/by/3.0/',
+  CC0: 'https://creativecommons.org/publicdomain/zero/1.0/',
+};
+const LICENCE = new RegExp(`(${Object.keys(LICENCES).join('|')})`);
+
+/** The credit in pieces: a licence comes with its address, everything else is only text. */
+export const creditOf = ({ credit }: ExampleSong) =>
+  credit.split(LICENCE).map((text) => ({ text, href: LICENCES[text] }));
 
 /** The part to mark when the song with this id opens; null: the page decides. */
 export const markedIn = (uploadId: string | null | undefined): Part | null => {

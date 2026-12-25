@@ -14,7 +14,7 @@ import { ProgressStages } from './components/ProgressStages';
 import { ResultView } from './components/ResultView';
 import { TimeLabels } from './components/TimeLabels';
 import { WaveformEditor, type Selection } from './components/WaveformEditor';
-import { exampleOf, markedIn } from './examples';
+import { creditOf, exampleOf, markedIn } from './examples';
 import { useConvert } from './hooks/useConvert';
 import { isWorking } from './lib/jobstate';
 import { DEFAULT_PEAK_DB } from './lib/wav';
@@ -186,7 +186,13 @@ export default function App() {
         minLen={limits.minSnippetSec}
         maxLen={limits.maxSnippetSec}
       />
-      {example && <p className={styles.credit}>{example.credit}</p>}
+      {example && (
+        <p className={styles.credit}>
+          {creditOf(example).map(({ text, href }) => (href
+            ? <a key={text} href={href} target="_blank" rel="noreferrer">{text}</a>
+            : text))}
+        </p>
+      )}
 
       {mode === 'loaded' && (
         <ConvertPanel

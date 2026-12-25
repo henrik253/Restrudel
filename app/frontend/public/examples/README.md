@@ -29,13 +29,20 @@ node render_offline.mjs --file examples/open-window.js --cycles 12 --tail 1.6 --
 ```
 
 Then to mp3 with ffmpeg (96 and 112 kbit/s), as loud as it goes without
-clipping: the highest peak of the finished mp3 is at −1 dBFS.
+clipping: the highest peak of the finished mp3 is at −1 dBFS. The credit goes into
+the tags, with the address of each licence. This changes the tags and leaves the
+sound as it is:
+
+```bash
+ffmpeg -i in.mp3 -map 0:a -c copy -id3v2_version 3 -metadata comment="…" out.mp3
+```
 
 ## Add a song
 
 1. **The rights first.** Only recordings whose licence allows it, looked up where
-   they come from. Write down player, licence and link in the table above, and in
-   one sentence as `credit` in the list: the page shows it.
+   they come from. Write down player, licence and link in the table above, in the
+   tags of the file, and in one sentence as `credit` in the list: the page shows
+   it, and the name of the licence is a link (`LICENCES` in `src/examples.ts`).
 2. The file here: mp3, 20 to 30 seconds, well under 500 KB. **A new recording gets
    a new file name**, because browsers keep the old one.
 3. An entry in `src/examples.json`. `seconds` is the length of the file (a test

@@ -2,9 +2,10 @@
 // recordings are there and as long as the list says is tested by the backend
 // (its test/examples.test.mjs): it reads the same list.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { afterEach, test } from 'node:test';
 
-import { EXAMPLE_SONGS, exampleOf, fetchExample, markedIn, uploadIdOf } from '../src/examples.ts';
+import { creditOf, EXAMPLE_SONGS, exampleOf, fetchExample, markedIn, uploadIdOf } from '../src/examples.ts';
 
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; });
@@ -19,6 +20,26 @@ test('every example is found by the id the server knows it by, and nothing else 
   for (const id of [null, undefined, '', 'fur-elise', 'example:', '8c0a6b0e-0000-4000-8000-000000000000']) {
     assert.equal(exampleOf(id), undefined);
     assert.equal(markedIn(id), null);
+  }
+});
+
+test('every credit names a licence, and the licence comes with its address', () => {
+  for (const song of EXAMPLE_SONGS) {
+    const pieces = creditOf(song);
+    assert.equal(pieces.map(({ text }) => text).join(''), song.credit);
+    assert.ok(pieces.some(({ href }) => href), `${song.id}: a licence that creditOf() does not know, or none`);
+    for (const { text, href } of pieces) assert.equal(href !== undefined, /^CC/.test(text), text);
+  }
+  assert.deepEqual(creditOf(EXAMPLE_SONGS[0]).filter(({ href }) => href), [
+    { text: 'CC BY 3.0', href: 'https://creativecommons.org/licenses/by/3.0/' },
+  ]);
+});
+
+test('whoever saves a recording has the addresses as well: they are in its tags', () => {
+  for (const song of EXAMPLE_SONGS) {
+    const start = readFileSync(new URL(`../public/examples/${song.file}`, import.meta.url)).subarray(0, 4096);
+    const tags = start.toString('latin1').replaceAll('\0', ''); // some tags are written in UTF-16
+    for (const { href } of creditOf(song)) assert.ok(!href || tags.includes(href), `${song.file} lacks ${href}`);
   }
 });
 
