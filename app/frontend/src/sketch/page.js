@@ -55,7 +55,7 @@ function words(s) {
 const jump = (i) => { goTo(i); sPos = i; };      // without the way between
 const goTo = (i, soft) => scrollTo({ top: at[i], behavior: soft && !still ? 'smooth' : 'auto' });
 let calm = false; const quietly = (e) => { calm = true; e?.focus({ preventScroll: true }); calm = false; };      // moves the focus, not the page
-$('main').addEventListener('focusin', (e) => { if (calm) return; const i = scenes.indexOf(e.target.closest('[data-scene]')); if (i >= 0 && Math.abs(position() - i) > .3) goTo(i); });
+$('main').addEventListener('focusin', (e) => { if (calm) return; const i = scenes.indexOf(e.target.closest('[data-scene]')); if (i >= 0 && Math.abs(position() - i) > .15) goTo(i); });
 
 // ---------------------------------------------------------------- the picture of each scene
 const roof = () => 1 - 2 * (tall || squat ? 47 : 88) / H, eaves = () => (tall ? 1 - 2 * 63 / H : roof());      // the header ends here, in the tool and in the story
