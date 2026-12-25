@@ -324,6 +324,12 @@ try {
   report.ok = false;
   report.error = String(e.message);
   console.log('FAILED', e.message);
+  // what the page shows now says more than the step that was not reached
+  const { value } = await evaluate(SNAPSHOT);
+  report.reads.push({ label: 'failed', ...value });
+  console.log('failed', JSON.stringify(value));
+  const r = await S('Page.captureScreenshot', { format: 'jpeg', quality: 88 });
+  if (r.result?.data) writeFileSync(join(out, 'img', `${name}-failed.jpg`), Buffer.from(r.result.data, 'base64'));
 } finally {
   plainGpu();
   report.console = [...new Set(logs)].slice(0, 40);

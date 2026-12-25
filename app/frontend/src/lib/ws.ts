@@ -29,11 +29,17 @@ const PONG_WITHIN_MS = 10_000;
  * the very conversion that is on its way.
  */
 const PATIENCE_MS = 60_000;
+/**
+ * … and unless the page itself was held up, by a slow device or a locked phone.
+ * Then the pong may lie there, only nobody has read it yet. It gets this moment.
+ */
+const HELD_UP_MS = 1500;
 
 export interface SocketDeps {
   pingEveryMs?: number;
   pongWithinMs?: number;
   patienceMs?: number;
+  heldUpMs?: number;
   /**
    * How a socket is opened. The seam the tests use: a fake socket plus fake
    * `document`/`window` is enough to drive a locked phone in Node.
@@ -52,6 +58,7 @@ export class ReconnectingSocket {
   private readonly pingEveryMs: number;
   private readonly pongWithinMs: number;
   private readonly patienceMs: number;
+  private readonly heldUpMs: number;
   /** Until then a missing pong only means that a snippet is still going up. */
   private patientUntil = 0;
   private readonly open: (url: string) => WebSocket;
@@ -70,6 +77,7 @@ export class ReconnectingSocket {
     this.pingEveryMs = deps.pingEveryMs ?? PING_EVERY_MS;
     this.pongWithinMs = deps.pongWithinMs ?? PONG_WITHIN_MS;
     this.patienceMs = deps.patienceMs ?? PATIENCE_MS;
+    this.heldUpMs = deps.heldUpMs ?? HELD_UP_MS;
     this.open = deps.open ?? ((url: string) => new WebSocket(url));
   }
 
@@ -181,11 +189,16 @@ export class ReconnectingSocket {
     this.expectAnswer();
   }
 
-  private expectAnswer() {
+  private expectAnswer(withinMs = this.pongWithinMs) {
+    const due = Date.now() + withinMs;
     this.pongTimer = setTimeout(() => {
       this.pongTimer = undefined;
       if (Date.now() < this.patientUntil) {
         this.expectAnswer();
+        return;
+      }
+      if (Date.now() - due > this.heldUpMs) {
+        this.expectAnswer(this.heldUpMs);
         return;
       }
       // Dead: close it ourselves so onclose starts the reconnect.
@@ -200,7 +213,7 @@ export class ReconnectingSocket {
       }
       this.onState('closed');
       this.scheduleReconnect();
-    }, this.pongWithinMs);
+    }, withinMs);
   }
 
   private startPinging() {
