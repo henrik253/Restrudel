@@ -3,6 +3,7 @@
 //   cli  — `claude -p --model <m>` headless fallback (prompt via stdin)
 //   fake — canned code, no network (LLM_PROVIDER=fake; hermetic tests)
 import { runCommand } from '../lib/subprocess.mjs';
+import { tokenCost } from './prices.mjs';
 
 // Canned pattern matching the mock transcriber's density (14 onsets/cycle).
 const FAKE_CODE = `stack(
@@ -12,6 +13,20 @@ const FAKE_CODE = `stack(
   note("a1 c2 e2 g2").s("sawtooth").lpf(800).release(.1)
 )`;
 
+/** The same client with a stopwatch: one row of numbers per call (lib/measure.mjs). */
+export const measuredLlm = (llm, measure) => ({
+  complete: (...args) => measure('llm', async (row) => {
+    const res = await llm.complete(...args);
+    row.model = res.ran ?? res.model;
+    row.tokensIn = res.usage?.input_tokens;
+    row.tokensOut = res.usage?.output_tokens;
+    row.stopReason = res.stopReason;
+    row.usd = tokenCost(res.ran, res.usage);
+    return res;
+  }),
+});
+
+/** @returns {{complete: (system, prompt, {signal}) => Promise<{text, model, source, ran?, usage?, stopReason?}>}} */
 export function createLlmClient(config) {
   const { provider, model, apiKey, timeoutMs } = config.llm;
 
@@ -41,7 +56,9 @@ export function createLlmClient(config) {
           { signal },
         );
         const text = resp.content.filter((b) => b.type === 'text').map((b) => b.text).join('');
-        return { text, model, source: 'sdk' };
+        return {
+          text, model, source: 'sdk', ran: resp.model, usage: resp.usage, stopReason: resp.stop_reason,
+        };
       },
     };
   }

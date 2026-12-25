@@ -1,6 +1,9 @@
 // helpers.mjs — shared test utilities.
-import { existsSync } from 'node:fs';
+import { once } from 'node:events';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import WebSocket from 'ws';
 import { loadConfig } from '../src/config.mjs';
 
 /**
@@ -91,4 +94,86 @@ export function encodeJobCreate(header, wav) {
   json.copy(frame, 4);
   wav.copy(frame, 4 + json.length);
   return frame;
+}
+
+/** Collect every frame of a socket, from before the first one can arrive. */
+function attachInbox(ws) {
+  const all = [];
+  const waiters = new Set();
+  ws.on('message', (data) => {
+    all.push(JSON.parse(data.toString()));
+    for (const w of [...waiters]) w();
+  });
+  return {
+    all,
+    next(pred, { timeoutMs = 20_000, from = 0 } = {}) {
+      let cursor = from;
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => {
+          waiters.delete(check);
+          reject(new Error(`timeout; inbox: ${JSON.stringify(all)}`));
+        }, timeoutMs);
+        const check = () => {
+          while (cursor < all.length) {
+            const msg = all[cursor++];
+            if (pred(msg)) {
+              clearTimeout(timer);
+              waiters.delete(check);
+              return resolve(msg);
+            }
+          }
+        };
+        waiters.add(check);
+        check();
+      });
+    },
+  };
+}
+
+/** A browser tab: one socket, with its hello already read. */
+export async function openTab(port) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+  const inbox = attachInbox(ws);
+  await once(ws, 'open');
+  await inbox.next((m) => m.type === 'hello');
+  return { ws, inbox, close: () => ws.close() };
+}
+
+/** Wait until it is so. A fixed pause is too short on a busy machine and too long on any other. */
+export async function until(what, isSo, timeoutMs = 30_000) {
+  for (const end = Date.now() + timeoutMs; !(await isSo());) {
+    if (Date.now() > end) throw new Error(`timeout while waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 20));
+  }
+}
+
+const tempDirs = [];
+process.on('exit', () => { for (const dir of tempDirs) rmSync(dir, { recursive: true, force: true }); });
+
+/** An empty folder for one test, deleted when the test file is through. */
+export function tempDir() {
+  const dir = mkdtempSync(join(tmpdir(), 'restrudel-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+/** `skip` for the tests that need the disk: without node:sqlite the server works from memory. */
+export const noSqlite = process.getBuiltinModule?.('node:sqlite')
+  ? false
+  : `Node ${process.version} has no node:sqlite, so there is no store to test`;
+
+/**
+ * A stand-in for MIDI-To-Strudel and its Python: writes the same code every time,
+ * as long as the file `gate` does not exist. With `gate` a test holds a
+ * conversion in the stage "generating" until it has seen what it wants to see.
+ */
+export function fakeM2S(gate = '/nonexistent') {
+  const dir = tempDir();
+  writeFileSync(join(dir, 'Midi-to-Strudel.py'), '');
+  const pythonBin = join(dir, 'python');
+  writeFileSync(pythonBin, `#!/bin/sh
+while [ -e '${gate}' ]; do sleep 0.05; done
+echo 's("bd sd hh hh")' > result.txt
+`, { mode: 0o755 });
+  return { pythonBin, m2s: { dir } };
 }

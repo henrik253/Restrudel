@@ -7,8 +7,9 @@ import { createServer } from 'node:http';
 import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { SERVER_STOPS } from '../src/lib/stop.mjs';
 import { createRunpodTranscriber, normalizeClassifier, normalizeWorkerEvents } from '../src/transcribe/runpod.mjs';
-import { makeTestWav, testConfig } from './helpers.mjs';
+import { makeTestWav, testConfig, until } from './helpers.mjs';
 
 const WAV = makeTestWav(4);
 
@@ -429,5 +430,126 @@ describe('runpod adapter — a short network fault does not end the conversion',
         assert.ok(await cancelArrives(seen, id), `${name}: expected /cancel/${id}`);
       });
     }
+  });
+});
+
+// The GPU works on while our server is away, and RunPod keeps the result for
+// half an hour. Paying for the same snippet twice is never necessary then.
+describe('runpod adapter — the server is away for a moment', () => {
+  it('asks for a job it knows, at once, and sends no audio', { timeout: 30_000 }, async () => {
+    await withFakeRunpod({
+      run: (send) => send(200, { id: 'a-second-one', status: 'IN_QUEUE' }),
+      status: (send) => send(200, { status: 'COMPLETED', output: WORKER_OUTPUT }),
+    }, async ({ baseUrl, seen }) => {
+      // With this interval a result that is only fetched after the first pause comes too late.
+      const result = await transcriberFor(baseUrl, { pollIntervalMs: 60_000 })
+        .transcribe(null, { gpuJob: 'job-before' });
+      assert.equal(result.events.length, 2);
+      assert.equal(result.meta.jobId, 'job-before');
+      assert.deepEqual(seen.runBodies, []);
+      assert.equal(seen.statusPolls, 1);
+    });
+  });
+
+  it('waits for a job it knows as for any other', async () => {
+    await withFakeRunpod({
+      run: (send) => send(500, {}),
+      status: (send, n, { res }) => {
+        if (n === 0) return res.destroy();
+        return send(200, n < 4 ? { status: 'IN_PROGRESS' } : { status: 'COMPLETED', output: WORKER_OUTPUT });
+      },
+    }, async ({ baseUrl, seen }) => {
+      const result = await transcriberFor(baseUrl).transcribe(null, { gpuJob: 'job-before' });
+      assert.equal(result.events.length, 2);
+      assert.equal(seen.statusPolls, 5);
+    });
+  });
+
+  it('says so when the GPU has forgotten the job, which is no error for the visitor', async () => {
+    const answers = {
+      'no such job': (send) => send(404, { error: 'job not found' }),
+      'the result is deleted': (send) => send(200, { status: 'COMPLETED' }),
+    };
+    for (const [name, status] of Object.entries(answers)) {
+      await withFakeRunpod({ run: (send) => send(500, {}), status }, ({ baseUrl }) => assert.rejects(
+        () => transcriberFor(baseUrl).transcribe(null, { gpuJob: 'job-before' }),
+        (err) => err.code === 'gpu_job_gone',
+        name,
+      ));
+    }
+  });
+
+  it('leaves the GPU working when it is the server that stops', async () => {
+    await withFakeRunpod({
+      run: (send) => send(200, { id: 'job-stop', status: 'IN_QUEUE' }),
+      status: (send) => send(200, { status: 'IN_PROGRESS' }),
+    }, async ({ baseUrl, seen }) => {
+      const transcriber = transcriberFor(baseUrl);
+      const stop = new AbortController();
+      let known;
+      const running = transcriber.transcribe(WAV, { signal: stop.signal, onSubmitted: (id) => { known = id; } });
+      await until('the GPU to work', () => seen.statusPolls > 0);
+      assert.equal(known, 'job-stop', 'the id is there as soon as the GPU has the job');
+      stop.abort(SERVER_STOPS);
+      await assert.rejects(running, (err) => err.code === 'cancelled');
+      await transcriber.close(); // every cancel would be out now
+      assert.deepEqual(seen.cancels, []);
+    });
+  });
+
+  it('a stop while the snippet is on its way still learns the id, a cancel still reaches the GPU', async () => {
+    for (const [reason, cancels] of [[SERVER_STOPS, 0], [undefined, 1]]) {
+      let release;
+      await withFakeRunpod({
+        run: (send) => { release = () => send(200, { id: 'job-late', status: 'IN_QUEUE' }); },
+        status: (send) => send(200, { status: 'IN_PROGRESS' }),
+      }, async ({ baseUrl, seen }) => {
+        const transcriber = transcriberFor(baseUrl);
+        const stop = new AbortController();
+        let known;
+        const running = transcriber.transcribe(WAV, { signal: stop.signal, onSubmitted: (id) => { known = id; } });
+        await until('the snippet to arrive', () => release);
+        stop.abort(reason);
+        release();
+        await assert.rejects(running, (err) => err.code === 'cancelled');
+        assert.equal(known, 'job-late');
+        await transcriber.close();
+        assert.equal(seen.cancels.length, cancels, `${reason ? 'stop' : 'cancel'}: ${seen.cancels}`);
+      });
+    }
+  });
+});
+
+describe('runpod adapter — what a run took and cost', () => {
+  const numbersOf = async (answer, usdPerHour = 0.72) => {
+    let numbers;
+    await withFakeRunpod({
+      run: (send) => send(200, { id: 'job-numbers', status: 'IN_QUEUE' }),
+      status: (send) => send(200, answer),
+    }, ({ baseUrl }) => transcriberFor(baseUrl, { usdPerHour })
+      .transcribe(WAV, { onNumbers: (n) => { numbers = n; } }).catch(() => {}));
+    return numbers;
+  };
+
+  it('passes on the times of RunPod and of the worker, and an estimated cost', async () => {
+    const { usd, ...rest } = await numbersOf({
+      status: 'COMPLETED',
+      delayTime: 4000,
+      executionTime: 6000,
+      output: { ...WORKER_OUTPUT, timings: { infer_s: 5.1, model_load_s: 0, device: 'cuda' } },
+    });
+    assert.deepEqual(rest, {
+      model: 'v2mix_s42-20260722', gpuDelayMs: 4000, gpuExecutionMs: 6000, worker: { infer_s: 5.1, model_load_s: 0 },
+    });
+    assert.ok(Math.abs(usd - 0.002) < 1e-9, `10 seconds at $0.72 per hour are $0.002, not ${usd}`);
+  });
+
+  it('counts a run that failed, too', async () => {
+    const { usd } = await numbersOf({ status: 'FAILED', error: 'out of memory', delayTime: 1000, executionTime: 4000 });
+    assert.ok(Math.abs(usd - 0.001) < 1e-9);
+  });
+
+  it('knows no cost without the times of RunPod', async () => {
+    assert.equal((await numbersOf({ status: 'COMPLETED', output: WORKER_OUTPUT })).usd, null);
   });
 });

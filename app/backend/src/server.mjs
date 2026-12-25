@@ -12,6 +12,7 @@ import { validateStrudel } from './llm/validate.mjs';
 import { createLogger } from './lib/log.mjs';
 import { originAllowed } from './lib/origin.mjs';
 import { ERR } from './protocol.mjs';
+import { openStore } from './store.mjs';
 import { createTranscriber } from './transcribe/index.mjs';
 import { UploadStore } from './uploads.mjs';
 
@@ -70,10 +71,11 @@ export function createApp(config) {
   const log = createLogger('server', config.logLevel);
   const transcriber = createTranscriber(config);
   const llm = createLlmClient(config);
-  const uploads = new UploadStore({ config, log: log.child('uploads') });
+  const store = openStore(config, log.child('store'));
+  const uploads = new UploadStore({ config, store, log: log.child('uploads') });
   const limits = new RequestLimits(config.limits);
   let uploading = 0; // uploads being received right now, each held in memory
-  const jobManager = new JobManager({ config, transcriber, llm, uploads, log: log.child('jobs') });
+  const jobManager = new JobManager({ config, transcriber, llm, uploads, store, log: log.child('jobs') });
 
   /** Uploads are held in memory while they arrive and on disk for an hour; both are finite. */
   function noRoomForUpload(req) {
@@ -137,6 +139,8 @@ export function createApp(config) {
         transcriber: transcriber.name,
         activeJobs: jobManager.activeCount,
         uploads: uploads.count,
+        // `memory`: a restart loses the conversions. The log says why.
+        storage: store.works ? 'disk' : 'memory',
       });
     }
 
@@ -195,7 +199,8 @@ export function createApp(config) {
   // has no CORS preflight, so this check is the only thing between another
   // website and our GPU budget.
   const wss = new WebSocketServer({ noServer: true, maxPayload: config.limits.maxPayloadBytes });
-  wss.on('connection', createConnectionHandler({ config, jobManager, uploads, limits, log: log.child('ws') }));
+  const { handleConnection, subscribers } = createConnectionHandler({ config, jobManager, uploads, limits, log: log.child('ws') });
+  wss.on('connection', handleConnection);
 
   server.on('upgrade', (req, socket, head) => {
     const path = (req.url ?? '').split('?')[0];
@@ -209,14 +214,23 @@ export function createApp(config) {
     wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
   });
 
-  const close = () => {
-    jobManager.close();
-    uploads.close().catch(() => {});
+  // The process that has the port goes on with what the last one left behind: a
+  // second one, started by mistake, must not touch it. Nobody is connected yet.
+  server.once('listening', () => {
+    uploads.resume();
+    jobManager.resume();
+  });
+
+  /** Resolves when the work is parked or given up; then the process may end. */
+  const close = async () => {
     for (const ws of wss.clients) ws.terminate();
     wss.close();
     server.close();
+    await jobManager.close();
+    await Promise.all([uploads.close(), transcriber.close?.()]);
+    store.close();
   };
-  return { server, wss, jobManager, uploads, log, close };
+  return { server, wss, jobManager, uploads, store, subscribers, log, close };
 }
 
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop());
@@ -224,18 +238,18 @@ if (isMain) {
   const config = loadConfig();
   const app = createApp(config);
   app.server.listen(config.port, config.host, () => {
-    app.log.info(`listening on ${config.host}:${config.port} (ws: /ws, transcriber: ${config.transcriber}, llm: ${config.llm.provider === 'fake' ? 'fake' : config.llm.apiKey ? 'sdk' : 'cli'})`);
+    app.log.info(`listening on ${config.host}:${app.server.address().port} (ws: /ws, transcriber: ${config.transcriber}, llm: ${config.llm.provider === 'fake' ? 'fake' : config.llm.apiKey ? 'sdk' : 'cli'})`);
   });
   // Try the sandbox once: a broken install shows up here and not with the first
   // visitor, who does not have to wait for the engine to be packed either.
   validateStrudel('s("bd")', { config }).then((check) => (check.ok
     ? app.log.info('sandbox ready')
     : app.log.error(`generated code cannot be checked, so conversions will fail: ${check.error}`)));
+  // Once each: a second Ctrl-C does not wait for anything.
   const shutdown = () => {
     app.log.info('shutting down …');
-    app.close();
-    process.exit(0);
+    app.close().finally(() => process.exit(0));
   };
-  process.on('SIGINT', shutdown);
-  process.on('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
+  process.once('SIGTERM', shutdown);
 }

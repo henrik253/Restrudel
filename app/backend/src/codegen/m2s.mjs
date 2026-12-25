@@ -16,6 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { eventsToMidi } from '../midi/index.mjs';
+import { unmeasured } from '../lib/measure.mjs';
 import { runCommand } from '../lib/subprocess.mjs';
 import { validateStrudel } from '../llm/validate.mjs';
 
@@ -48,7 +49,9 @@ export function resolveM2SScript(config) {
  * @returns {Promise<{code, voices, tempoBpm, meta, validation}>}
  * @throws {{code: 'codegen_unavailable'|'codegen_failed'|'cancelled'}}
  */
-export async function generateWithM2S({ events, tempoBpm, config, onProgress, signal } = {}) {
+export async function generateWithM2S({
+  events, tempoBpm, config, onProgress, signal, measure = unmeasured,
+} = {}) {
   const script = resolveM2SScript(config);
   if (!events?.length) {
     throw Object.assign(new Error('no note events to convert'), { code: 'codegen_failed' });
@@ -61,7 +64,7 @@ export async function generateWithM2S({ events, tempoBpm, config, onProgress, si
     await writeFile(midPath, buffer);
 
     onProgress?.('converting MIDI to Strudel …');
-    await runCommand(config.pythonBin, [
+    await measure('convert', () => runCommand(config.pythonBin, [
       script,
       '-m', midPath,
       '-n', String(config.m2s.notesPerBar),
@@ -71,7 +74,7 @@ export async function generateWithM2S({ events, tempoBpm, config, onProgress, si
       cwd: dir, // result.txt + log.log land here, not in the repo
       timeoutMs: config.m2s.timeoutMs,
       signal,
-    });
+    }));
 
     let code;
     try {
@@ -86,7 +89,7 @@ export async function generateWithM2S({ events, tempoBpm, config, onProgress, si
     // Same engine gate the LLM path uses. No density check: this output is
     // derived from the events by construction, so density cannot drift — the
     // question is only whether the emitted code evaluates.
-    const validation = await validateStrudel(code, { config, signal });
+    const validation = await validateStrudel(code, { config, signal, measure });
 
     return {
       code,
