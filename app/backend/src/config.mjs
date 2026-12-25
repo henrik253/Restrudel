@@ -4,6 +4,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { parseAllowedOrigins } from './lib/origin.mjs';
+
 const BACKEND_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 function loadDotEnv(path) {
@@ -31,6 +33,14 @@ export function loadConfig(env = process.env) {
     // (limits.mjs). LISTEN_HOST=0.0.0.0 opens the port to the network.
     host: env.LISTEN_HOST ?? '127.0.0.1',
     port: int(env.PORT, 8787),
+    // Which foreign pages may open the socket and the upload endpoint. The page
+    // served from our own host always may (Origin host == Host, see
+    // lib/origin.mjs), so production needs no entry here. The default is Vite's
+    // dev server, which runs on another port than the backend
+    // (app/frontend/src/lib/upload.ts) — ALLOWED_ORIGINS= (empty) drops it.
+    allowedOrigins: parseAllowedOrigins(
+      env.ALLOWED_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173',
+    ),
     logLevel: env.LOG_LEVEL ?? 'info',
     transcriber: env.TRANSCRIBER ?? 'mock',
     mockDelayMs: int(env.MOCK_DELAY_MS, 0),
@@ -62,6 +72,12 @@ export function loadConfig(env = process.env) {
       pollIntervalMs: int(env.RUNPOD_POLL_INTERVAL_MS, 1500),
       // Generous: a cold start pulls the image and loads a 759 MB checkpoint.
       maxWaitMs: int(env.RUNPOD_MAX_WAIT_MS, 5 * 60_000),
+      // One status request may hang this long before we drop it and ask again;
+      // it is also the slowest the retry backoff gets. A failed request is
+      // ridden out until maxWaitMs is spent, not reported as a dead job.
+      requestTimeoutMs: int(env.RUNPOD_REQUEST_TIMEOUT_MS, 10_000),
+      // The submit carries the audio, so it gets its own limit.
+      submitTimeoutMs: int(env.RUNPOD_SUBMIT_TIMEOUT_MS, 60_000),
     },
     m2s: {
       // Pinned submodule (GPL-3.0) invoked as a subprocess — see codegen/m2s.mjs.

@@ -31,7 +31,9 @@ async function withFakeRunpod(handlers, fn) {
     }
     if (req.url.includes('/status/')) {
       const n = seen.statusPolls++;
-      return handlers.status(send, n);
+      // `res` lets a test play a broken network: drop the connection, or never
+      // answer at all.
+      return handlers.status(send, n, { req, res });
     }
     if (req.url.includes('/cancel/')) {
       seen.cancels.push(req.url);
@@ -199,17 +201,34 @@ describe('runpod adapter — job lifecycle', () => {
       }),
     }, ({ baseUrl }) => assert.rejects(
       () => transcriberFor(baseUrl).transcribe(WAV),
-      /GPU worker error \(input\).*RIFF/s,
+      (err) => err.code === 'gpu_failed' && /GPU worker error \(input\).*RIFF/s.test(err.message),
     ));
   });
 
   it('throws on a FAILED job', async () => {
-    await withFakeRunpod({
+    const { seen } = await withFakeRunpod({
       run: (send) => send(200, { id: 'job-3', status: 'IN_QUEUE' }),
       status: (send) => send(200, { status: 'FAILED', error: 'CUDA out of memory' }),
+    }, async ({ baseUrl, seen: s }) => {
+      await assert.rejects(
+        () => transcriberFor(baseUrl).transcribe(WAV),
+        (err) => err.code === 'gpu_failed' && /FAILED.*CUDA out of memory/s.test(err.message),
+      );
+      await new Promise((r) => setTimeout(r, 30));
+      return { seen: s };
+    });
+    // The job is finished on RunPod's side: cancelling it would only cost a
+    // request. Nothing to give up here.
+    assert.deepEqual(seen.cancels, []);
+  });
+
+  it("calls RunPod's own timeout a timeout, not a broken model", async () => {
+    await withFakeRunpod({
+      run: (send) => send(200, { id: 'job-3b', status: 'IN_QUEUE' }),
+      status: (send) => send(200, { status: 'TIMED_OUT' }),
     }, ({ baseUrl }) => assert.rejects(
       () => transcriberFor(baseUrl).transcribe(WAV),
-      /FAILED.*CUDA out of memory/s,
+      (err) => err.code === 'gpu_timeout',
     ));
   });
 
@@ -250,7 +269,7 @@ describe('runpod adapter — job lifecycle', () => {
     }, async ({ baseUrl, seen: s }) => {
       await assert.rejects(
         () => transcriberFor(baseUrl, { maxWaitMs: 20 }).transcribe(WAV),
-        /exceeded/,
+        (err) => err.code === 'gpu_timeout' && /exceeded/.test(err.message),
       );
       await new Promise((r) => setTimeout(r, 30));
       return { seen: s };
@@ -266,6 +285,128 @@ describe('runpod adapter — job lifecycle', () => {
       () => transcriberFor(baseUrl).transcribe(WAV),
       /no job id/,
     ));
+  });
+});
+
+// A1/step 1: the GPU keeps working while the network between us and RunPod
+// does not. Losing a status request used to end the conversion — and leave the
+// GPU running, billed, for nobody.
+describe('runpod adapter — a short network fault does not end the conversion', () => {
+  it('rides out dropped status requests and reports how many', async () => {
+    const result = await withFakeRunpod({
+      run: (send) => send(200, { id: 'job-net', status: 'IN_QUEUE' }),
+      status: (send, n, { res }) => (n < 3
+        ? res.destroy() // the connection dies mid-request, three times in a row
+        : send(200, { status: 'COMPLETED', output: WORKER_OUTPUT })),
+    }, ({ baseUrl }) => transcriberFor(baseUrl, { requestTimeoutMs: 60 }).transcribe(WAV));
+
+    assert.equal(result.events.length, 2, 'the conversion finished anyway');
+    assert.equal(result.meta.statusRetries, 3);
+  });
+
+  it('tells the visitor that the GPU is not answering', async () => {
+    const progress = [];
+    await withFakeRunpod({
+      run: (send) => send(200, { id: 'job-net2', status: 'IN_QUEUE' }),
+      status: (send, n, { res }) => (n < 2
+        ? res.destroy()
+        : send(200, { status: 'COMPLETED', output: WORKER_OUTPUT })),
+    }, ({ baseUrl }) => transcriberFor(baseUrl, { requestTimeoutMs: 60 })
+      .transcribe(WAV, { onProgress: (m) => progress.push(m) }));
+    assert.ok(progress.some((m) => /not answering/.test(m)), progress.join(' | '));
+  });
+
+  it('cuts off a status request that never answers, instead of waiting for it', async () => {
+    const t0 = Date.now();
+    const result = await withFakeRunpod({
+      run: (send) => send(200, { id: 'job-hang', status: 'IN_QUEUE' }),
+      status: (send, n, { res }) => {
+        if (n === 0) {
+          // A half-open connection: no answer, no error. The safety net below
+          // only frees the socket if the adapter did NOT give up on its own.
+          setTimeout(() => res.destroy(), 5000).unref();
+          return;
+        }
+        return send(200, { status: 'COMPLETED', output: WORKER_OUTPUT });
+      },
+    }, ({ baseUrl }) => transcriberFor(baseUrl, { requestTimeoutMs: 150 }).transcribe(WAV));
+    const elapsed = Date.now() - t0;
+
+    assert.equal(result.events.length, 2);
+    assert.equal(result.meta.statusRetries, 1);
+    assert.ok(elapsed >= 150, `the hanging request was cut too early (${elapsed} ms)`);
+    assert.ok(elapsed < 3000, `the adapter waited for the hanging request (${elapsed} ms)`);
+  });
+
+  it('never asks faster than one request per requestTimeoutMs while it fails', async () => {
+    const stamps = [];
+    const { seen } = await withFakeRunpod({
+      run: (send) => send(200, { id: 'job-backoff', status: 'IN_QUEUE' }),
+      status: (send, n, { res }) => {
+        stamps.push(Date.now());
+        return res.destroy();
+      },
+    }, async ({ baseUrl, seen: s }) => {
+      await assert.rejects(
+        () => transcriberFor(baseUrl, { maxWaitMs: 400, requestTimeoutMs: 100, pollIntervalMs: 10 })
+          .transcribe(WAV),
+        (err) => err.code === 'gpu_timeout' && /last answer/.test(err.message),
+      );
+      await new Promise((r) => setTimeout(r, 50));
+      return { seen: s };
+    });
+
+    // 10, 20, 40, 80, then capped at 100 ms — so four tries need at least 150 ms
+    // and a 400 ms budget can never hold more than ~12 of them.
+    assert.ok(stamps.length >= 3, `expected several tries, got ${stamps.length}`);
+    assert.ok(stamps.length <= 12, `the backoff did not hold: ${stamps.length} tries in 400 ms`);
+    const gaps = stamps.slice(1).map((t, i) => t - stamps[i]);
+    assert.ok(Math.max(...gaps) <= 400, `a gap grew past the cap: ${gaps.join(',')}`);
+    // Giving up means giving the GPU up too.
+    assert.ok(seen.cancels.some((u) => u.includes('job-backoff')), 'expected /cancel/job-backoff');
+  });
+
+  it('does not retry a configuration problem that appears mid-poll', async () => {
+    const { seen } = await withFakeRunpod({
+      run: (send) => send(200, { id: 'job-401', status: 'IN_QUEUE' }),
+      status: (send) => send(401, { error: 'invalid api key' }),
+    }, async ({ baseUrl, seen: s }) => {
+      await assert.rejects(
+        () => transcriberFor(baseUrl, { maxWaitMs: 5000 }).transcribe(WAV),
+        (err) => err.code === 'transcriber_unavailable',
+      );
+      await new Promise((r) => setTimeout(r, 30));
+      return { seen: s };
+    });
+    assert.equal(seen.statusPolls, 1, 'a wrong key does not get better by asking again');
+    assert.ok(seen.cancels.some((u) => u.includes('job-401')), 'the GPU job is still given up');
+  });
+
+  it('gives the GPU up on every error path', async () => {
+    const paths = {
+      'garbage instead of JSON': (send, n, { res }) => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end('<html>502 Bad Gateway</html>');
+      },
+      'a server error that never stops': (send) => send(500, { error: 'boom' }),
+      'a connection that keeps dying': (send, n, { res }) => res.destroy(),
+    };
+    for (const [name, status] of Object.entries(paths)) {
+      const id = `job-${name.replace(/\W+/g, '-')}`;
+      const { seen } = await withFakeRunpod({
+        run: (send) => send(200, { id, status: 'IN_QUEUE' }),
+        status,
+      }, async ({ baseUrl, seen: s }) => {
+        await assert.rejects(
+          () => transcriberFor(baseUrl, { maxWaitMs: 120, requestTimeoutMs: 60 }).transcribe(WAV),
+          (err) => err.code === 'gpu_timeout',
+          name,
+        );
+        await new Promise((r) => setTimeout(r, 50));
+        return { seen: s };
+      });
+      assert.ok(seen.cancels.some((u) => u.includes(id)), `${name}: expected /cancel/${id}`);
+    }
   });
 });
 
