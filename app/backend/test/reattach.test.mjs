@@ -5,51 +5,19 @@
 //
 // Hermetic: mock transcriber, fake LLM, no GPU, no network.
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import WebSocket from 'ws';
 
 import { createApp } from '../src/server.mjs';
-import { encodeJobCreate, findDataGenDir, makeTestWav, testConfig } from './helpers.mjs';
+import {
+  encodeJobCreate, fakeM2S, findDataGenDir, makeTestWav, openTab, tempDir, testConfig, until,
+} from './helpers.mjs';
 
 const dataGenDir = findDataGenDir();
 /** Only the tests that need a FINISHED job need the engine for validation. */
 const skipDone = dataGenDir ? false : 'data_gen node_modules not installed (run npm install in data_gen/)';
-
-/** Collect every frame of a socket, from before the first one can arrive. */
-function attachInbox(ws) {
-  const all = [];
-  const waiters = new Set();
-  ws.on('message', (data) => {
-    all.push(JSON.parse(data.toString()));
-    for (const w of [...waiters]) w();
-  });
-  return {
-    all,
-    next(pred, { timeoutMs = 20_000, from = 0 } = {}) {
-      let cursor = from;
-      return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => {
-          waiters.delete(check);
-          reject(new Error(`timeout; inbox: ${JSON.stringify(all)}`));
-        }, timeoutMs);
-        const check = () => {
-          while (cursor < all.length) {
-            const msg = all[cursor++];
-            if (pred(msg)) {
-              clearTimeout(timer);
-              waiters.delete(check);
-              return resolve(msg);
-            }
-          }
-        };
-        waiters.add(check);
-        check();
-      });
-    },
-  };
-}
 
 async function startApp(overrides = {}) {
   const config = testConfig({
@@ -62,15 +30,6 @@ async function startApp(overrides = {}) {
   const app = createApp(config);
   await new Promise((r) => app.server.listen(0, r));
   return { app, port: app.server.address().port };
-}
-
-/** A browser tab: one socket, with its hello already read. */
-async function openTab(port) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
-  const inbox = attachInbox(ws);
-  await once(ws, 'open');
-  await inbox.next((m) => m.type === 'hello');
-  return { ws, inbox, close: () => ws.close() };
 }
 
 const WORKING = new Set(['queued', 'cutting', 'transcribing', 'generating']);
@@ -149,6 +108,88 @@ test('a reload after the conversion is finished gets the whole result back', { s
     reloaded.close();
   } finally {
     app.close();
+  }
+});
+
+/** A finished conversion whose next rewrite fails: the code writer is gone. */
+async function failedRewrite(app, tab) {
+  tab.ws.send(encodeJobCreate({ requestId: 'r1', codegen: 'm2s', snippet: { selStartSec: 0, selEndSec: 4 } }, makeTestWav(4)));
+  const good = await tab.inbox.next((m) => m.type === 'job.result' || m.type === 'job.error');
+  assert.equal(good.type, 'job.result', JSON.stringify(good));
+  app.jobManager.config.pythonBin = '/nonexistent/python';
+  tab.ws.send(JSON.stringify({ type: 'job.regenerate', requestId: 'r2', jobId: good.jobId, bpmOverride: 200 }));
+  const failure = await tab.inbox.next((m) => m.type === 'job.error');
+  return { good, failure };
+}
+
+test('a rewrite that fails does not take the last good code away', async () => {
+  const { pythonBin, m2s } = fakeM2S();
+  const { app, port } = await startApp({ pythonBin, m2s });
+  try {
+    const tab = await openTab(port);
+    const { good, failure } = await failedRewrite(app, tab);
+    assert.equal(good.revision, 1);
+    assert.equal(failure.revision, 2);
+    assert.equal(tab.inbox.all.filter((m) => m.type === 'job.result').length, 1, 'this page has the code already');
+    tab.close();
+
+    // The page is loaded anew: first the code, then what went wrong.
+    const reloaded = await openTab(port);
+    reloaded.ws.send(JSON.stringify({ type: 'job.subscribe', jobId: good.jobId }));
+    await reloaded.inbox.next((m) => m.type === 'job.error');
+    assert.deepEqual(reloaded.inbox.all.slice(1), [good, failure]);
+
+    // The next one starts from the code the visitor sees, so with its tempo.
+    app.jobManager.config.pythonBin = pythonBin;
+    reloaded.ws.send(JSON.stringify({ type: 'job.regenerate', requestId: 'r3', jobId: good.jobId }));
+    const again = await reloaded.inbox.next((m) => m.type === 'job.result' && m.revision === 3);
+    assert.equal(again.tempoBpm, good.tempoBpm);
+    reloaded.close();
+  } finally {
+    await app.close();
+  }
+});
+
+test('a page that is loaded anew during a rewrite shows the code from before', async () => {
+  const gate = join(tempDir(), 'gate');
+  const { app, port } = await startApp(fakeM2S(gate));
+  try {
+    const tab = await openTab(port);
+    tab.ws.send(encodeJobCreate({ requestId: 'r1', codegen: 'm2s', snippet: { selStartSec: 0, selEndSec: 4 } }, makeTestWav(4)));
+    const good = await tab.inbox.next((m) => m.type === 'job.result');
+    writeFileSync(gate, '');
+    tab.ws.send(JSON.stringify({ type: 'job.regenerate', requestId: 'r2', jobId: good.jobId }));
+    await tab.inbox.next((m) => m.type === 'job.accepted' && m.revision === 2);
+    tab.close();
+
+    const reloaded = await openTab(port);
+    reloaded.ws.send(JSON.stringify({ type: 'job.subscribe', jobId: good.jobId }));
+    const status = await reloaded.inbox.next((m) => m.type === 'job.status');
+    assert.equal(status.status, 'generating');
+    assert.deepEqual(reloaded.inbox.all[1], good);
+    rmSync(gate);
+    await reloaded.inbox.next((m) => m.type === 'job.result' && m.revision === 2);
+    reloaded.close();
+  } finally {
+    await app.close();
+  }
+});
+
+test('nobody listens any more: the list of listeners goes, too', async () => {
+  const { app, port } = await startApp({ mockDelayMs: 200 });
+  try {
+    const [one, two] = [await openTab(port), await openTab(port)];
+    one.ws.send(encodeJobCreate({ requestId: 'r1', snippet: { selStartSec: 0, selEndSec: 4 } }, makeTestWav(4)));
+    const { jobId } = await one.inbox.next((m) => m.type === 'job.accepted');
+    two.ws.send(JSON.stringify({ type: 'job.subscribe', jobId }));
+    await two.inbox.next((m) => m.type === 'job.status');
+    assert.deepEqual([...app.subscribers.keys()], [jobId]);
+    one.close();
+    await until('the first page to leave', () => app.subscribers.get(jobId)?.size === 1);
+    two.close();
+    await until('the second page to leave', () => app.subscribers.size === 0);
+  } finally {
+    await app.close();
   }
 });
 

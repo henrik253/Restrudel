@@ -97,7 +97,7 @@ export function buildPolishPrompt({ code, voices, userPrompt, events }) {
  * @returns {Promise<{code, polished: boolean, reason?: string, llm?: object}>}
  */
 export async function polishCode({
-  code, voices = [], events = [], userPrompt, config, llm, signal, onProgress,
+  code, voices = [], events = [], userPrompt, config, llm, signal, onProgress, measure,
 }) {
   const system = SYSTEM + corpusPriors(config.repoRoot);
   const prompt = buildPolishPrompt({ code, voices, userPrompt, events });
@@ -120,7 +120,7 @@ export async function polishCode({
     return { code, polished: false, reason: 'the model returned no code block' };
   }
 
-  const v = await validateStrudel(polished, { config, signal });
+  const v = await validateStrudel(polished, { config, signal, measure });
   if (!v.ok) {
     return { code, polished: false, reason: `polished code did not evaluate: ${v.error}`, llm: meta };
   }

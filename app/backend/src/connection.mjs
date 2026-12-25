@@ -1,12 +1,12 @@
 // connection.mjs — per-socket message routing and the job<->socket
 // subscription hub. Sockets are ephemeral (a job keeps running when its socket
 // drops); job.subscribe reattaches after a reconnect and gets the full current
-// state resent.
+// state resent. A page finds its job in the same way after the server was away.
 import { visitorOf } from './limits.mjs';
 import { MSG, ERR, decodeBinaryJobFrame, parseWavHeader } from './protocol.mjs';
 
 export function createConnectionHandler({ config, jobManager, uploads, limits, log }) {
-  /** @type {Map<string, Set<import('ws').WebSocket>>} jobId -> sockets */
+  /** @type {Map<string, Set<import('ws').WebSocket>>} jobId -> sockets, never an empty set */
   const subscribers = new Map();
 
   const send = (ws, msg) => {
@@ -33,15 +33,21 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
       ...(extra.progress !== undefined ? { progress: extra.progress } : {}),
       ...(extra.attempt !== undefined ? { attempt: extra.attempt } : {}),
     };
-    if (job.status === 'done') {
-      return [status, { type: MSG.JOB_RESULT, jobId: job.id, revision: job.revision, ...job.result }];
-    }
-    return [status];
+    return job.status === 'done' ? [status, resultMessage(job)] : [status];
   }
+
+  /** With the revision it was written for: a rewrite that runs or has failed has the next one. */
+  const resultMessage = (job) => ({ type: MSG.JOB_RESULT, jobId: job.id, ...job.result });
 
   function subscribe(ws, jobId) {
     if (!subscribers.has(jobId)) subscribers.set(jobId, new Set());
     subscribers.get(jobId).add(ws);
+  }
+
+  function unsubscribe(ws) {
+    for (const [jobId, sockets] of subscribers) {
+      if (sockets.delete(ws) && !sockets.size) subscribers.delete(jobId);
+    }
   }
 
   /** Selection sanity — the same limits the client-cut path enforces on the WAV. */
@@ -93,7 +99,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
     return refusal !== null;
   }
 
-  return function handleConnection(ws, req) {
+  function handleConnection(ws, req) {
     const state = { activeJobId: null, visitor: visitorOf(req) };
     send(ws, {
       type: MSG.HELLO,
@@ -107,9 +113,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
       },
     });
 
-    ws.on('close', () => {
-      for (const set of subscribers.values()) set.delete(ws);
-    });
+    ws.on('close', () => unsubscribe(ws));
 
     // ws reports an invalid or oversized frame here and closes the connection
     // itself. Without a listener the error would end the whole process.
@@ -124,7 +128,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
         send(ws, { type: MSG.JOB_ERROR, code: ERR.BAD_MESSAGE, message: e.message });
       }
     });
-  };
+  }
 
   function onBinary(ws, state, data) {
     const { header, wav } = decodeBinaryJobFrame(data);
@@ -249,6 +253,9 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
         // and never counts a conversion; it only asks for the state again.
         state.activeJobId = job.id;
         subscribe(ws, jobId);
+        // While the code is written again, and when that has failed, the code
+        // from before is still the visitor's.
+        if (job.result && job.status !== 'done') send(ws, resultMessage(job));
         for (const m of stateMessages(job)) send(ws, m);
         return;
       }
@@ -256,4 +263,6 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
         throw new Error(`unknown message type "${type}"`);
     }
   }
+
+  return { handleConnection, subscribers };
 }

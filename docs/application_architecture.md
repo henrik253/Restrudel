@@ -28,7 +28,7 @@ loop).
  Browser (React + Vite SPA)
    │  upload mp3 · drag interval (wavesurfer.js) · progress · @strudel/repl
    ▼  HTTPS
- Personal server (Node.js backend, Docker + reverse proxy)
+ Personal server (Node.js backend + Caddy, both under systemd)
    │  1. cut interval → 16 kHz mono WAV (ffmpeg)
    │  2. job queue + status (SQLite)
    │  3. call GPU endpoint, await note events
@@ -89,7 +89,9 @@ user-facing).
   readability/style pass — the default), `m2s` (the tool alone, no LLM), or
   `llm` (the original step-grid path). Switching mode on regenerate re-runs
   only that stage against cached events, so comparing paths costs no GPU.
-- Node HTTP + `ws`, in-memory jobs; ffmpeg cuts/resamples the interval (A8).
+- Node HTTP + `ws`; ffmpeg cuts/resamples the interval (A8). Jobs, uploads and
+  one row of numbers per step are in one SQLite file (`node:sqlite`, A16), so a
+  restart loses no conversion.
 - **Codegen module — the core new engineering** (`app/backend/src/codegen/`):
   1. `tempo_bpm` → `setcps`, downbeats → cycle boundaries;
   2. quantize onsets to a grid (16ths per cycle default, per-voice);
@@ -125,8 +127,8 @@ user-facing).
   play, edit, copy. Optionally show the note events piano-roll for debugging.
 
 ### Deployment
-- Personal server: `docker-compose` (backend + reverse proxy, e.g. Caddy for
-  HTTPS); frontend built to static files served by the proxy.
+- Personal server: the backend and Caddy (HTTPS) as systemd services, set up by
+  `deploy/setup_server.sh`; frontend built to static files served by Caddy.
 - Secrets: RunPod API key + endpoint ID in server env only.
 - Limits (implemented 2026-12-23, roadmap A11): max upload size and interval
   length, conversions/regenerations/uploads per visitor and per day, running

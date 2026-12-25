@@ -70,6 +70,7 @@ export const ERR = {
   CODEGEN_FAILED: 'codegen_failed',
   CODEGEN_UNAVAILABLE: 'codegen_unavailable',
   CANCELLED: 'cancelled',
+  INTERRUPTED: 'interrupted', // the server died twice while it worked on the job
   INTERNAL: 'internal',
 };
 

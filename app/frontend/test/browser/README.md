@@ -22,14 +22,11 @@ Four things, each in its own terminal, all local:
 # 1. the fake GPU (port 9099)
 node app/frontend/test/browser/fake_gpu.mjs
 
-# 2. the backend (port 8787), talking to the fake GPU and a fake LLM.
-#    FFMPEG_BIN makes "cutting" slow enough to reload the page inside it.
-cd app/backend
-FFMPEG_REAL=$(command -v ffmpeg) CUT_SLEEP=8 \
-TRANSCRIBER=runpod RUNPOD_BASE_URL=http://127.0.0.1:9099 RUNPOD_ENDPOINT_ID=fake \
-RUNPOD_API_KEY=fake LLM_PROVIDER=fake LIMITS=off \
-FFMPEG_BIN=../frontend/test/browser/ffmpeg-slow.sh \
-node src/server.mjs 2>&1 | tee ../frontend/test/browser/out/backend.log
+# 2. the backend (port 8787), talking to the fake GPU and a fake LLM. "Cutting"
+#    is slow enough to reload the page inside it, and when the backend ends, it
+#    is started again, as systemd does it on the server.
+mkdir -p app/frontend/test/browser/out
+app/frontend/test/browser/backend.sh 2>&1 | tee app/frontend/test/browser/out/backend.log
 
 # 3. the page. Either the dev server (port 5173) …
 cd app/frontend && npm run dev
@@ -71,8 +68,9 @@ either install both (see `app/README.md`) or pick "raw" in the Convert panel.
 | `double-tap` | two taps on the convert button on a slow line: one job, no error |
 | `replace-at-once` | "Replace file" before the server has answered: the old job is cancelled, the next song converts |
 | `second-selection` | another part of the same song: the first result stays, with what was typed into it, until the new one is there |
-| `lost-upload` | the server has forgotten the song (a restart): the page sends it again by itself |
+| `lost-upload` | the server has forgotten the song (its hour is over): the page sends it again by itself |
 | `level` | the slider "Input level": −12 dBFS while the server cuts, −6 dBFS while the browser cuts, and the snippet that reaches the GPU is that loud |
+| `server-restart` | the server is killed while the model works, and stopped while the code is written again: the page finds its conversion again both times, and the GPU has seen the snippet once |
 
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
 never inherits the previous one's song.
@@ -80,16 +78,18 @@ never inherits the previous one's song.
 What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
 `run.sh` prints how many jobs the backend created: one per run, two in
-`replace-at-once`, `second-selection` and `level`.
+`replace-at-once`, `second-selection` and `level`. It also prints how many
+snippets went to the GPU, which is what costs money.
 `reads[].restored` tells the two recoveries apart: `1` means the page was
 reloaded and took the song back out of IndexedDB, `0` means the same page
 lived through it and only its socket had to come back.
 
 ## Steps the driver understands
 
-`{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{tap}` `{again}` `{run}`
-`{until}` `{read}` `{gpu}` `{reload}` `{save}` `{wait}` — the list with its arguments is
-at the top of `drive.mjs`. `inject` puts a small script from `inject/` in front
+`{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{signal}` `{tap}` `{again}`
+`{run}` `{until}` `{read}` `{gpu}` `{reload}` `{save}` `{wait}` — the list with
+its arguments is at the top of `drive.mjs`. `signal` ends the backend that
+`backend.sh` has started. `inject` puts a small script from `inject/` in front
 of the page's own, for what a fast machine never shows: answers that take a
 second, a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
 (`Page.setWebLifecycleState`), which is as close to a locked phone as a desktop

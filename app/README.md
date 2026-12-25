@@ -26,7 +26,8 @@ stage re-runs, so it is fast and costs no GPU/transcription time.
 
 ## Prerequisites
 
-- Node ≥ 20 and `npm install` run in **`data_gen/`** once (installs `@strudel/*`
+- Node ≥ 20 (22.13 or newer to keep conversions over a restart) and
+  `npm install` run in **`data_gen/`** once (installs `@strudel/*`
   and the kabelsalat patch) — the backend packs `data_gen/strudel_eval.mjs` and
   the engine into the sandbox in which it validates generated code.
 - `ffmpeg` and `ffprobe` on the `PATH`: the backend cuts the selection with them.
@@ -67,9 +68,23 @@ progress UI.
   `queued → transcribing → generating → done | error`; `job.regenerate` bumps
   `revision` and never re-transcribes; `job.subscribe` reattaches after a
   reconnect and gets the current state resent.
-- **Jobs** ([src/jobs.mjs](backend/src/jobs.mjs)): in-memory, TTL-swept
-  (60 min), survive socket drops; transcription runs through a concurrency-1
-  queue (the local adapter is CPU-heavy).
+- **Jobs** ([src/jobs.mjs](backend/src/jobs.mjs)): TTL-swept (60 min), survive
+  socket drops and a restart (next point); transcription runs through a
+  concurrency-1 queue (the local adapter is CPU-heavy).
+- **Store** ([src/store.mjs](backend/src/store.mjs)): jobs, uploads and numbers
+  in one SQLite file, through `node:sqlite`, so without a new dependency. The
+  folder is `DATA_DIR`, or the one systemd makes for the service. After a start,
+  finished jobs are there again and the others go on: the GPU is asked for the
+  job it already has, and notes that are there are not transcribed again. A job
+  during which the server died twice ends as `interrupted`. Without a folder,
+  with a Node older than 22.13, or when the file cannot be opened, everything
+  lives in memory as before, and one log line says so. `npm run dev` sets no
+  folder; `DATA_DIR=data npm run dev` does. What is stored and for how long:
+  [deploy/README.md](../deploy/README.md#what-is-stored-and-for-how-long).
+- **Numbers** ([src/lib/measure.mjs](backend/src/lib/measure.mjs)): each step of a
+  conversion (`cut`, `queue`, `transcribe`, `convert`, `llm`, `check`) leaves one
+  row: how long, which error code, which model, tokens, GPU time, an estimated
+  cost, and nothing of the song. `npm run stats` prints the last days as tables.
 - **Transcribers** ([src/transcribe/](backend/src/transcribe/)): `mock`
   (deterministic events), `local` (subprocess
   `scripts/yourmt3_transcribe.py`), `runpod` (the GPU worker in
@@ -129,7 +144,8 @@ progress UI.
   tests need it; the page builds with older versions.) The page itself is driven
   in a real browser by
   [test/browser/](frontend/test/browser/README.md) (reload, locked phone,
-  "Replace file"), which is where the `data-*` attributes on `<main>` are read.
+  "Replace file", a server that is killed), which is where the `data-*`
+  attributes on `<main>` are read.
 
 ## Production sketch (not built yet — A6)
 

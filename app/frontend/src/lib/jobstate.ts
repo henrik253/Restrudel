@@ -126,9 +126,12 @@ export function keepEffect(
   // An error that names a request is a refusal ("not so often") and says
   // nothing about the job, so the note stays.
   if (msg.type === 'job.error' && msg.jobId && msg.jobId === state.jobId && !msg.requestId) {
-    // The result of the selection before is still on the screen: that one.
+    // But the result on the screen is. It is the one of the selection before, or
+    // of this very job: then only writing it again has failed, and the server
+    // still has the good one (unless it does not know the job at all).
     const last = state.result?.jobId;
-    return last && last !== msg.jobId ? { kind: 'remember', jobId: last } : { kind: 'forget' };
+    const gone = msg.code === 'job_not_found' && last === msg.jobId;
+    return last && !gone ? { kind: 'remember', jobId: last } : { kind: 'forget' };
   }
   return { kind: 'none' };
 }

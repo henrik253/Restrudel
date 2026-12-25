@@ -12,6 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 import { sanitizeEvents } from '../events.mjs';
 import { createLogger } from '../lib/log.mjs';
+import { SERVER_STOPS } from '../lib/stop.mjs';
 import { ERR } from '../protocol.mjs';
 
 const TERMINAL = new Set(['COMPLETED', 'FAILED', 'CANCELLED', 'TIMED_OUT']);
@@ -40,6 +41,8 @@ const gpuTimeout = (m) => Object.assign(new Error(m), { code: ERR.GPU_TIMEOUT })
  */
 const gpuFailed = (m, transient = false) =>
   Object.assign(new Error(m), { code: ERR.GPU_FAILED, transient });
+/** Never reaches a visitor: jobs.mjs sends the audio again. */
+const gone = (m) => Object.assign(new Error(m), { code: 'gpu_job_gone' });
 
 /**
  * Which HTTP answers may get better if we simply ask again: too many requests,
@@ -72,6 +75,25 @@ export function normalizeClassifier(c) {
   };
 }
 
+/**
+ * What RunPod and our worker say about a run that has ended, well or not. The
+ * cost is an estimate: RunPod bills a worker from its start on, and most of the
+ * delay is that start. Not in it are the seconds a worker waits for more work,
+ * and a delay can also be a queue, which costs nothing.
+ */
+function numbersOf({ delayTime, executionTime, output }, usdPerHour) {
+  const timings = Object.entries(output?.timings ?? {}).filter(([, value]) => Number.isFinite(value));
+  return {
+    model: output?.model_version,
+    gpuDelayMs: delayTime,
+    gpuExecutionMs: executionTime,
+    worker: timings.length ? Object.fromEntries(timings) : null,
+    usd: Number.isFinite(delayTime + executionTime)
+      ? ((delayTime + executionTime) / 3_600_000) * usdPerHour
+      : null,
+  };
+}
+
 export function createRunpodTranscriber(config) {
   const {
     apiKey,
@@ -89,6 +111,7 @@ export function createRunpodTranscriber(config) {
     // The submit carries the clip itself (up to ~930 KB of base64), so it gets
     // its own, far longer limit: a slow uplink is not a hung request.
     submitTimeoutMs = 60_000,
+    usdPerHour,
     fetchImpl = globalThis.fetch,
   } = config.runpod ?? {};
 
@@ -146,19 +169,26 @@ export function createRunpodTranscriber(config) {
     return json;
   }
 
+  /** Cancels without an answer yet: the end of the process would swallow them. */
+  const onTheirWay = new Set();
+
   /**
-   * Give the GPU job up. Fire and forget on purpose: we are already on an error
-   * path and a failing cancel must not replace the fault we are reporting. What
-   * it buys is money — a job nobody waits for would otherwise run to the end.
+   * Give the GPU job up. Nobody waits for it on purpose: we are already on an
+   * error path and a failing cancel must not replace the fault we are reporting.
+   * What it buys is money — a job nobody waits for would otherwise run to the end.
    */
   const cancelQuietly = (jobId) => {
-    call(`/cancel/${jobId}`, { method: 'POST' }).catch(() => {});
+    const sent = call(`/cancel/${jobId}`, { method: 'POST' }).catch(() => {});
+    onTheirWay.add(sent);
+    sent.then(() => onTheirWay.delete(sent));
   };
 
   return {
     name: 'runpod',
+    cancel: cancelQuietly,
+    close: () => Promise.all(onTheirWay),
 
-    async transcribe(wavBuffer, { onProgress, signal, model } = {}) {
+    async transcribe(wavBuffer, { onProgress, signal, model, gpuJob, onSubmitted, onNumbers } = {}) {
       if (!apiKey || !endpointId) {
         throw unavailable('RunPod transcriber is not configured (RUNPOD_API_KEY / RUNPOD_ENDPOINT_ID)');
       }
@@ -170,32 +200,35 @@ export function createRunpodTranscriber(config) {
       // behavior for a deployed worker image that predates the router.
       const auto = model !== 'base' && model !== 'finetuned' && classifierEnabled;
       const chosenVersion = model === 'base' ? baseModelVersion : modelVersion;
-      const input = { audio_b64: Buffer.from(wavBuffer).toString('base64') };
-      if (auto) {
-        input.model_version = 'auto';
-        const versions = {
-          ...(modelVersion ? { finetuned: modelVersion } : {}),
-          ...(baseModelVersion ? { base: baseModelVersion } : {}),
-        };
-        if (Object.keys(versions).length) input.model_versions = versions;
-      } else if (chosenVersion) {
-        input.model_version = chosenVersion;
-      }
-
-      onProgress?.('sending the snippet to the GPU …');
-      const submitted = await call('/run', {
-        method: 'POST', signal, body: { input }, timeoutMs: submitTimeoutMs,
-      });
-
-      const jobId = submitted.id;
+      let payload = {};
+      let jobId = gpuJob;
       if (!jobId) {
-        // Nothing to cancel: we never learned what to cancel.
-        throw gpuFailed(`RunPod /run returned no job id: ${JSON.stringify(submitted).slice(0, 200)}`);
+        const input = { audio_b64: Buffer.from(wavBuffer).toString('base64') };
+        if (auto) {
+          input.model_version = 'auto';
+          const versions = {
+            ...(modelVersion ? { finetuned: modelVersion } : {}),
+            ...(baseModelVersion ? { base: baseModelVersion } : {}),
+          };
+          if (Object.keys(versions).length) input.model_versions = versions;
+        } else if (chosenVersion) {
+          input.model_version = chosenVersion;
+        }
+
+        onProgress?.('sending the snippet to the GPU …');
+        // Without the job's signal: broken off here, the GPU may have the snippet
+        // already, and nobody would know the id to cancel it or to ask for it.
+        payload = await call('/run', { method: 'POST', body: { input }, timeoutMs: submitTimeoutMs });
+        jobId = payload.id;
+        if (!jobId) {
+          // Nothing to cancel: we never learned what to cancel.
+          throw gpuFailed(`RunPod /run returned no job id: ${JSON.stringify(payload).slice(0, 200)}`);
+        }
+        onSubmitted?.(jobId);
       }
 
       const startedAt = Date.now();
-      let status = submitted.status;
-      let payload = submitted;
+      let { status } = payload; // unknown for a job from before a restart
       let narrated = null;
 
       try {
@@ -207,7 +240,7 @@ export function createRunpodTranscriber(config) {
         let failures = 0; // in a row, reset by every answer
         let retries = 0; // over the whole job, for the log and the result meta
         let lastFailure = null;
-        let waitMs = pollIntervalMs;
+        let waitMs = gpuJob ? 0 : pollIntervalMs; // the first time: it may be done long ago
 
         while (!TERMINAL.has(status)) {
           if (signal?.aborted) throw abortError();
@@ -223,7 +256,7 @@ export function createRunpodTranscriber(config) {
             : status === 'IN_PROGRESS'
               ? 'transcribing on the GPU …'
               : 'waiting for a GPU worker (cold start can take ~30 s) …';
-          if (message !== narrated) {
+          if (message !== narrated && waitMs > 0) {
             onProgress?.(message);
             narrated = message;
           }
@@ -241,17 +274,21 @@ export function createRunpodTranscriber(config) {
             lastFailure = null;
             waitMs = pollIntervalMs;
           } catch (e) {
+            // RunPod keeps a result for half an hour and then answers 404.
+            if (gpuJob && !isTransient(e) && !signal?.aborted) throw gone(e.message);
             if (!isTransient(e)) throw e;
             failures += 1;
             retries += 1;
             lastFailure = e;
             // Back off, but never past one request per `requestTimeoutMs`: a
             // flapping endpoint must not turn into a request flood.
-            waitMs = Math.min(waitMs * 2, requestTimeoutMs);
+            waitMs = Math.min(Math.max(waitMs, pollIntervalMs) * 2, requestTimeoutMs);
             log.warn(`status of job ${jobId} failed ${failures}x, retrying in ${waitMs} ms: ${e.message}`);
           }
         }
 
+        onNumbers?.(numbersOf(payload, usdPerHour));
+        if (gpuJob && status === 'COMPLETED' && !payload.output) throw gone(`RunPod job ${jobId} has no output any more`);
         if (status !== 'COMPLETED') {
           const detail = payload.error ?? payload.output?.error ?? status;
           const text = `RunPod job ${jobId} ${status}: ${JSON.stringify(detail).slice(0, 300)}`;
@@ -285,8 +322,9 @@ export function createRunpodTranscriber(config) {
       } catch (e) {
         // Every error path ends here, so there is exactly one place that can
         // forget the cancel. A job that already reached a terminal state costs
-        // nothing more, so it is left alone.
-        if (!TERMINAL.has(status)) cancelQuietly(jobId);
+        // nothing more, so it is left alone, and so is one that is asked for
+        // again when the server is back.
+        if (!TERMINAL.has(status) && signal?.reason !== SERVER_STOPS) cancelQuietly(jobId);
         throw e;
       }
     },
