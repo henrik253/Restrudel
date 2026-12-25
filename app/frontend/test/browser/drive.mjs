@@ -9,6 +9,7 @@
 //   {hide:true}                           lock the phone: the page is hidden
 //                                         and frozen, its timers stop
 //   {show:true, wait}                     unlock it again
+//   {signal:"SIGKILL"}                    end the backend that backend.sh has started
 //   {inject:"file.js"}                    from the next page load on, run this
 //                                         file (in inject/) before the page's own
 //   {tap:"css selector"}                  a real click
@@ -173,6 +174,10 @@ try {
       await send('Target.activateTarget', { targetId });
       await pause(step.wait ?? 500);
       report.steps.push(`SHOWN (visibilityState=${(await evaluate('document.visibilityState')).value})`);
+    }
+    if (step.signal) {
+      process.kill(Number(readFileSync(join(out, 'backend.pid'), 'utf8')), step.signal);
+      report.steps.push(`${step.signal} to the backend`);
     }
     if (step.run) {
       const r = await evaluate(step.run);

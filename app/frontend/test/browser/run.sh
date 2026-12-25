@@ -18,6 +18,7 @@ LOG=${BACKEND_LOG:-$OUT/backend.log}
 mkdir -p "$OUT"
 echo "$POLLS" > "$OUT/gpu_polls"
 BEFORE=$( [ -f "$LOG" ] && wc -l < "$LOG" || echo 0 )
+GPU_BEFORE=$( [ -f "$OUT/gpu.log" ] && wc -l < "$OUT/gpu.log" || echo 0 )
 
 RUN=(node "$DIR/drive.mjs" "$NAME" "$DIR/steps/$NAME.json")
 if [ -n "${CHROME_LOCK:-}" ]; then
@@ -31,5 +32,6 @@ if [ -f "$LOG" ]; then
   echo "--- backend lines caused by this run:"
   tail -n +$((BEFORE + 1)) "$LOG" | tee "$OUT/$NAME-backend.log"
   echo "--- jobs created in this run: $(tail -n +$((BEFORE + 1)) "$LOG" | grep -c 'created')"
+  echo "--- snippets sent to the GPU: $(tail -n +$((GPU_BEFORE + 1)) "$OUT/gpu.log" | grep -c ' run -> ')"
 fi
 exit $CODE
