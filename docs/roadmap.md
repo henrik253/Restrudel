@@ -515,6 +515,31 @@ Work packages, in dependency order:
   - [ ] Left open: hardening of the systemd unit (own user, `ProtectHome`), and
         a newer Node in `setup_server.sh` (20 is out of support).
 
+- [x] **A12 — Test page for the new look** (2026-12-24, branch `new-frontend`;
+      nothing of the old page changed, nothing is live):
+  - [x] `app/frontend/sketch.html` + `app/frontend/src/sketch/` — a second Vite
+        page, next to the app, in the paper-and-pencil look: every song draws a
+        figure of its own from about 25 properties of its notes (one of seven
+        shapes, the petals, the edge is the melody line, the colours come from
+        the key, and while it plays each step of about two seconds leaves a ring
+        that grows outwards). The same song always draws the same picture.
+        14 plain ES modules, no library; the drawing part is 32 kB gzipped,
+        the whole page 72 kB gzipped.
+  - [x] A waiting animation for the time a conversion takes, and Strudel's own
+        editor (`@strudel/repl`, loaded only when its button is pressed) on the
+        code of the song, with a play button that works on a phone — the bare
+        web component has none.
+  - [x] `scripts/try-the-new-frontend.sh` starts it on a laptop (Mac or Linux)
+        and prints one address.
+  - [x] Measured with the picture harness at 390x844 and 1440x900: on the
+        laptop 0 of 352 texts under the WCAG AA limit (worst 5.0:1), on the
+        phone 10 of 103 (nine of them the last line of the scrolling code box,
+        where the text rect touches the edge of the tracing paper).
+  - [ ] Not yet: the working screens (upload, cutting, the real conversion) on
+        this page — they need steps 2 and 7 of the architecture plan first,
+        because they touch the same files. The page is a test page, not a
+        replacement; `index.html` stays the app.
+
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
 > Track B closes the gap — the architecture doesn't change either way.
