@@ -70,6 +70,12 @@ Look at these once, before the first update:
 - **The GPU worker** has an image of its own (`app/gpu-worker/README.md`), and an
   older one goes on working: the backend notices that it does not know the genre
   router, asks for the fine-tuned model instead and says so in the log.
+- **The examples:** at its end the script has the two examples of the start page
+  converted, by the GPU and the language model like any song. That needs working
+  keys in `app/backend/.env`, and an endpoint that may start a worker (a sleeping
+  one wakes up by itself). Otherwise the script says so after about ten minutes at
+  the most, and everything else is online all the same. Try again with
+  `npm run examples` in `app/backend`.
 - Conversions that run during this update are lost, later updates lose none (next
   part).
 
@@ -116,6 +122,9 @@ else about them (another part, guidance, another model) is a normal conversion.
 - `npm run examples -- --again` asks for all of them again,
   `npm run examples -- --again fur-elise` for one. **Look at the code after such a
   run**, because every visitor gets it: open the example on the page.
+- Ask for all of them again when a new image of the GPU worker is online, or a
+  checkpoint has come onto its network volume. The server cannot see that, and the
+  genre router may choose another model for a piano piece then.
 - Raise `CONVERTER` in `src/examples.mjs` when the code of the converter itself
   got better. Until the next `npm run examples` visitors keep the old answer.
 - A new recording, another part or an example that is taken off the list makes

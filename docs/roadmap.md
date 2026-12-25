@@ -153,8 +153,12 @@ songs use — the evidence that drives generation.
       `render_browser.mjs` not needed.
 - [x] Renders from the **same pattern string** used for labels (guarantees alignment).
 - [x] Output standardized: 16 kHz mono WAV (matches the AMT front end).
-- [ ] Remaining gap: AudioWorklet FX (crush/distort/coarse) don't load under
-      `node-web-audio-api` yet — songs using them are skipped by the validity gate.
+- [ ] Remaining gap: what the renderer cannot play it leaves out, and it still ends
+      with 0. That is every note with an AudioWorklet sound or effect (`supersaw`,
+      `pulse`, `distort`, `shape`, `crush`, `coarse`, `phaser`, `tremolo`: they don't
+      load under `node-web-audio-api` yet), and every sample name that the loaded
+      banks do not have. The validity gate drops only songs that are silent as a
+      whole, so the labels of these notes stay. Counted in A18.
 
 ## Phase 4 — Synthetic data generation  ✅ DONE (500 sampled + 500 enhanced)
 **Outcome:** the actual training corpus of aligned triples — the data YourMT3+
@@ -839,15 +843,27 @@ Work packages, in dependency order:
         4.8 MB. Every note of the scores was found in them, and the loudest sample
         is at −1 dBFS. Sources, licences and how to add a song:
         `app/frontend/public/examples/README.md`.
-  - [x] Found on the way: **the offline renderer left out notes.** superdough
-        stops the oldest sounds beyond 128, and offline every event is there
-        before the first one is heard. In a song with more events than that, notes
-        were silent that the labels contain. Repaired in
-        `data_gen/render_offline.mjs`.
-  - [ ] **To look at, for Track B:** training audio that this renderer made before
-        2026-12-25 has the same gap in every song with more than 128 events. An
-        estimate from 1,000 songs of `generate.mjs`: 8 % of the songs, and 3 % of
-        all notes never sound. Render those songs again before the next training.
+  - [x] Found on the way: **the program that turns Strudel songs into training
+        audio leaves out notes without failing.** One of three causes is repaired
+        here (`data_gen/render_offline.mjs`): superdough stops the oldest sounds
+        beyond 128, and offline every event is there before the first one is heard,
+        so a song with more events than that lost notes.
+  - [ ] **The other two, before the next training (Track B).** The renderer cannot
+        play `supersaw`, `pulse` and some effects, and it does not know every sample
+        name (the "remaining gap" of Phase 3). The labels contain all these notes.
+        Counted over the real songs, which the project's own tools rebuild exactly:
+
+        | labelled notes without any sound | training + validation (974 songs, 60,793 notes) | test (48 songs, 6,535 notes) |
+        |---|---|---|
+        | sample name not in the banks | 9.6 % | 16.3 % |
+        | `supersaw`, `pulse`, effects | 2.0 % | 6.8 % |
+        | more than 128 events (repaired) | at most 0.9 % | about 6.5 % |
+        | together | about 12 %, in 37 % of the songs | about 30 %, in half of the songs |
+
+        What follows: both models heard the same test audio, so the comparison
+        0.21 → 0.46 stands, but both values are probably too low. Next, in a pull
+        request of its own: the renderer reports what it left out and ends with an
+        error, the pipeline drops those labels, render again, measure again.
   - [x] Measured in the browser, from the press to the code (phone size, a fake GPU
         with which a conversion takes about 20 s): today's page 25 s the first
         time and 0.7 s from then on, the paper page 27 s and then 0.2 to 0.6 s
