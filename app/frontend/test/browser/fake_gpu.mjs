@@ -5,7 +5,9 @@
 // How long it pretends to work is read from <out>/gpu_polls before every
 // answer, so one run can be slow (reload during "transcribing") and the next
 // fast. What it "hears" is read from <out>/gpu_notes.json, if there is one: a
-// song of its own, see the step {notes} in drive.mjs.
+// song of its own. With a word such as FAILED or TIMED_OUT in <out>/gpu_breaks
+// it breaks off instead. The steps {hears} and {breaks} in drive.mjs write
+// these two files.
 // Environment: OUT_DIR (default: ./out next to this file), PORT.
 import { createServer } from 'node:http';
 import { readFileSync, appendFileSync, mkdirSync } from 'node:fs';
@@ -20,13 +22,14 @@ const log = (line) => {
   process.stdout.write(s);
 };
 
-const pollsWanted = () => {
+const told = (file) => {
   try {
-    return Number.parseInt(readFileSync(join(OUT_PATH, 'gpu_polls'), 'utf8').trim(), 10) || 0;
+    return readFileSync(join(OUT_PATH, file), 'utf8').trim();
   } catch {
-    return 0;
+    return '';
   }
 };
+const pollsWanted = () => Number.parseInt(told('gpu_polls'), 10) || 0;
 
 // The notes this fake hears without such a file: four bass notes and four drums, a tidy 120 BPM.
 const FOUR_NOTES = {
@@ -47,13 +50,7 @@ const FOUR_NOTES = {
   timings: { infer_s: 0.1, device: 'none' },
 };
 
-const heard = () => {
-  try {
-    return { ...FOUR_NOTES, ...JSON.parse(readFileSync(join(OUT_PATH, 'gpu_notes.json'), 'utf8')) };
-  } catch {
-    return FOUR_NOTES;
-  }
-};
+const heard = () => ({ ...FOUR_NOTES, ...JSON.parse(told('gpu_notes.json') || '{}') });
 
 /** The loudest sample of the snippet the backend sent, in dBFS. */
 const levelOf = (body) => {
@@ -89,6 +86,11 @@ const server = createServer(async (req, res) => {
     if (seen <= pollsWanted()) {
       log(`status ${id} #${seen}: IN_PROGRESS`);
       return send({ status: 'IN_PROGRESS' });
+    }
+    const breaks = told('gpu_breaks');
+    if (breaks) {
+      log(`status ${id} #${seen}: ${breaks}`);
+      return send({ status: breaks, error: 'the fake GPU was told to break off' });
     }
     log(`status ${id} #${seen}: COMPLETED`);
     return send({ status: 'COMPLETED', output: heard() });

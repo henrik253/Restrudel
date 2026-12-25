@@ -21,7 +21,7 @@ const WORDS: Record<string, string> = {
   payload_too_large: 'This part is too large to send. Mark a shorter one.',
   invalid_wav: 'The sound of this part could not be read. Try another file.',
   gpu_timeout: 'This part took too long. Nothing is lost: try it again.',
-  gpu_failed: 'The listener stopped at this part. Try it again, or mark another one.',
+  gpu_failed: 'Listening broke off at this part. Try it again, or mark another one.',
   validation_exhausted: 'No code that plays came out of this part. Try another one.',
   codegen_failed: 'No code that plays came out of this part. Try it again, or mark another one.',
   request_lost: 'The connection broke off before the server had your part. Try it again.',

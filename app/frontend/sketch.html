@@ -39,7 +39,7 @@ main { position: relative; z-index: 1; pointer-events: none; transition: opacity
 .scene { --way: 100svh; height: calc(var(--way) + 100svh); margin-bottom: -100svh; } .scene:last-child { height: 150svh; margin-bottom: 0; }
 #top { --way: 81svh; } .long { --way: 162svh; }
 .pin { position: sticky; top: 0; height: 100svh; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; padding: 55px 26px 42px; }
-.here :is(a, button, input, pre, .pen) { pointer-events: auto; } .concert main { opacity: 0; } .concert main * { pointer-events: none !important; }
+.here :is(a, button, input, pre, .pen, #strip, #whole) { pointer-events: auto; } .concert main { opacity: 0; } .concert main * { pointer-events: none !important; }
 .words { position: relative; max-width: 610px; text-align: center; }
 .words::before { content: ""; position: absolute; z-index: -1; inset: -34px -13px -42px; background: radial-gradient(closest-side, rgba(243, 241, 235, .95) 80%, var(--clear)); }
 .words > p { margin-top: 10px; } .words > .small, .small { font-size: 17px; color: var(--lead); }

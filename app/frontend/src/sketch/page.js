@@ -272,7 +272,7 @@ const file = $('#file'); let mine = null, shown = null, source = null, analyser 
 const seenNow = (e) => !!e?.getClientRects().length;
 // from one step to the next. All steps but the first are one step in the browser's history: Back leads to the beginning
 function go(where) {
-  if (mode !== where) { const from = mode; mode = where; bench.dataset.step = where; $$('[data-on]', bench).forEach((e) => { e.hidden = !e.dataset.on.split(' ').includes(where); }); if (where === 'pick') { $('#whatcode').textContent = mine.name; drawPart(); } try { sessionStorage.setItem('restrudel.step', where === 'play' && !own ? 'home' : where); if (from === 'home') history.pushState('tool', ''); } catch { } }
+  if (mode !== where) { const from = mode; mode = where; bench.dataset.step = where; $$('[data-on]', bench).forEach((e) => { e.hidden = !e.dataset.on.split(' ').includes(where); }); if (where === 'pick') { $('#whatcode').textContent = mine.name; mark(-1); drawPart(); } try { sessionStorage.setItem('restrudel.step', where === 'play' && !own ? 'home' : where); if (from === 'home') history.pushState('tool', ''); } catch { } }
   $('#oops').hidden = $('#nothing').hidden = $('#forgotten').hidden = true; returns = false; heed(); findRoom(); dirty = 3; const f = document.activeElement; if (f !== document.body && !seenNow(f)) quietly($(`[data-on~="${where}"] h2, [data-on~="${where}"] h1`, bench)); showBar();
 }
 function home() { full = false; stop(); go('home'); try { if (history.state === 'tool') history.back(); } catch { } }

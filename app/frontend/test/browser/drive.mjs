@@ -19,6 +19,10 @@
 //   {read:"label"}                        write stage/job/upload/text into the log
 //   {gpu:"text"}                          the last snippet that reached the fake GPU
 //                                         must say this (its line in <out>/gpu.log)
+//   {hears:{events:[...]}}                from now on the fake GPU hears these notes
+//                                         ({events:[]}: none; null: its own four)
+//   {breaks:"FAILED"}                     from now on it breaks off instead, or runs
+//                                         out of time ("TIMED_OUT"; null: it works)
 //   {reload:true}                         Page.reload, like the visitor's reload
 //   {save:"name.jpg"}                     screenshot into <out>/img/
 // Everything read, plus every console message, lands in <out>/NAME.json.
@@ -27,7 +31,7 @@
 // next to this file), CHROME_FLAGS (extra flags, space separated), BASE_URL
 // (send the steps at another server, e.g. the built files on :4173).
 import { spawn } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
 const [, , name, file] = process.argv;
@@ -131,6 +135,12 @@ await S('Log.enable');
 await S('Network.enable');
 await S('Network.setCacheDisabled', { cacheDisabled: true });
 
+// What the fake GPU answers, in files that it reads before every answer. A run
+// starts and ends without them, so no run inherits the notes of the last one.
+const gpu = (file, text) => (text === null ? rmSync(join(out, file), { force: true }) : writeFileSync(join(out, file), text));
+const plainGpu = () => ['gpu_notes.json', 'gpu_breaks'].forEach((file) => gpu(file, null));
+plainGpu();
+
 const report = { name, startedAt: new Date().toISOString(), reads: [], steps: [], console: [] };
 let first = true;
 let place = null; // of the last tap
@@ -181,6 +191,14 @@ try {
     if (step.run) {
       const r = await evaluate(step.run);
       report.steps.push(`run ${step.run.slice(0, 60)} -> ${JSON.stringify(r.value ?? r.error)}`);
+    }
+    if ('hears' in step) {
+      gpu('gpu_notes.json', step.hears && JSON.stringify(step.hears));
+      report.steps.push(`the GPU hears ${step.hears ? `${step.hears.events.length} notes` : 'its own four notes'}`);
+    }
+    if ('breaks' in step) {
+      gpu('gpu_breaks', step.breaks);
+      report.steps.push(`the GPU ${step.breaks ? `breaks off: ${step.breaks}` : 'works again'}`);
     }
     if (step.reload) {
       report.steps.push('RELOAD');
@@ -237,6 +255,7 @@ try {
   report.error = String(e.message);
   console.log('FAILED', e.message);
 } finally {
+  plainGpu();
   report.console = [...new Set(logs)].slice(0, 40);
   report.finishedAt = new Date().toISOString();
   writeFileSync(join(out, `${name}.json`), JSON.stringify(report, null, 2));

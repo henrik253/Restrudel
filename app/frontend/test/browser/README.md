@@ -88,7 +88,7 @@ lived through it and only its socket had to come back.
 ## Steps the driver understands
 
 `{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{tap}` `{again}` `{run}`
-`{until}` `{read}` `{gpu}` `{reload}` `{save}` `{wait}` — the list with its arguments is
+`{until}` `{read}` `{gpu}` `{hears}` `{breaks}` `{reload}` `{save}` `{wait}` — the list with its arguments is
 at the top of `drive.mjs`. `inject` puts a small script from `inject/` in front
 of the page's own, for what a fast machine never shows: answers that take a
 second, a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
