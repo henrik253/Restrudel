@@ -48,7 +48,8 @@ site looks like.
 `node` must be 23.6 or newer (the same version the unit tests need). Chrome is
 taken from `CHROME_BIN` (default `google-chrome`); everything a run writes goes
 to `OUT_DIR` (default `out/` next to this file, git-ignored): `NAME.json` with
-every read, every step and the console, and `img/*.jpg`.
+every read, every step and the console, and `img/*.jpg`. A run that fails also
+leaves what the page showed then: the read `failed`, and `img/NAME-failed.jpg`.
 
 Codegen: the page asks for `m2s+polish`, which needs `vendor/MIDI-To-Strudel`
 and a Python with `mido`. Without them a run ends in `codegen_unavailable`;

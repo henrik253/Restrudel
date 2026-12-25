@@ -930,10 +930,21 @@ Work packages, in dependency order:
         of it. Tempo, *Undo* and typed code work there as well.
   - [x] Found on the way: a stop before the server had taken a rewrite did not stop
         it; a wish that was lost with the connection was not mentioned; in a window
-        made narrower the text and the editor stood side by side; and an iPhone,
-        which moves the page before it tells of its keyboard, could make the line
-        fade while somebody writes in it.
-  - [x] Proof: PROOF
+        made narrower the text and the editor stood side by side; an iPhone, which
+        moves the page before it tells of its keyboard, could make the line fade
+        while somebody writes in it; and a page that a slow computer had held up for
+        ten seconds hung up on a server that had answered long ago.
+  - [x] Proof: 240 server tests and 203 page tests, none skipped, and 19 browser runs,
+        two of them with the built files. Three of the runs are new. `paper-words`:
+        a wish, a marked piece, an answer that goes beyond the piece, a language
+        model that breaks off, *Cancel*. `paper-typed`: a reload in the middle of a
+        word, the tempo, "Delete my song". `paper-more`: the same notes on half the
+        beat, and the code before the AI. Also tried by hand: nine sizes from 320 to
+        1440 px, a simulated phone keyboard, the Tab key alone, less motion, and no
+        server. The text on the drawing keeps a contrast of 4.5:1 or more while the
+        music plays.
+  - [x] The page did not get slower to open: text after 0.5 s and buttons after 1.8 s
+        (median of five, on a busier machine than for A20), 12 kB more than before.
   - [ ] Not tested here: **no real language model has answered a wish yet.** The
         runs show what the server and the page do with an answer, not how good the
         answers are. Also a real phone, Safari and the sound.
