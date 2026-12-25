@@ -800,6 +800,10 @@ Work packages, in dependency order:
         whole way, a reload while the model works and while the song still goes
         up, other parts of the song, a second song after a wrong file, the
         editor, and four faults. All 15 runs of today's page pass as before.
+  - [x] **The code can be read** (branch `readable-paper`): one statement per
+        line, also in the graphics programs, the styles in `page.css`, formatted
+        with Prettier. Without blanks and comments the old and the new files are
+        identical, so nothing on the page has changed.
   - [ ] Not tested here: a real phone, Safari, a graphics chip, and the sound.
   - [ ] Not on this page yet: wishes in words, tempo, writing the code again,
         changing a marked piece of it, the choice of model, way of writing and

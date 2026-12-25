@@ -10,7 +10,7 @@ export function createRack(pen, { audio, now, opens, closed }) {
   const box = $('racked');
   const playButton = $('rackplay');
   const foot = $('rackfoot');
-  const HELP = foot.textContent;
+  const HELP = foot.textContent.trim();
   let instead = null; // what stands there when the editor could not be loaded
   let seen = ''; // the text that was looked at last
   let timer = 0;
@@ -105,10 +105,16 @@ export function createRack(pen, { audio, now, opens, closed }) {
     pen.stop();
     show();
   });
-  return { get open() { return rack.open; }, show };
+  return {
+    get open() {
+      return rack.open;
+    },
+    show,
+  };
 }
 
 /** The address under which strudel.cc opens this code. */
+
 export function elsewhere(code) {
   try {
     return `https://strudel.cc/#${btoa(unescape(encodeURIComponent(code)))}`;

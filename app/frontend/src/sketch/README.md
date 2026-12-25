@@ -53,9 +53,36 @@ the page asks Strudel which notes the code plays now.
 | `server.ts` | the Restrudel server as the converter, through `../lib/conversion.ts` |
 | `hear.js`, `listener.js` | the small listener as the converter, without a server |
 | `page.js` | the page: scenes, the tool, the player, the scrolling |
+| `page.css` | how the page looks: colours, spaces, the paper, every size of screen |
 | `songs.js` | builds the row of examples (runs before `page.js`) |
 | `with-server.ts` or `alone.js` | says which converter and which editor `page.js` gets |
 | `main.js` | the start: `songs.js`, `with-server.ts`, `page.js`, in that order |
+
+### What a score is
+
+The modules hand a song to each other as a *score*:
+
+```js
+{
+  title: 'Turkish March', by: 'Wolfgang Amadeus Mozart',  // by may be empty
+  bars: 8,     // length of the loop
+  beat: 2,     // beats in one bar: 4 for 4/4, 3 for 3/4, 1.5 for 3/8, 2 for 6/8 counted in two
+  bpm: 122,    // beats in a minute
+  rounds: 4,   // how often the loop is played
+  notes: [[start, length, pitch, loudness, melody, voice, ...spots], ...],
+  code: '...', spots: [from, to, from, to, ...],          // added by write.js
+}
+```
+
+- `start` and `length` are whole numbers, in hundredths of a beat, counted from
+  the beginning of the loop. The notes are sorted by start, then by pitch.
+- `pitch` is the MIDI number (60 is middle C). Drums are negative: -1 bass drum,
+  -2 snare, -3 closed hi-hat, -4 open hi-hat, -5 clap, -6 rim, -7 tom, -8 cymbal.
+- `loudness` goes from 1 to 100. `melody` is 1 for the line one would sing, else 0.
+- `voice`: 0 melody, 1 chords and middle voices, 2 bass, 3 drums. In the classical
+  examples, whose code was written by hand, it is always 0.
+- `spots` says which parts of the code belong to a note: numbers of the pairs in
+  the `spots` of the whole score.
 
 The only library is `@strudel/repl`, a separate chunk that is loaded when a song
 is being converted or the "Strudel editor" button is pressed. The tests are in
@@ -91,5 +118,8 @@ the other way round.
   before and after it.
 - `../../public/sketch/thumbs.webp` holds the small figures of the examples.
   Make it again when the figures change.
+- The files are formatted with Prettier; the settings are in
+  `../../.prettierrc.json`. In `app/frontend`:
+  `npx prettier@3 --write sketch.html "src/sketch/*.{js,ts,css}"`.
 - `/sketch.html` is part of the build, so a deploy puts it online. No page links
   to it.
