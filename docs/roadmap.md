@@ -646,6 +646,35 @@ Work packages, in dependency order:
   - [ ] Next (architecture step 3): conversions survive a server restart, and
         every step is measured.
 
+- [x] **A14 — Test page for the new look** (2026-12-24, branch `new-frontend`;
+      the app itself did not change; after a deploy the page is at
+      `/sketch.html`, and no page links to it):
+  - [x] `app/frontend/sketch.html` + `app/frontend/src/sketch/` — a second Vite
+        page, next to the app, in the paper-and-pencil look: every song draws a
+        figure of its own from about 25 properties of its notes (one of seven
+        shapes, the petals, the edge is the melody line, the colours come from
+        the key, and while it plays each step of about two seconds leaves a ring
+        that grows outwards). The same song always draws the same picture.
+        Plain ES modules, no library: 74 kB of script and 11 kB of HTML and CSS
+        (gzipped), plus two fonts.
+  - [x] A waiting animation for the time a conversion takes, and Strudel's own
+        editor (`@strudel/repl`, loaded only when its button is pressed) on the
+        code of the song, with a play button that works on a phone — the bare
+        web component has none. If the download fails, the code of the song is
+        shown with a link to strudel.cc, and the next press tries again.
+  - [x] `scripts/try-the-new-frontend.sh` starts it on a laptop (Mac or Linux)
+        and prints one address.
+  - [x] Contrast measured in seven scenes, at rest and with music, against the
+        WCAG AA limit (Strudel's own editor is not in the count).
+        On a laptop (1440x900) all 350 texts pass, the lowest with 5.0:1. On a
+        phone (390x844) 98 of 101 pass. The other three: a song name while it
+        fades in, one that has scrolled behind the header, and one line of code
+        at the edge of its box (4.46:1, the limit is 4.5:1).
+  - [ ] Not yet: the working screens (upload, cutting, the real conversion) on
+        this page — they need steps 2 and 7 of the architecture plan first,
+        because they touch the same files. The page is a test page, not a
+        replacement; `index.html` stays the app.
+
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
 > Track B closes the gap — the architecture doesn't change either way.
