@@ -653,7 +653,7 @@ Work packages, in dependency order:
         figure of its own from about 25 properties of its notes (one of seven
         shapes, the petals, the edge is the melody line, the colours come from
         the key, and while it plays each step of about two seconds leaves a ring
-        that grows outwards). The same song always draws the same picture.
+        that grows outwards). The same notes always draw the same picture.
         Plain ES modules, no library: 74 kB of script and 11 kB of HTML and CSS
         (gzipped), plus two fonts.
   - [x] A waiting animation for the time a conversion takes, and Strudel's own
@@ -781,19 +781,25 @@ Work packages, in dependency order:
         React, so Node can test it.
   - [x] Found on the way: "Stop" without a connection never reached the server,
         and the GPU worked to the end for nobody. The page now tells the server
-        as soon as the connection is back.
+        as soon as the connection is back, if it is still open then.
+  - [x] **Nothing of the visitor's gets lost or mixed up.** A wrong file costs
+        neither the song nor its code. While another song is being read, nothing
+        can be sent under its name. Typed code survives a broken connection.
+        "Delete my song from this device" also deletes one that another tab has
+        put there. Whoever does not want to watch the drawing come together
+        presses "Show the code".
   - [x] **Without a server,** for looking at the page on a laptop: a small
         listener in the page writes the code (`ALONE=1`, set by
         `scripts/try-the-new-frontend.sh`).
   - [x] What changes with every note has a layer of its own. Before, every note
         that lit up painted the whole sheet again: 10 to 14 seconds of processor
         time for one picture on a machine without a graphics chip, now 0.7.
-  - [x] Proof: 125 frontend tests, among them 34 for the rules, 21 for the
-        notes and the drawing, 6 for the way from the server to the page. Six
+  - [x] Proof: 129 frontend tests, among them 35 for the rules, 22 for the
+        notes and the drawing, 8 for the way from the server to the page. Seven
         browser runs of their own (`paper-*` in `app/frontend/test/browser/`): the
         whole way, a reload while the model works and while the song still goes
-        up, another part of the song, the editor, and four faults. All 15 runs of
-        today's page pass as before.
+        up, other parts of the song, a second song after a wrong file, the
+        editor, and four faults. All 15 runs of today's page pass as before.
   - [ ] Not tested here: a real phone, Safari, a graphics chip, and the sound.
   - [ ] Not on this page yet: wishes in words, tempo, writing the code again,
         changing a marked piece of it, the choice of model, way of writing and

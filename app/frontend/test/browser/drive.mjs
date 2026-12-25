@@ -158,7 +158,8 @@ const press = async (keys) => {
   const parts = keys.split('+');
   const key = parts.pop();
   const [code, number] = {
-    Enter: ['Enter', 13], Escape: ['Escape', 27], Backspace: ['Backspace', 8], End: ['End', 35], '.': ['Period', 190],
+    Enter: ['Enter', 13], Escape: ['Escape', 27], Backspace: ['Backspace', 8], '.': ['Period', 190],
+    PageUp: ['PageUp', 33], End: ['End', 35],
   }[key] ?? [`Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0)];
   const modifiers = (parts.includes('Alt') ? 1 : 0) + (parts.includes('Ctrl') ? 2 : 0) + (parts.includes('Shift') ? 8 : 0);
   for (const type of ['rawKeyDown', 'keyUp']) {

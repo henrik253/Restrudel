@@ -108,12 +108,20 @@ function loudspeaker(on) {
   } catch { }
 }
 document.addEventListener('visibilitychange', () => { if (hush) { if (document.hidden) hush.pause(); else if (wanted) hush.play().catch(() => { }); } });
+// Noise between -1 and 1 that is the same every time. The sample recording is heard by the converter:
+// with other noise it would get other notes, and another drawing.
+const noise = (seed) => () => {
+  seed = (seed + 0x6d2b79f5) | 0;
+  let x = Math.imul(seed ^ (seed >>> 15), seed | 1);
+  x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+  return ((x ^ (x >>> 14)) >>> 0) / 2 ** 31 - 1;
+};
 // The instrument: a struck string with the overtones 1, 2, 3, 5, 8 and 13, eight drums, and a hall. ctx: the loudspeaker of the page, or a recording in memory
 function studio(ctx) {
   const wave = (h) => { const re = new Float32Array(14), im = new Float32Array(14); for (const [k, a] of Object.entries(h)) im[k] = a; return ctx.createPeriodicWave(re, im); }, voices = new Set(), rate = ctx.sampleRate;
   const low = ctx.createBiquadFilter(), dark = wave({ 1: 1, 2: .40, 3: .16, 5: .03 }), bright = wave({ 2: .10, 3: .30, 5: .30, 8: .18, 13: .08 }); low.type = 'lowpass'; low.frequency.value = 1500; low.Q.value = 3;
   const out = ctx.createGain(), skins = ctx.createGain(), room = ctx.createGain(), comp = ctx.createDynamicsCompressor(), dry = ctx.createGain(), wet = ctx.createGain(), hall = ctx.createConvolver(), master = ctx.createGain(), len = Math.round(rate * 2.618), ir = ctx.createBuffer(2, len, rate), hiss = ctx.createBuffer(1, rate, rate);
-  for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0; for (let i = 0; i < len; i++) { const x = i / len; y += ((Math.random() * 2 - 1) - y) * mix(.6, .06, Math.sqrt(x)); d[i] = y * Math.exp(-6.2 * x) * Math.min(1, i / 400); } } { const d = hiss.getChannelData(0); for (let i = 0; i < rate; i++) d[i] = Math.random() * 2 - 1; }
+  const hum = noise(1); for (let c = 0; c < 2; c++) { const d = ir.getChannelData(c); let y = 0; for (let i = 0; i < len; i++) { const x = i / len; y += (hum() - y) * mix(.6, .06, Math.sqrt(x)); d[i] = y * Math.exp(-6.2 * x) * Math.min(1, i / 400); } } { const d = hiss.getChannelData(0); for (let i = 0; i < rate; i++) d[i] = hum(); }
   hall.buffer = ir; dry.gain.value = .8; wet.gain.value = .85; out.gain.value = .55; skins.gain.value = .55; room.gain.value = .16; low.connect(out); comp.threshold.value = -16; comp.ratio.value = 3;
   out.connect(dry).connect(comp); out.connect(hall).connect(wet).connect(comp); skins.connect(dry); skins.connect(room).connect(hall); comp.connect(master).connect(ctx.destination);
   const keep = (o, end) => { voices.add(o); o.onended = () => { voices.delete(o); end(); }; };

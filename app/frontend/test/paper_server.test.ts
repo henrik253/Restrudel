@@ -25,15 +25,19 @@ afterEach(() => open.splice(0).forEach((conversion) => conversion.close()));
 /** The page with a song, and the connection and the upload under the test's control. */
 async function openPage() {
   let socket!: FakeSocket;
-  const uploads: { progress: (x: number) => void; done: (id: string) => Promise<void> }[] = [];
+  const uploads: { progress: (x: number) => void; done: (id: string) => Promise<void>; fail: () => Promise<void> }[] = [];
   const conversion = new Conversion({
     url: 'ws://test/ws',
     openSocket: (url) => (socket = new FakeSocket(url)) as unknown as WebSocket,
-    upload: (file, { onProgress } = {}) => new Promise((resolve) => {
+    upload: (file, { onProgress } = {}) => new Promise((resolve, reject) => {
       uploads.push({
         progress: (x) => onProgress?.(x),
         done: (uploadId) => {
           resolve({ uploadId, durationSec: 180, filename: file.name, bytes: file.size });
+          return settle();
+        },
+        fail: () => {
+          reject({ code: 'cancelled' });
           return settle();
         },
       });
@@ -115,6 +119,29 @@ test('a result is one piece, however often the page asks, and it stays while the
   await p.result('job-2');
   assert.notEqual(p.page.getState().piece, piece);
   assert.deepEqual(p.page.getState().piece?.part, { start: 30, end: 36 });
+});
+
+test('after a reconnect the server sends its result once more: what was typed into the code stays', async () => {
+  const p = await converting();
+  await p.result('job-1');
+  const piece = p.page.getState().piece!;
+  piece.code = 'note("c e g")'; // as page.js does it
+  await p.result('job-1');
+  assert.equal(p.page.getState().piece, piece);
+  assert.equal(p.page.getState().piece?.code, 'note("c e g")');
+});
+
+test('a part that cannot even be sent: the page hears why before the work looks finished', async () => {
+  const p = await openPage();
+  p.page.pick(new File(['la'], 'song.mp3'));
+  await p.uploads[0].fail();
+  const before = p.told.length;
+  p.page.convert(PART, SOUND); // so the browser has to cut it, and Node cannot
+  await settle();
+  assert.match(p.page.getState().problem!.text, /could not be read|prepare/i);
+  assert.equal(p.page.getState().working, false);
+  const silent = p.told.slice(before).filter(({ working, problem }) => !working && !problem);
+  assert.equal(silent.length, 0, 'else it goes back to marking without a word');
 });
 
 test('every problem is told once, in the words of this page', async () => {

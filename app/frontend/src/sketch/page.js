@@ -278,7 +278,7 @@ function go(where) {
 function home() { full = false; stop(); go('home'); try { if (history.state === 'tool') history.back(); } catch { } }
 addEventListener('popstate', () => { if (mode !== 'home') { full = false; stop(); go('home'); } }); $$('[data-home]').forEach((b) => b.addEventListener('click', home));
 $$('[data-tool], #open').forEach((b) => b.addEventListener('click', () => { jump(0); quietly(mode === 'home' ? $('.own') : $('#title')); }));
-$('#halt').addEventListener('click', () => { asked = null; halted = true; converter.stop(); stop(); go('pick'); });      // one step back, and the marked part is still marked
+$('#halt').addEventListener('click', () => { if (hurry) return hurry(); asked = null; halted = true; converter.stop(); stop(); go('pick'); });      // one step back, and the marked part is still marked
 // one tap on an example: its drawing, its music and its code. The second tap stops it
 const mods = { fast: false, back: false, synth: false }, tidy = () => { for (const k in mods) mods[k] = false; own = false; };
 function choose(id, b) { if (b?.classList.contains('live')) return stop(); if (!inTool()) jump(0); starter = b ?? starter; stop(); tidy(); edit(id); go('play'); start(shown); }
@@ -314,7 +314,7 @@ function drawPart() {
   len = clamp(len, Math.min(converter.shortest, total()), Math.min(converter.longest, total())); a = clamp(a, 0, total() - len); if (a < view) view = a; if (a + len > view + span()) view = a + len - span(); view = clamp(view, 0, total() - span());
   bars($('canvas', whole), 0, total(), true); bars($('canvas', strip), view, view + span(), true); whole.hidden = total() <= SPAN + .5;
   part.style.left = `${(a - view) / span() * 100}%`; part.style.width = `${len / span() * 100}%`; frameBox.style.left = `${view / total() * 100}%`; frameBox.style.width = `${span() / total() * 100}%`;
-  $('#range').textContent = `${mmss(a)} to ${mmss(a + len)}, ${len.toFixed(1).replace('.0', '')} seconds`; const tell = (e, v) => { e.setAttribute('aria-valuenow', v.toFixed(1)); e.setAttribute('aria-valuetext', `${v.toFixed(1)} seconds`); e.setAttribute('aria-valuemin', 0); e.setAttribute('aria-valuemax', total().toFixed(1)); }; tell($('#left'), a); tell($('#right'), a + len);
+  $('#range').textContent = `${mmss(a)} to ${mmss(a + len)}, ${len.toFixed(1).replace('.0', '')} seconds`; const tell = (e, v) => { e.setAttribute('aria-valuenow', v.toFixed(1)); e.setAttribute('aria-valuetext', `${v.toFixed(1)} seconds`); e.setAttribute('aria-valuemin', 0); e.setAttribute('aria-valuemax', total().toFixed(1)); }; tell($('#left'), a); tell($('#right'), a + len); tell(whole, a);
 }
 const pull = { left: (d, s) => { const b = s.a + s.len; a = clamp(s.a + d, Math.max(0, b - converter.longest), b - converter.shortest); len = b - a; }, right: (d, s) => { len = clamp(s.len + d, converter.shortest, Math.min(converter.longest, total() - s.a)); }, part: (d, s) => { a = s.a + d; }, whole: (d, s) => { a = s.a + d; view = s.view + d; } };
 function drag(box, how, scale) {
@@ -330,22 +330,24 @@ drag($('#left'), 'left', perStrip); drag($('#right'), 'right', perStrip); drag(p
 drag(strip, (e) => { a = view + (e.clientX - strip.getBoundingClientRect().left) * perStrip() - len / 2; drawPart(); return 'part'; }, perStrip);
 drag(whole, (e) => { const t = (e.clientX - whole.getBoundingClientRect().left) * perWhole(); if (t < view || t > view + span()) { const d = t - span() / 2 - view; view += d; a += d; drawPart(); } return 'whole'; }, perWhole);
 for (const k of ['left', 'right']) $('#' + k).addEventListener('keydown', (e) => { const d = { ArrowLeft: -.1, ArrowDown: -.1, ArrowRight: .1, ArrowUp: .1, PageDown: -1, PageUp: 1 }[e.key]; if (!d) return; e.preventDefault(); pull[k](d, { a, len, view }); drawPart(); });
+whole.addEventListener('keydown', (e) => { const d = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10, Home: -total(), End: total() }[e.key]; if (!d) return; e.preventDefault(); pull.whole(d, { a, len, view }); drawPart(); });
 function openSong(next) { full = false; stop(); mine = next; mine.env = envelope(mine); $('#song').textContent = next.name; a = view = 0; len = 8; back = false; if (!inTool()) jump(0); if (mode === 'pick') { $('#nothing').hidden = true; drawPart(); findRoom(); } else go('pick'); heed(); }
 $$('[data-choose]').forEach((b) => b.addEventListener('click', () => file.click()));
 file.addEventListener('change', () => { const f = file.files[0]; file.value = ''; take(f); });
-const oops = (text = 'This file could not be read. Is it an mp3 or wav?') => { if (!inTool()) jump(0); if (mode !== 'home') home(); $('#oops').textContent = text; $('#oops').hidden = false; findRoom(); $('#oops').focus({ preventScroll: true }); };
-const called = (f) => f.name.replace(/\.[^.]+$/, ''); let taking = false;
-// The song goes to the server at once, while it is still being read here: until a part is marked it is often there
+const UNREAD = 'This file could not be read. Is it an mp3 or wav?', oops = (text = UNREAD) => { if (!inTool()) jump(0); if (mode !== 'home') home(); $('#oops').textContent = text; $('#oops').hidden = false; findRoom(); $('#oops').focus({ preventScroll: true }); };
+const called = (f) => f.name.replace(/\.[^.]+$/, ''); let taking = false, newest = null;      // newest: what was chosen last, a file or the sample. taking: it is still being read
+// The first song goes to the server at once, while it is still being read here: until a part is marked it is often there.
+// The next one waits until it has been read: a wrong file must not cost the visitor the song that is here, or its code
 async function take(f) {
-  if (!f) return; const c = player.ready(); returns = false; taking = true; $('#song').textContent = `Reading ${called(f)}`; $('#oops').hidden = true; converter.pick(f); let buffer = null; const mineStill = () => converter.getState().file === f;
-  try { buffer = await c.decodeAudioData(await f.arrayBuffer()); } catch (e) { console.warn(e); } if (!mineStill()) return;      // another one has been chosen since
-  taking = false; if (!buffer) { converter.forget(); return oops(); }
-  if (buffer.duration < converter.shortest) { converter.forget(); return oops(`This song is only ${buffer.duration.toFixed(1)} seconds long. At least ${converter.shortest} are needed.`); }
-  openSong({ name: called(f), file: f, buffer, length: buffer.duration });
+  if (!f) return; const c = player.ready(), first = !converter.getState().file; newest = f; taking = true; returns = false; asked = null; $('#song').textContent = `Reading ${called(f)}`; $('#oops').hidden = true; if (first) converter.pick(f); else heed();
+  let buffer = null; try { buffer = await c.decodeAudioData(await f.arrayBuffer()); } catch (e) { console.warn(e); } if (newest !== f) return;      // another one has been chosen since
+  taking = false; const wrong = !buffer ? UNREAD : buffer.duration < converter.shortest ? `This song is only ${buffer.duration.toFixed(1)} seconds long. At least ${converter.shortest} are needed.` : null;
+  if (wrong) { if (first) converter.forget(); else if (mine) $('#song').textContent = mine.name; heed(); return oops(wrong); }
+  if (!first) converter.pick(f); openSong({ name: called(f), file: f, buffer, length: buffer.duration });
 }
 for (const k of ['dragover', 'drop']) addEventListener(k, (e) => { e.preventDefault(); if (k === 'drop') take(e.dataTransfer?.files[0]); });      // a file may be dropped anywhere, as in today's app
 // no file at hand? A short recording, made here in the browser
-$('#sample').addEventListener('click', async ({ currentTarget: it }) => { if (it.disabled) return; it.disabled = true; player.ready(); const b = await player.record(song('elise', { rounds: 2 })).finally(() => { it.disabled = false; }), l = b.getChannelData(0), r = b.getChannelData(1); take(new File([encodeWavPcm16Mono(l.map((x, i) => (x + r[i]) / 2), b.sampleRate)], 'F\u00fcr Elise, a recording.wav', { type: 'audio/wav' })); });
+$('#sample').addEventListener('click', async ({ currentTarget: it }) => { if (it.disabled) return; it.disabled = true; player.ready(); const turn = newest = { name: 'F\u00fcr Elise, a recording.wav' }, b = await player.record(song('elise', { rounds: 2 })).finally(() => { it.disabled = false; }), l = b.getChannelData(0), r = b.getChannelData(1); if (newest === turn) take(new File([encodeWavPcm16Mono(l.map((x, i) => (x + r[i]) / 2), b.sampleRate)], turn.name, { type: 'audio/wav' })); });
 const listen = $('#listen'); listen.dataset.label = 'Listen';
 function hear() { stop(); starter = listen; startLive(); set(listen, true); }
 listen.addEventListener('click', () => (busy() ? stop() : hear()));
@@ -380,37 +382,37 @@ function waiting(stamp) {
 // the wave of the marked part, bar by bar, for the drawing
 function ownWave() { const n = rays(), q = form.plan.slice(), half = Math.max(.2, (place.half - 8) / (Math.min(W, H) / 2)), high = Math.min(.46, half * .5), v = Array.from({ length: n }, (_, i) => { const t0 = (a + len * i / n) * 20, t1 = (a + len * (i + 1) / n) * 20; let m = .02; for (let k = Math.floor(t0); k <= t1 && k < mine.env.length; k++) m = Math.max(m, mine.env[k]); return m; }), top = Math.max(...v); for (let i = 0; i < n; i++) { const x = -half + 2 * half * (i + .5) / n, h = .02 + high * v[i] / top; q.set([x, -h, x, h], i * 4); } flower?.setPlan(q); }
 const later = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
-// asked: the part that is to be converted as soon as the converter is free. halted: the visitor has stopped it, only the converter does not know it yet. told: what the visitor has already seen, or has let go of
-let asked = null, halted = false; const atWork = (c) => c.working && !halted, told = { problem: null, piece: null, step: null, since: 0 }, folding = (at) => mode === 'fold' && wait.at === at;
+// asked: the part that is to be converted as soon as the converter is free. halted: the visitor has stopped it, only the converter does not know it yet. told: what the visitor has already seen, or has let go of. hurry: the code is there, and this shows it at once
+let asked = null, halted = false, hurry = null; const atWork = (c) => c.working && !halted, told = { problem: null, piece: null, step: null, since: 0 }, folding = (at) => mode === 'fold' && wait.at === at;
 $('#convert').addEventListener('click', () => { if (!mine) return; asked = { start: a, end: a + len }; const c = player.ready(); fold(); ask(); pen?.load(c); });
 function ask() { if (!asked || converter.getState().working) return; const part = asked; asked = null; converter.convert(part, mine.buffer); }
 // from here on the picture moves by itself, for as long as the work takes
 async function fold() {
-  stop(); tidy(); own = original = true; ownWave(); const at = performance.now(), { piece, problem } = converter.getState(); Object.assign(wait, { at, t: 0, wave: 1, song: null, rough: null }); Object.assign(told, { piece, problem, step: null }); mark(0); $('#whatcode').textContent = mine.name; go('fold');
+  stop(); tidy(); own = original = true; ownWave(); hurry = null; $('#halt').textContent = 'Stop'; const at = performance.now(), { piece, problem } = converter.getState(); Object.assign(wait, { at, t: 0, wave: 1, song: null, rough: null }); Object.assign(told, { piece, problem, step: null }); mark(0); $('#whatcode').textContent = mine.name; go('fold');
   await later(300); if (folding(at)) try { roughly(tonesOf(mine, a, a + len), len); } catch (e) { console.warn(e); wait.rough = null; }
 }
 function mark(i) { for (const l of $$('.folds')) [...l.children].forEach((x, k) => { x.className = k < i ? 'done' : k === i ? 'step' : ''; }); }
 // Everything the converter has to say arrives here: how far it is, what went wrong, and the new piece
 function heed() {
   const c = converter.getState(), { dataset } = $('main'); dataset.stage = c.stage; dataset.job = c.job; dataset.upload = c.sending === null ? '' : c.sending.toFixed(2); dataset.restored = +back;
-  if (!c.working) halted = false; if (returns) setTimeout(comeBack, 55); $('#sent').hidden = c.sending === null; $('#sent').style.setProperty('--sent', c.sending ?? 0); $('#convert').disabled = !c.connected; goOnLine(c);
+  if (!c.working) halted = false; if (returns) setTimeout(comeBack, 55); $('#sent').hidden = c.sending === null; $('#sent').style.setProperty('--sent', c.sending ?? 0); $('#convert').disabled = !c.connected || taking; goOnLine(c);
   const cut = !c.connected && performance.now() > 3000; if ($('#cut').hidden === cut) { $('#cut').hidden = !cut; findRoom(); }
   if (mode !== 'fold' || wait.ends === wait.at) return;
   if (c.problem !== told.problem) { told.problem = c.problem; if (c.problem) { asked = null; stop(); go('pick'); return complain(c.problem); } }
   if (c.piece !== told.piece) { told.piece = c.piece; if (c.piece) return void unfold(c.piece); }
   ask(); if (!converter.getState().working) { if (!asked && c.file === mine.file) go('pick'); return; }      // it was stopped, or another song is just being read
-  if (c.step !== told.step) { told.step = c.step; told.since = performance.now(); if (c.step !== null) mark(c.step); if (c.step === 1) setTimeout(heed, 8100); }
-  const long = c.step === 1 && performance.now() - told.since > 8000, say = c.said ?? (long ? 'The first song after a break takes up to 90 seconds' : ''), said = say || $('.folds').children[c.step ?? 0].lastChild.textContent; if ($('#await').textContent !== say) $('#await').textContent = say; if ($('#said').textContent !== said) $('#said').textContent = said;
+  if (c.step !== null && c.step !== told.step) { told.step = c.step; told.since = performance.now(); mark(c.step); if (c.step === 1) setTimeout(heed, 8100); }
+  const long = c.step === 1 && performance.now() - told.since > 8000, say = c.said ?? (long ? 'The first song after a break takes longer' : ''), said = say || $('.folds').children[told.step ?? 0].lastChild.textContent; if ($('#await').textContent !== say) $('#await').textContent = say; if ($('#said').textContent !== said) $('#said').textContent = said;
 }
 setTimeout(heed, 3100);
 function complain(problem) { $('#nothing').textContent = problem.text; $('#nothing').hidden = false; findRoom(); }
-// The notes are known: the sheet folds into the drawing of this song, and the colours come
+// The notes are known: the sheet folds into the drawing of this song, and the colours come. Whoever does not want to watch that has the code at once
 async function unfold(piece) {
-  const at = wait.ends = wait.at; prepare(piece); const reads = pen && pen.load(player.ready()).then((there) => there && mine?.piece === piece && readCode()).then(() => void pen.fetchSounds());
+  const at = wait.ends = wait.at, skip = new Promise((r) => { hurry = r; }), rest = (ms) => Promise.race([later(ms), skip]); $('#halt').textContent = 'Show the code'; $('#said').textContent = 'Your code is ready'; prepare(piece); const reads = pen && pen.load(player.ready()).then((there) => there && mine?.piece === piece && readCode()).then(() => void pen.fetchSounds());
   if (document.hidden) { const title = document.title; document.title = 'Your code is ready'; document.addEventListener('visibilitychange', () => { document.title = title; }, { once: true }); }
-  await later(at + (ROLL + TRY) * 1000 - performance.now()); if (!folding(at)) return; mark(2); $('#await').textContent = '';
-  wait.song = song(piece.heard, { rounds: lasting(piece.heard) }); wait.from = (performance.now() - at) / 1000; await later(still ? 900 : FOLDS * 1000 + 1200); if (!folding(at)) return; mark(3);
-  await Promise.race([reads, later(900)]); if (!folding(at)) return; show(true); if (inTool() && player.context.state === 'running') play();      // after a reload the browser wants a tap before the first sound
+  await rest(at + (ROLL + TRY) * 1000 - performance.now()); if (!folding(at)) return; mark(2); $('#await').textContent = '';
+  wait.song = song(piece.heard, { rounds: lasting(piece.heard) }); wait.from = (performance.now() - at) / 1000; await rest(still ? 900 : FOLDS * 1000 + 1200); if (!folding(at)) return; mark(3);
+  await Promise.race([reads, rest(900)]); if (!folding(at)) return; show(true); if (inTool() && player.context.state === 'running') play();      // after a reload the browser wants a tap before the first sound
 }
 // what the converter made, in the form this page plays and draws: all its songs share one drawing
 function prepare(piece) { piece.look ??= { ...look(piece.drawn), id: piece.id }; const all = { id: piece.id, title: mine.name, by: '', look: piece.look }; piece.heard = { ...piece.heard, ...all }; if (piece.written) piece.written = { ...piece.written, ...all }; mine.piece = piece; a = piece.part.start; len = piece.part.end - a; }
@@ -427,10 +429,10 @@ function show(fresh) { bring(); swap = !fresh && bloom > .02 && inBloom !== show
 // A reload, a phone that threw the page away, or somebody who looked at an example in between: the song is still there
 // back: this song came back by itself. returns: the visitor was at work when the page went away, so it goes on there without being asked. brings: the song is just being read
 let back = false, brings = false, returns = false; try { returns = (sessionStorage.getItem('restrudel.step') ?? 'home') !== 'home'; } catch { }
-const line = $('#goon'); line.addEventListener('click', () => { if (taking) return; player.ready(); returns = false; goOn(); });
+const line = $('#goon'); line.addEventListener('click', () => { if (taking) return; player.ready(); newest = null; returns = false; goOn(); });
 function goOnLine(c) {
   const it = c.file && called(c.file), known = it && mine?.file === c.file; line.hidden = !it || mode !== 'home';
-  line.lastElementChild.textContent = brings || returns ? `Bringing back ${it}` : taking ? `Reading ${it}` : atWork(c) ? `${it} is being converted` : c.piece && c.piece !== told.piece ? `${it} is ready` : `Go on with ${it}`;
+  line.lastElementChild.textContent = brings || returns ? `Bringing back ${it}` : taking ? `Reading ${called(newest)}` : atWork(c) ? `${it} is being converted` : c.piece && c.piece !== told.piece ? `${it} is ready` : `Go on with ${it}`;
   $('#back').textContent = known && atWork(c) ? 'Back to the conversion' : known && c.piece ? 'Back to the code' : 'Back';
 }
 $('#back').addEventListener('click', () => { const c = converter.getState(); if (mine?.file === c.file && (atWork(c) || c.piece)) goOn(); else home(); });
@@ -449,7 +451,7 @@ async function goOn() {
   if (!c.piece) { go('pick'); if (c.problem) complain(c.problem); return; }
   tidy(); own = original = true; if (mine.piece !== c.piece) prepare(c.piece); told.piece = c.piece; show(false); if (pen && !mine.piece.written && await pen.load(player.ready()) && mine?.piece === c.piece) await readCode();
 }
-$('#forget').addEventListener('click', () => { const here = own || mode === 'pick' || mode === 'fold'; converter.forget(); if (here) { stop(); own = false; if (mode !== 'home') home(); edit('elise'); } mine = null; heed(); $('#forgotten').hidden = false; });
+$('#forget').addEventListener('click', async () => { const here = own || mode === 'pick' || mode === 'fold'; asked = newest = null; taking = false; const gone = converter.forget(true); if (here) { stop(); own = false; if (mode !== 'home') home(); edit('elise'); } mine = null; heed(); await gone; $('#forgotten').hidden = false; });
 $('#again').addEventListener('click', () => { stop(); go('pick'); });
 // 3. the code. On a wide sheet it stands in Strudel's own editor, so one can type in it right there. On a small one it stands there as text, and the editor opens in the big window
 const roomy = matchMedia('(min-width: 1000px) and (min-height: 560px)'), sheet = $('.sheet'), fault = $('#fault'), loads = $('#loads');
@@ -527,7 +529,7 @@ if (converter.about) $('#about').textContent = converter.about;
 history.scrollRestoration = 'manual'; try { if (history.state) history.replaceState(null, ''); } catch { } edit('elise'); resize(true); converter.subscribe(heed); converter.open(); heed(); requestAnimationFrame((t) => { prev = t; frame(t); });
 // for my own test pictures
 window.sketch = {
-  tonesOf, roughly,   hand, wait, tour, player, song, dance, golden, kept, choose, go, home, jump, names, convert, openSong, take, SONGS,
+  tonesOf, roughly,   hand, wait, tour, player, song, dance, golden, kept, choose, go, home, jump, names, openSong, take, SONGS,
   // the waiting animation at second t; score: the song that is found, from second `from`
   async fold(t, found) { if (mode !== 'fold') { const b = await player.record(song('elise', { rounds: 1 })); mine = { name: 'test', buffer: b, length: b.duration }; mine.env = envelope(mine); a = 0; len = 8; stop(); own = true; ownWave(); roughly(tonesOf(mine, a, a + len), len); go('fold'); foldK = 1; } wait.song = found ? song('elise', { rounds: 13 }) : null; wait.from = found ?? 0; wait.fix = t; dirty = 3; const k = t < ROLL ? 0 : found && t > found ? 2 : 1; for (const l of $$('.folds')) [...l.children].forEach((x, i) => { x.className = i < k ? 'done' : i === k ? 'step' : ''; }); },
   set time(t) { time = t; }, set full(x) { full = x; }, set bloom(x) { bloom = x; }, get birth() { return birth; }, get marks() { return marks; }, get mode() { return mode; }, get bloom() { return bloom; }, get place() { return { ...place, topNow }; }, get flower() { return flower; }, get level() { return level; }, get stage() { return stage; }, get rings() { return ringK; }, get at() { return at; }, get shown() { return shown; }, get busy() { return busy(); },

@@ -252,6 +252,9 @@ test('"Replace file" and the hour in one tab leave the song of another alone', a
   assert.equal(rememberedSong(), null);
   await forgetAll(second);
   assert.equal(await keptTrack(), null, 'its own song a tab does delete');
+  await keepTrack(song('third'), second);
+  await forgetAll('any');
+  assert.equal(await keptTrack(), null, 'and any song, when none is to be left on this device');
 });
 
 test('two tabs at the same moment: neither step is lost between the other tab reading and writing', async (t) => {

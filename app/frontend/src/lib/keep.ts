@@ -16,7 +16,8 @@
 // and a browser without them behaves exactly as the app did before this file.
 // Nothing is ever sent anywhere; this is the visitor's own device.
 //
-// Both are dropped by forgetAll() ("Replace file") and by age — KEEP_TTL_MS
+// Both are dropped by forgetAll() ("Replace file", or the visitor wants no song
+// left on this device) and by age — KEEP_TTL_MS
 // matches the hour the server keeps an upload, so a restored song can still be
 // cut server-side. "By age" means all three of these, which is what the footer
 // line on the page promises:
@@ -337,10 +338,11 @@ export async function keptTrack(now = Date.now()): Promise<KeptTrack | null> {
 
 /**
  * "Replace file", or the hour is up: the song of this tab and its job leave
- * this device together. A song another tab has put there since stays.
+ * this device together. A song another tab has put there since stays, except
+ * with 'any': then no song is left here.
  */
-export async function forgetAll(savedAt: number): Promise<void> {
+export async function forgetAll(which: number | 'any'): Promise<void> {
   forgetJob();
   forgetSong();
-  await change((kept) => (kept?.savedAt === savedAt ? 'delete' : 'leave'));
+  await change((kept) => (which === 'any' || kept?.savedAt === which ? 'delete' : 'leave'));
 }

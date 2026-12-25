@@ -166,17 +166,18 @@ export class Conversion {
 
   /** "Replace file": stop the conversion, and the song leaves the screen and the device. */
   replace = (): void => {
-    this.cancel();
-    forgetJob();
-    this.sentAgain = false;
-    this.pickNumber += 1;
-    this.uploading?.abort();
-    this.uploading = null;
-    this.hour?.stop();
-    this.hour = null;
-    this.set({ job: jobReducer(this.state.job, { kind: 'reset' }), track: NO_SONG });
-    if (this.savedAt !== null) void forgetAll(this.savedAt).catch(() => {});
-    this.savedAt = null;
+    const at = this.savedAt;
+    this.letGoOfSong();
+    if (at !== null) void forgetAll(at).catch(() => {});
+  };
+
+  /**
+   * The same, and no song is left on this device, also not one that another tab
+   * has put there. Resolves when it is gone.
+   */
+  forgetEverySong = (): Promise<void> => {
+    this.letGoOfSong();
+    return forgetAll('any');
   };
 
   /** Resolves with what went wrong before anything was sent, else with null. */
@@ -338,6 +339,20 @@ export class Conversion {
     rememberSong(at);
     this.hour?.stop();
     this.hour = forgetWhenStale(at);
+  }
+
+  /** It leaves the screen, its conversion stops, and nothing late counts for it any more. */
+  private letGoOfSong() {
+    this.cancel();
+    forgetJob();
+    this.sentAgain = false;
+    this.pickNumber += 1;
+    this.uploading?.abort();
+    this.uploading = null;
+    this.hour?.stop();
+    this.hour = null;
+    this.savedAt = null;
+    this.set({ job: jobReducer(this.state.job, { kind: 'reset' }), track: NO_SONG });
   }
 
   /** Send the song up; resolves with the new upload id, or null when it failed. */

@@ -39,7 +39,7 @@ export const listener = {
     jobs++;
     set({ ...IDLE, file, stage: 'loaded' });
   },
-  forget() {
+  async forget() {
     jobs++;
     set(IDLE);
   },

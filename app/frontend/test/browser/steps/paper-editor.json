@@ -21,5 +21,16 @@
  {"until":"sketch.busy","timeout":60000,"label":"it plays"},
  {"key":"Ctrl+."},
  {"until":"!sketch.busy","timeout":60000,"label":"it stops"},
- {"read":"changed","save":"paper-editor-3.jpg"}
+ {"read":"changed","save":"paper-editor-3.jpg"},
+ {"type":".sound(\"nosuchsound\")"},
+ {"until":"/Strudel has no sound called .*nosuchsound/.test(document.querySelector('#fault').innerText)","timeout":60000,"label":"a sound that does not exist is named"},
+ {"net":{"offline":true}},
+ {"until":"paper.says('No connection to the server') || document.querySelector('#convert').disabled","timeout":60000,"label":"the connection breaks"},
+ {"net":{}},
+ {"until":"!document.querySelector('#convert').disabled","timeout":60000,"label":"connected again"},
+ {"tap":"#again"},
+ {"until":"paper.step()==='pick'","timeout":60000,"label":"marking again"},
+ {"tap":"#back"},
+ {"until":"paper.step()==='play' && paper.code().includes('nosuchsound')","timeout":60000,"label":"what was typed is still there"},
+ {"read":"after a reconnect"}
 ]

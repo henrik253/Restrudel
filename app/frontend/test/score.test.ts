@@ -2,7 +2,7 @@
 // and follow. The results in fixtures/ are real ones; their code is read by the
 // real Strudel engine.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
 import type { NoteEvent } from '../src/protocol.ts';
@@ -186,6 +186,13 @@ describe('the page can draw and write them', async () => {
       assert.deepEqual(notes, read_.spots.filter((_: number, i: number) => i % 2).map((_: number, i: number) => i));
     });
   }
+
+  // Not even the hall and the hiss of the instrument: the converter hears the sample
+  // recording, and other noise can become other notes.
+  it('leaves nothing to chance, so the same song is always the same drawing', () => {
+    const folder = new URL('../src/sketch/', import.meta.url);
+    for (const file of readdirSync(folder)) assert.doesNotMatch(readFileSync(new URL(file, folder), 'utf8'), /Math\.random/, file);
+  });
 
   it('breaks a long line after a bar, or at a gap, and before a function', () => {
     const bars = '[a2 b2 c3 d3 e3 f3 g3] [a3 b3] [a2 b2 c3 d3 e3 f3 g3 a3 b3 c4 d4 e4 f4 g4 a4 b4]';

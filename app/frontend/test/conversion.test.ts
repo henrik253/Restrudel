@@ -487,6 +487,21 @@ test('"write it again" is about the result on the screen, also after a newer sel
   assert.equal(p.state.job.result?.revision, 2);
 });
 
+test('"replace file" leaves the song of another tab alone; "no song is left here" does not', async () => {
+  const p = await openPage();
+  p.page.pick(song('one.mp3'));
+  await settle();
+  const kept = device.data.get('current') as { savedAt: number };
+  const theirs = { ...kept, name: 'two.mp3', savedAt: kept.savedAt + 1 };
+  device.data.set('current', theirs);
+  p.page.replace();
+  await settle();
+  assert.equal(device.data.get('current'), theirs);
+  await p.page.forgetEverySong();
+  assert.equal(device.data.size, 0);
+  assert.equal(p.page.getState().track.file, null);
+});
+
 // ---------------------------------------------------------------- reloads and other tabs
 
 test('a reload brings back the song, its upload and its job, as often as the page is reloaded', async () => {

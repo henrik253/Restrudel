@@ -80,9 +80,10 @@ the short names in `inject/paper.js`.
 | `paper-smoke` | the whole way: example → part → code |
 | `paper-reload` | reload while the model works, and again when the code is there |
 | `paper-reload-uploading` | reload while the song is still going up |
-| `paper-part` | another part of the same song; "Stop" brings back the first code |
+| `paper-part` | two more parts of the same song, marked with the keys; "Stop" and "Back" bring back the first code |
+| `paper-second` | a wrong file costs neither the song nor its code; while a second song is being read, nothing can be sent under its name; "Show the code" does not wait for the drawing; "Delete my song" leaves nothing on the device |
 | `paper-faults` | the GPU breaks off, then hears nothing, then the network is pulled, once in the middle of a conversion that is stopped: each time the page says so, and one can go on |
-| `paper-editor` | on a wide screen: type into the code, read about a mistake, play and stop with the keys |
+| `paper-editor` | on a wide screen: type into the code, read about a mistake and about a sound that does not exist, play and stop with the keys; what was typed is still there after the connection broke |
 
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
 never inherits the previous one's song.
@@ -90,9 +91,10 @@ never inherits the previous one's song.
 What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
 `run.sh` prints how many jobs the backend created: one per run, two in
-`replace-at-once`, `second-selection` and `level`, three in `paper-part`, four in
-`paper-faults`. It also prints how many
-snippets went to the GPU, which is what costs money.
+`replace-at-once`, `second-selection`, `level` and `paper-second`, three in
+`paper-part`, four in `paper-faults`. The server writes with every job which song
+and which part it is. `run.sh` also prints how many snippets went to the GPU,
+which is what costs money.
 `reads[].restored` tells the two recoveries apart: `1` means the page was
 reloaded and took the song back out of IndexedDB, `0` means the same page
 lived through it and only its socket had to come back.

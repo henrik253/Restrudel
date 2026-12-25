@@ -59,8 +59,11 @@ export interface Converter {
   pick(file: File): void;
   convert(part: Part, sound: AudioBuffer): void;
   stop(): void;
-  /** The song leaves this page and this device. */
-  forget(): void;
+  /**
+   * The song leaves this page and this device. `every`: also one that another tab
+   * has put on this device. Resolves when it is gone.
+   */
+  forget(every?: boolean): Promise<void>;
 }
 
 /** Strudel's own editor, where the page may load it. */

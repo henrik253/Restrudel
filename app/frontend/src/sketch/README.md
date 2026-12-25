@@ -20,7 +20,8 @@ read about 25 properties out of its notes and choose one of seven shapes
 (flower, skin, frill, knot, star, whirl, scales), the number of petals, the edge
 (which follows the melody line), the colours (from the key) and the movement.
 While a song plays, every step of about two seconds leaves a ring that grows
-outwards. **The same song always draws the same picture** — nothing is random.
+outwards. **The same notes always draw the same picture** — nothing is random.
+Two parts of one song can look different.
 
 A song of your own goes through four steps: `home` (choose it), `pick` (mark a
 part), `fold` (the converter works, and the sheet folds) and `play` (the code

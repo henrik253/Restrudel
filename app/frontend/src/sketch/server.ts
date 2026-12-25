@@ -49,6 +49,8 @@ function almostOver({ status, jobId, revision, result, error }: ConversionState[
 export class Server implements Converter {
   private readonly conversion: Conversion;
   private asked: Part | null = null;
+  /** The same, until it is on its way, or it is known what kept it from going. */
+  private starting: Part | null = null;
   /** A problem from before anything was sent. */
   private own: Fault | null = null;
   private lastFault: Fault | null = null;
@@ -72,13 +74,13 @@ export class Server implements Converter {
   subscribe = (listener: () => void) => void this.listeners.push(listener);
 
   pick = (file: File) => {
-    this.own = this.asked = null;
+    this.own = this.asked = this.starting = null;
     this.conversion.pick(file);
   };
 
   convert = (part: Part, sound: AudioBuffer) => {
     this.own = null;
-    this.asked = part;
+    this.asked = this.starting = part;
     void this.conversion.convert({
       selection: part,
       codegen: 'm2s+polish',
@@ -87,7 +89,8 @@ export class Server implements Converter {
       audioBuffer: sound,
       maxWavBytes: this.conversion.getState().job.hello?.limits.maxWavBytes ?? 700_000,
     }).then((problem) => {
-      if (!problem) return;
+      if (this.starting !== part) return; // another song in the meantime
+      this.starting = null;
       this.own = problem;
       this.tell();
     });
@@ -95,15 +98,16 @@ export class Server implements Converter {
 
   stop = () => this.conversion.cancel();
 
-  forget = () => {
-    this.own = this.asked = null;
-    this.conversion.replace();
+  forget = async (every = false) => {
+    this.own = this.asked = this.starting = null;
+    if (every) await this.conversion.forgetEverySong();
+    else this.conversion.replace();
   };
 
   getState = (): ConverterState => {
     const state = this.conversion.getState();
     const { job, track, repairing, preparing } = state;
-    const working = isWorking(job) || almostOver(job) || repairing || preparing;
+    const working = isWorking(job) || almostOver(job) || repairing || preparing || this.starting !== null;
     const said = awaited(state);
     const step = preparing ? 0 : said ? null : STEPS[job.status as keyof typeof STEPS] ?? null;
     return {
@@ -143,6 +147,8 @@ export class Server implements Converter {
   private pieceOf(result: ConversionState['job']['result']) {
     if (result !== this.lastResult) {
       this.lastResult = result;
+      // After a reconnect the server says it once more: what was typed into the code stays.
+      if (result && this.piece?.id === `${result.jobId}/${result.revision}`) return this.piece;
       this.piece = null;
       if (result) {
         const { jobId, revision, events, tempoBpm, code } = result;
