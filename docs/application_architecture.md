@@ -89,7 +89,9 @@ user-facing).
   readability/style pass — the default), `m2s` (the tool alone, no LLM), or
   `llm` (the original step-grid path). Switching mode on regenerate re-runs
   only that stage against cached events, so comparing paths costs no GPU.
-- Node HTTP + `ws`, in-memory jobs; ffmpeg cuts/resamples the interval (A8).
+- Node HTTP + `ws`; ffmpeg cuts/resamples the interval (A8). Jobs, uploads and
+  one row of numbers per step are in one SQLite file (`node:sqlite`, A16), so a
+  restart loses no conversion.
 - **Codegen module — the core new engineering** (`app/backend/src/codegen/`):
   1. `tempo_bpm` → `setcps`, downbeats → cycle boundaries;
   2. quantize onsets to a grid (16ths per cycle default, per-voice);

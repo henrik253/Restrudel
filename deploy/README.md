@@ -23,9 +23,13 @@ sudo DOMAIN=your.domain.com ./deploy/setup_server.sh
 
 On the first run it creates `app/backend/.env` as a template and stops — fill
 in `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID`, `ANTHROPIC_API_KEY`, then run it
-again. It installs Node 20, ffmpeg, Caddy, the Python venv (`mido`), all npm
+again. It installs Node 26, ffmpeg, Caddy, the Python venv (`mido`), all npm
 deps, builds the frontend, installs + starts both services, and health-checks
 the result.
+
+Node 26 is supported until April 2029. A server that still has an older version
+gets the new one from the script. The backend itself also starts on Node 20, but
+keeps conversions in memory there: `node:sqlite` needs 22.13.
 
 ## Updating
 
@@ -43,11 +47,64 @@ ssh user@server 'cd restrudel && sudo DOMAIN=your.domain.com ./deploy/setup_serv
 server-installed dirs `node_modules` and `.venv`, and the server's own
 `app/backend/.env` with the keys.)
 
+## A restart loses no conversion
+
+An update, `systemctl restart`, a crash, a reboot: the page says "reconnecting …"
+for a few seconds, then the conversion goes on. A snippet that is already at the
+GPU is not paid twice, because the backend knows the GPU's job id and asks for
+that result (RunPod keeps it for 30 minutes). A conversion that goes on does not
+count again in the limits below.
+
+- When the server died twice during the same conversion, it does not try a third
+  time. The visitor reads that the server broke off and can start again.
+- **The first update to this version is the exception:** the version before it
+  keeps conversions in memory and forgets them when it stops. Pick a quiet
+  moment. After that there is nothing to wait for.
+- `curl -s localhost:8787/healthz` must say `"storage":"disk"`, and the script
+  checks it. With `"memory"` everything works, but a restart loses what is
+  running; `journalctl -u restrudel-backend | grep 'in memory only'` says why.
+
+## What is stored, and for how long
+
+Everything is in `/var/lib/restrudel`. systemd creates the folder, and only the
+account of the backend can read it.
+
+| what | gone |
+|---|---|
+| uploaded songs (`uploads/`) | one hour after their last use |
+| conversions: name of the song, guidance, snippet, notes, code (`restrudel.db`) | one hour after they ended |
+| one row of numbers per step: which step, start, duration, error code, model, tokens, GPU time, estimated cost (`restrudel.db`) | after 90 days (`KEEP_NUMBERS_DAYS`) |
+| the visitor's network address | never stored |
+
+- What is deleted from the database is overwritten, not only marked as free.
+- A backend that is switched off deletes nothing. At its next start it first
+  removes what is older than the hour.
+- The numbers hold nothing of a song. They name the conversion by its random id.
+- **Leave this folder out of backups.** A copy would keep songs longer than the
+  hour. Nothing in it is needed to set up a new server.
+- Going back to a version from before December 25, 2026: delete the folder by
+  hand. That version does not know it, so the last songs would stay there.
+
+## What a conversion takes and costs
+
+```bash
+cd app/backend && npm run stats -- --days 7    # on the server
+```
+
+prints a table per day (conversions, failed, rewrites, cost) and per step (how
+many, failed, median and 90th percentile), and the errors by their code. Run it
+as the account of the backend, at any time.
+
+The cost is an **estimate**: GPU seconds times `GPU_USD_PER_HOUR` (0.75), plus
+tokens times the prices in `src/llm/prices.mjs`. The seconds that RunPod bills
+while a worker waits for the next job are not in it. When a price is not known,
+the table says how many runs are missing; it does not count them as free.
+
 ## Limits
 
 Every conversion costs GPU and LLM time, so the backend limits how much is used.
 A visitor is a network address (IPv6: the /64 network). Counts live in memory and
-are never logged; a restart sets them to zero.
+are never logged or stored; a restart sets them to zero.
 
 | what | default | variable in `app/backend/.env` |
 |---|---|---|
@@ -94,6 +151,7 @@ deploy:
 | restart after .env change | `sudo systemctl restart restrudel-backend` |
 | service status | `systemctl status restrudel-backend caddy` |
 | health check | `curl -s localhost:8787/healthz` |
+| numbers of the last week | `npm run stats` in `app/backend` |
 | Caddy/TLS logs | `journalctl -u caddy -f` |
 
 ## Files
