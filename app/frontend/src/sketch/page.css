@@ -399,6 +399,18 @@ main {
   text-decoration-color: var(--red);
 }
 
+/* a link inside a sentence */
+footer a {
+  color: var(--ink);
+  text-decoration-thickness: 1px;
+  text-decoration-color: #8a93a0;
+  text-underline-offset: 4px;
+}
+
+footer a:hover {
+  text-decoration-color: var(--red);
+}
+
 footer {
   position: relative;
   z-index: 1;

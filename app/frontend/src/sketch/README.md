@@ -103,7 +103,10 @@ is being converted or the "Strudel editor" button is pressed. The tests are in
   - In the Hall of the Mountain King: [no. 1888](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1888), typeset by Coyau from The University Society, 1918
   - Rondo alla Turca: [no. 108](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108), typeset by Rune Zedeler and Chris Sawer
   - Gymnopédie No. 1: [no. 37](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37), typeset by Evin Robertson from the Dover edition
-- *Open Window* is our own. No recording is bundled: the sound is made in the browser.
+- *Open Window* is our own. The sound of the examples is made in the browser.
+- "Take a sample recording" takes the recordings that today's page offers as well:
+  [`public/examples`](../../public/examples/README.md) says where they come from.
+  Without them (a page that may not load anything) the browser makes one itself.
 - `@strudel/repl` — Strudel, AGPL-3.0, already a dependency of this app.
 - `../../public/sketch/thumbs.webp` is made by this page's own drawing code.
 

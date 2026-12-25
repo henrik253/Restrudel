@@ -45,6 +45,16 @@ export const CODEGEN = {
 export const MODEL_CHOICES = ['auto', 'finetuned', 'base'];
 export const DEFAULT_MODEL_CHOICE = 'auto';
 
+// Which answer job.create may have for the marked part of an example song, which
+// is kept once it was converted (examples.mjs). `job.result` then says in
+// `madeAt` when that was. Only a program on the server itself is asked the
+// question (prepare.mjs); a page always gets the kept one.
+export const ANSWER = {
+  KEPT: 'kept', // the one that is there, whoever made it
+  CURRENT: 'current', // the one that is there, if today's converter made it
+  NEW: 'new', // none: convert it
+};
+
 export const ERR = {
   PAYLOAD_TOO_LARGE: 'payload_too_large',
   INVALID_WAV: 'invalid_wav',

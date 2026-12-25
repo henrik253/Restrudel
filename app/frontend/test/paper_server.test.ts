@@ -191,6 +191,28 @@ test('a song the server has lost goes up again: the page says so, and no problem
   assert.deepEqual(p.now, [null, 'Asking the server', true]);
 });
 
+test('an example says which part to mark, and nobody has to wait for a piece that is there already', async () => {
+  const p = await openPage();
+  assert.equal(p.page.getState().marked, null);
+  p.page.pick(new File(['la'], 'Für Elise.mp3'), 'example:fur-elise');
+  assert.equal(p.uploads.length, 0);
+  assert.deepEqual(p.page.getState().marked, { start: 0, end: 10 });
+  p.page.convert(PART, SOUND);
+  await p.say({ type: 'job.accepted', requestId: p.sent('job.create').at(-1).requestId, jobId: 'job-1', revision: 1, status: 'done' });
+  assert.equal(p.page.getState().working, true, 'the piece comes with the next message');
+  await p.say({ type: 'job.result', jobId: 'job-1', revision: 1, codegen: 'm2s', timings: {}, madeAt: 1, ...elise });
+  assert.equal(p.page.getState().piece?.ready, true);
+  assert.equal(p.page.getState().working, false);
+
+  p.page.pick(new File(['la'], 'mine.mp3'));
+  assert.equal(p.page.getState().marked, null);
+  await p.uploads[0].done('up-1');
+  p.page.convert(PART, SOUND);
+  await p.accept('job-2');
+  await p.result('job-2');
+  assert.equal(p.page.getState().piece?.ready, false);
+});
+
 test('without a song there is nothing left: no part, no piece, no problem', async () => {
   const p = await converting();
   await p.result('job-1');

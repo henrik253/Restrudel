@@ -2,9 +2,10 @@
 // subscription hub. Sockets are ephemeral (a job keeps running when its socket
 // drops); job.subscribe reattaches after a reconnect and gets the full current
 // state resent. A page finds its job in the same way after the server was away.
-import { visitorOf } from './limits.mjs';
+import { fromThisMachine, visitorOf } from './limits.mjs';
 import { MSG, ERR, decodeBinaryJobFrame, parseWavHeader } from './protocol.mjs';
 
+/** @param {{uploads: {get: (id: string) => object|null}}} deps `uploads` knows the example songs as well */
 export function createConnectionHandler({ config, jobManager, uploads, limits, log }) {
   /** @type {Map<string, Set<import('ws').WebSocket>>} jobId -> sockets, never an empty set */
   const subscribers = new Map();
@@ -94,13 +95,15 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
 
   /** Refuse the request when there is no room for a job or the visitor has had enough. */
   function refused(ws, visitor, what, ids) {
-    const refusal = jobManager.full(visitor) ?? limits.use(what, visitor);
+    // An example that is converted already takes nobody's place.
+    const full = what === 'example' ? null : jobManager.full(visitor);
+    const refusal = full ?? limits.use(what, visitor);
     if (refusal) send(ws, { type: MSG.JOB_ERROR, ...ids, ...refusal });
     return refusal !== null;
   }
 
   function handleConnection(ws, req) {
-    const state = { activeJobId: null, visitor: visitorOf(req) };
+    const state = { activeJobId: null, visitor: visitorOf(req), local: fromThisMachine(req) };
     send(ws, {
       type: MSG.HELLO,
       version: config.version,
@@ -197,9 +200,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
           return send(ws, { type: MSG.JOB_ERROR, requestId, code: ERR.JOB_BUSY, message: 'a job is already running on this connection' });
         }
 
-        if (refused(ws, state.visitor, 'convert', { requestId })) return;
-
-        const job = jobManager.createJob({
+        const request = {
           visitor: state.visitor,
           source: { uploadId: upload.id, startSec, endSec },
           prompt: msg.prompt,
@@ -213,11 +214,18 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
             sourceName: upload.filename,
             sourceDurationSec: upload.durationSec,
           },
-        });
+        };
+        // Who may ask for another answer than the kept one could make the server
+        // pay for it, and replace it for everybody.
+        const answer = jobManager.keptAnswer(request, state.local ? msg.answer : undefined);
+        if (refused(ws, state.visitor, answer ? 'example' : 'convert', { requestId })) return;
+
+        const job = jobManager.createJob({ ...request, answer });
         state.activeJobId = job.id;
         subscribe(ws, job.id);
         send(ws, { type: MSG.JOB_ACCEPTED, requestId, jobId: job.id, revision: job.revision, status: job.status });
-        log.info(`job ${job.id} created from upload ${upload.id} (${startSec.toFixed(2)}–${endSec.toFixed(2)} s)`);
+        if (answer) for (const m of stateMessages(job)) send(ws, m); // it will not change any more
+        log.info(`job ${job.id} ${answer ? 'opened' : 'created'} from ${upload.id} (${startSec.toFixed(2)}–${endSec.toFixed(2)} s)`);
         return;
       }
       case MSG.JOB_REGENERATE: {

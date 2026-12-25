@@ -1,0 +1,20 @@
+[
+  {
+    "id": "fur-elise",
+    "title": "Für Elise",
+    "by": "Beethoven",
+    "file": "fur-elise-piano.mp3",
+    "seconds": 29.3,
+    "part": [0, 10],
+    "credit": "Played by Strudel from the score. Piano: Salamander Grand Piano by Alexander Holm, CC BY 3.0"
+  },
+  {
+    "id": "open-window",
+    "title": "Open Window",
+    "by": "Beat, bass and piano",
+    "file": "open-window.mp3",
+    "seconds": 25.21,
+    "part": [0, 7.87],
+    "credit": "Played by Strudel. Piano: Salamander Grand Piano by Alexander Holm, CC BY 3.0. Drums: Versilian Community Sample Library, CC0"
+  }
+]

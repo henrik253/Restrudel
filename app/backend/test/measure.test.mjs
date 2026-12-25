@@ -194,9 +194,11 @@ describe('npm run stats', () => {
       row('llm', 1500, { usd_estimate: 0.0045, stop_reason: 'max_tokens' }),
       row('llm', 1500),
       row('rewrite', 2500),
+      row('example', 1),
+      row('example', 1),
     ], 7);
-    assert.deepEqual(cells(text, '2026-12-20'), ['2026-12-20', '11', '0', '1', '0', '$0.0065']);
-    assert.deepEqual(cells(text, '2026-12-21'), ['2026-12-21', '1', '1', '0', '0']);
+    assert.deepEqual(cells(text, '2026-12-20'), ['2026-12-20', '11', '0', '1', '0', '2', '$0.0065'], 'an example that was ready is no conversion');
+    assert.deepEqual(cells(text, '2026-12-21'), ['2026-12-21', '1', '1', '0', '0', '0']);
     assert.deepEqual(cells(text, 'conversion'), ['conversion', '12', '1', '5.0 s', '9.0 s'], 'only the times of those that worked');
     assert.deepEqual(cells(text, 'transcribe'), ['transcribe', '2', '0', '900 ms', '900 ms', '$0.0020']);
     assert.deepEqual(cells(text, 'until the GPU starts'), ['until the GPU starts', '120 ms', '120 ms']);

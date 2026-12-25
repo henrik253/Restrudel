@@ -14,6 +14,7 @@
 //     list in the server's memory decides. The numbers stay longer, so they hold
 //     nothing of it.
 //   * The visitor's network address is never written down, not even hashed.
+//   * The answers of the example songs (examples.mjs) are nobody's: they stay.
 //   * Writes are small and happen only when something changes. They block the
 //     process: a change of status for about 0.1 ms, a snippet for 5 ms.
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
@@ -78,13 +79,19 @@ const SCHEMA = [
      usd_estimate     REAL          -- null: not known, which is not the same as 0
    ) STRICT;
    CREATE INDEX steps_by_time ON steps (started_at);`,
+  `CREATE TABLE answers (
+     key       TEXT PRIMARY KEY,    -- which song, part and way to convert, see examples.mjs
+     converter TEXT NOT NULL,       -- what made it, to see when that is out of date
+     made_at   INTEGER NOT NULL,
+     body      TEXT NOT NULL        -- JSON: notes, tempo, timings, result
+   ) STRICT;`,
 ];
 
 /**
  * What the visitor asked for. A new option of a conversion belongs in this list,
  * otherwise a restart forgets it (test/store.test.mjs notices).
  */
-const REQUEST = ['prompt', 'codegen', 'model', 'peakDb', 'bpmHint', 'snippet', 'source'];
+const REQUEST = ['prompt', 'codegen', 'model', 'peakDb', 'bpmHint', 'snippet', 'source', 'answerKey'];
 
 const orNull = (value) => value ?? null; // `undefined` cannot be written
 const whole = (value) => (Number.isFinite(value) ? Math.round(value) : null);
@@ -137,6 +144,8 @@ class DiskStore {
       deleteUpload: db.prepare('DELETE FROM uploads WHERE id = ?'),
       keepJobs: db.prepare('DELETE FROM jobs WHERE id NOT IN (SELECT value FROM json_each(?))'),
       keepUploads: db.prepare('DELETE FROM uploads WHERE id NOT IN (SELECT value FROM json_each(?))'),
+      saveAnswer: db.prepare('INSERT OR REPLACE INTO answers VALUES (?, ?, ?, ?)'),
+      keepAnswers: db.prepare('DELETE FROM answers WHERE key NOT IN (SELECT value FROM json_each(?))'),
       addStep: db.prepare(`INSERT INTO steps (job, revision, step, started_at, ms, error, model, tokens_in, tokens_out,
           stop_reason, gpu_delay_ms, gpu_execution_ms, worker, usd_estimate)
         VALUES (:job, :revision, :step, :started_at, :ms, :error, :model, :tokens_in, :tokens_out,
@@ -145,7 +154,7 @@ class DiskStore {
     };
     // Read now and not later: a damaged file shows up while there is still the
     // choice to work without it.
-    this.#kept = { jobs: this.#readJobs(), uploads: this.#readUploads() };
+    this.#kept = { jobs: this.#readJobs(), uploads: this.#readUploads(), answers: this.#readAnswers() };
   }
 
   /** Do the writes work at the moment? For /healthz. */
@@ -258,10 +267,23 @@ class DiskStore {
     });
   }
 
+  // ------------------------------------------------------------- answers ---
+
+  /** The answer of an example song, in the place of the one before (examples.mjs). */
+  saveAnswer({ key, converter, madeAt, ...body }) {
+    return this.#write(`the answer of ${key}`, () => this.#sql.saveAnswer.run(key, converter, madeAt, json(body)));
+  }
+
+  #readAnswers() {
+    return this.#db.prepare('SELECT * FROM answers').all().map((row) => ({
+      key: row.key, converter: row.converter, madeAt: row.made_at, ...parsed(row.body),
+    }));
+  }
+
   /**
    * What the last process has left behind. Handed out once: whoever takes it is
    * the one who forgets it after its hour.
-   * @param {'jobs'|'uploads'} what
+   * @param {'jobs'|'uploads'|'answers'} what
    */
   takeKept(what) {
     const kept = this.#kept[what];
@@ -295,12 +317,14 @@ class DiskStore {
 
   /**
    * Once a minute: every conversion goes that is not one of `jobs` (their ids),
-   * and numbers from before `stepsBefore`. What was deleted since the last time
-   * leaves the write-ahead log as well.
+   * every answer that is not one of `answers` (their keys), and numbers from
+   * before `stepsBefore`. What was deleted since the last time leaves the
+   * write-ahead log as well.
    */
-  sweep({ jobs, stepsBefore }) {
+  sweep({ jobs, answers, stepsBefore }) {
     this.#write('the sweep', () => {
       this.#gone(this.#sql.keepJobs.run(json(jobs)));
+      this.#sql.keepAnswers.run(json(answers));
       this.#sql.deleteSteps.run(stepsBefore);
     });
     if (!this.#remains) return;
@@ -363,6 +387,7 @@ export const NO_STORE = Object.freeze({
   saveUpload: () => false,
   deleteUpload: () => false,
   keepUploads: () => false,
+  saveAnswer: () => false,
   takeKept: () => [],
   addStep: () => false,
   sweep: () => {},

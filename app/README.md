@@ -81,6 +81,14 @@ progress UI.
   lives in memory as before, and one log line says so. `npm run dev` sets no
   folder; `DATA_DIR=data npm run dev` does. What is stored and for how long:
   [deploy/README.md](../deploy/README.md#what-is-stored-and-for-how-long).
+- **Examples** ([src/examples.mjs](backend/src/examples.mjs)): the songs on the
+  start page. They are on the server already, so the page names them
+  (`example:<id>`) and uploads nothing. The answer to the marked part is kept in
+  the store: such a job is `done` at once, and its result says in `madeAt` when it
+  was made. Page and backend read the same list,
+  [frontend/src/examples.json](frontend/src/examples.json). `npm run examples`
+  has them converted ([deploy/README.md](../deploy/README.md#the-examples)); how
+  to add one: [public/examples](frontend/public/examples/README.md).
 - **Numbers** ([src/lib/measure.mjs](backend/src/lib/measure.mjs)): each step of a
   conversion (`cut`, `queue`, `transcribe`, `convert`, `llm`, `check`) leaves one
   row: how long, which error code, which model, tokens, GPU time, an estimated

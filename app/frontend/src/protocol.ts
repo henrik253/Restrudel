@@ -122,6 +122,8 @@ export interface JobResultMsg {
     classifier?: ClassifierDecision;
   };
   timings: { transcribeMs?: number; generateMs?: number };
+  /** An example that somebody else has converted before: when that was (ms). */
+  madeAt?: number;
 }
 
 export interface JobErrorMsg {

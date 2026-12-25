@@ -10,6 +10,11 @@
 //                                         and frozen, its timers stop
 //   {show:true, wait}                     unlock it again
 //   {signal:"SIGKILL"}                    end the backend that backend.sh has started
+//   {fresh:true}                          the same, and it starts again with an empty
+//                                         data folder: no answer of an example is kept
+//   {file:"name.mp3", big:true}           choose a file of public/examples/, as a
+//                                         visitor chooses one of their own. big: as
+//                                         WAV, 5 MB, for the runs with a slow line
 //   {inject:"file.js"}                    from the next page load on, run this
 //                                         file (in inject/) before the page's own
 //   {tap:"css selector"}                  a real click
@@ -34,7 +39,7 @@
 // Environment: CHROME_BIN (default: google-chrome), OUT_DIR (default: ./out
 // next to this file), CHROME_FLAGS (extra flags, space separated), BASE_URL
 // (send the steps at another server, e.g. the built files on :4173).
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, writeFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -168,6 +173,11 @@ const press = async (keys) => {
 };
 try {
   for (const step of JSON.parse(readFileSync(file, 'utf8'))) {
+    if (step.fresh) {
+      process.kill(Number(readFileSync(join(out, 'backend.pid'), 'utf8')), 'SIGKILL');
+      rmSync(join(out, 'data'), { recursive: true, force: true });
+      report.steps.push('the backend starts again with an empty data folder');
+    }
     if (step.size) {
       await S('Emulation.setDeviceMetricsOverride', {
         width: step.size[0], height: step.size[1], deviceScaleFactor: step.size[2] ?? 1, mobile: !!step.mobile,
@@ -208,6 +218,16 @@ try {
     if (step.signal) {
       process.kill(Number(readFileSync(join(out, 'backend.pid'), 'utf8')), step.signal);
       report.steps.push(`${step.signal} to the backend`);
+    }
+    if (step.file) {
+      const { result: { root } } = await S('DOM.getDocument');
+      const { result: { nodeId } } = await S('DOM.querySelector', { nodeId: root.nodeId, selector: 'input[type=file]' });
+      if (!nodeId) throw new Error('there is no place for a file on this page');
+      const mp3 = resolve(here, '../../public/examples', step.file);
+      const wav = join(out, step.file.replace(/\.\w+$/, '.wav'));
+      if (step.big) execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-i', mp3, wav]);
+      await S('DOM.setFileInputFiles', { nodeId, files: [step.big ? wav : mp3] });
+      report.steps.push(`choose the file ${step.big ? wav : mp3}`.replace(here, ''));
     }
     if (step.run) {
       const r = await evaluate(step.run);

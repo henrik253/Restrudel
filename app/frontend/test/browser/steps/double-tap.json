@@ -4,7 +4,7 @@
  {"inject":"slow-answers.js"},
  {"reload":true,"wait":2500},
  {"until":"!!document.querySelector('[class*=exampleChip]')","timeout":40000,"label":"idle page"},
- {"tap":"[class*=exampleChip]"},
+ {"file":"fur-elise-piano.mp3"},
  {"until":"document.querySelector('main').dataset.stage==='loaded' && !document.querySelector('.btn-primary').disabled","timeout":90000,"label":"ready to convert"},
  {"tap":".btn-primary"},
  {"until":"document.querySelector('main').dataset.stage==='sending'","timeout":500,"label":"the page says that it is sending"},

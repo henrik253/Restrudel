@@ -43,12 +43,14 @@ interface Props {
   onRegenerate: (opts: { prompt?: string; bpmOverride?: number; codegen?: CodegenMode }) => void;
   /** Convert the CURRENT waveform selection again (the selection stays live above). */
   onTransform: () => void;
+  /** Is there a selection? After a reload the result can be back before the waveform. */
+  canTransform: boolean;
   transformBusy: boolean;
   maxPromptChars: number;
 }
 
 export function ResultView({
-  job, busy, rewriting, onRegenerate, onTransform, transformBusy, maxPromptChars,
+  job, busy, rewriting, onRegenerate, onTransform, canTransform, transformBusy, maxPromptChars,
 }: Props) {
   const result = job.result!;
   const version = `${result.jobId} r${result.revision}`;
@@ -93,6 +95,13 @@ export function ResultView({
         </span>
       </header>
 
+      {result.madeAt !== undefined && (
+        <p className={styles.before}>
+          This part of the example was converted before, so it opens at once. Mark another part, and you
+          can watch the converter at work.
+        </p>
+      )}
+
       {result.meta?.polishSkipped && (
         <p className={styles.notice}>
           The AI polish step was skipped — you're seeing the direct conversion.{' '}
@@ -112,7 +121,7 @@ export function ResultView({
         </button>
         {/* The waveform above stays live: adjust or replay the selection and
             transform it again — replaces the old "New selection" reset. */}
-        <button className="btn btn-ghost" onClick={onTransform} disabled={busy || transformBusy}>
+        <button className="btn btn-ghost" onClick={onTransform} disabled={!canTransform || busy || transformBusy}>
           {transformBusy ? (
             <>
               <span className="spinner" /> Preparing …

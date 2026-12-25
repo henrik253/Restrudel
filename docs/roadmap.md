@@ -153,8 +153,12 @@ songs use — the evidence that drives generation.
       `render_browser.mjs` not needed.
 - [x] Renders from the **same pattern string** used for labels (guarantees alignment).
 - [x] Output standardized: 16 kHz mono WAV (matches the AMT front end).
-- [ ] Remaining gap: AudioWorklet FX (crush/distort/coarse) don't load under
-      `node-web-audio-api` yet — songs using them are skipped by the validity gate.
+- [ ] Remaining gap: what the renderer cannot play it leaves out, and it still ends
+      with 0. That is every note with an AudioWorklet sound or effect (`supersaw`,
+      `pulse`, `distort`, `shape`, `crush`, `coarse`, `phaser`, `tremolo`: they don't
+      load under `node-web-audio-api` yet), and every sample name that the loaded
+      banks do not have. The validity gate drops only songs that are silent as a
+      whole, so the labels of these notes stay. Counted in A18.
 
 ## Phase 4 — Synthetic data generation  ✅ DONE (500 sampled + 500 enhanced)
 **Outcome:** the actual training corpus of aligned triples — the data YourMT3+
@@ -761,8 +765,8 @@ Work packages, in dependency order:
         A call to the language model that a restart breaks off is made again
         (about one cent). And an update installs into the folder the backend is
         running from; a new folder for each version would close that gap.
-  - [ ] Next (architecture step 4): examples that are ready at once, and a limit
-        in dollars.
+  - [x] Next (architecture step 4): examples that are ready at once, A18. The
+        limit in dollars is its second half.
 
 - [x] **A17 — The page in the paper look converts real songs** (built
       2026-12-25, branch `paper-app`; still a second page at `/sketch.html`, and
@@ -810,6 +814,90 @@ Work packages, in dependency order:
         changing a marked piece of it, the choice of model, way of writing and
         input level, and the details. Code that was changed by hand is gone after
         a reload; the page then shows the server's code.
+
+- [x] **A18 — An example opens at once** (architecture step 4, first half, built
+      2026-12-25, branch `arch-4-examples-and-money`; active on the server after
+      the next deploy):
+  - [x] **The answer is the real one, and it is kept.** Press an example, press
+        the button, and the code is there that the converter once made of exactly
+        this recording. Nothing is uploaded, no GPU and no language model is
+        asked, and it works with every limit used up and with the GPU down.
+        Another part, guidance or another model is a normal conversion.
+  - [x] **An example is a song that the server has already**
+        (`src/examples.mjs`): its id is `example:<id>`, and whoever looks up an
+        upload finds it in the same way. A server that does not know it gets the
+        recording from the page, like any other song.
+  - [x] **When an answer is kept:** only the marked part, only when nothing else
+        was changed, only when the conversion went well and the language model did
+        its part. One answer per example, in a second version of the database;
+        it goes when there is another recording or part, or when the example is off
+        the list; a missing file or a mistake in the list takes none away. Both
+        pages say that this part was converted before.
+  - [x] **`npm run examples`** has every example converted, and again when the
+        checkpoint, the language model or the converter is a new one.
+        `setup_server.sh` calls it at the end of a deploy; what fails there is a
+        sentence, not a failed deploy. Opened examples have a column of their own
+        in `npm run stats`.
+  - [x] **Recordings with known rights.** The old Für Elise had none and is gone.
+        Two new ones, played by Strudel's own engine from the scores in
+        `data_gen/examples/`: Für Elise and Open Window, 350 kB each instead of
+        4.8 MB. Every note of the scores was found in them, and the loudest sample
+        is at −1 dBFS. Sources, licences and how to add a song:
+        `app/frontend/public/examples/README.md`.
+  - [x] Found on the way: **the program that turns Strudel songs into training
+        audio leaves out notes without failing.** One of three causes is repaired
+        here (`data_gen/render_offline.mjs`): superdough stops the oldest sounds
+        beyond 128, and offline every event is there before the first one is heard,
+        so a song with more events than that lost notes.
+  - [ ] **The other two, before the next training (Track B).** The renderer cannot
+        play `supersaw`, `pulse` and some effects, and it does not know every sample
+        name (the "remaining gap" of Phase 3). The labels contain all these notes.
+        Counted over the real songs, which the project's own tools rebuild exactly:
+
+        | labelled notes without any sound | training + validation (974 songs, 60,793 notes) | test (48 songs, 6,535 notes) |
+        |---|---|---|
+        | sample name not in the banks | 9.6 % | 16.3 % |
+        | `supersaw`, `pulse`, effects | 2.0 % | 6.8 % |
+        | more than 128 events (repaired) | at most 0.9 % | about 6.5 % |
+        | together | about 12 %, in 37 % of the songs | about 30 %, in half of the songs |
+
+        What follows: both models heard the same test audio, so the comparison
+        0.21 → 0.46 stands, but both values are probably too low. Next, in a pull
+        request of its own: the renderer reports what it left out and ends with an
+        error, the pipeline drops those labels, render again, measure again.
+  - [x] **Measured like a new visitor:** a new page every time, the built files,
+        compression, a line of 9 Mbit/s with 60 ms, phone size, 23 visits. From the
+        press on the button:
+
+        | | the code is in the page | and drawn |
+        |---|---|---|
+        | today's page, after 2.5 s of looking at the song | 0.2 to 0.4 s | 0.3 to 0.6 s |
+        | today's page, pressed as early as possible | 0.8 to 1.4 s | 1.0 to 1.5 s |
+        | paper page | 0.2 to 1.0 s, once 3.5 s | 1.3 to 6.3 s |
+
+        The first conversion of an example takes 21 to 23 s on today's page and 27 s on
+        the paper page in the two test runs below, about 16 s of it waits that the test
+        builds in (8 s of cutting, 8 s of a fake GPU). The test browser has no graphics
+        chip, and the paper page needs one to draw quickly (in other runs up to 8 s); a
+        real phone was not measured. Today's page loads Strudel's editor as soon as a
+        song is picked. When it did so after the press, a new visitor waited 1.1 to
+        2.3 s. The price: the button of an example works about 1.1 s after the tap on
+        it, 0.2 s later than before.
+  - [x] **Nobody converts a part by mistake:** "Transform selection" waits until the
+        waveform is there. Before, a quick press after a reload took the first ten
+        seconds instead of the marked part.
+  - [x] Proof: 213 server tests (the last full run on Node 26.15.1; the deploy script
+        installs Node 26), 138 page tests, and two browser runs (`example`,
+        `paper-example`): the first time through the fake GPU, the second time in less
+        than a second while the GPU is broken, the same code after a reload, and no
+        upload in any of it. The other 22 runs choose a file of their own now, and
+        pass. 45 deliberate faults in the new code: a test noticed each of them.
+  - [ ] Not tested here: the real GPU endpoint. **Nobody has seen the real
+        converter's answer to these two recordings yet**: after the deploy, open
+        both examples and look at the code.
+  - [ ] Next (architecture step 4, second half): a limit in dollars instead of a
+        number of conversions per day. Then the library: a list of songs to choose
+        from, mainly classical.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while

@@ -55,7 +55,8 @@ export function report(rows, days) {
     const those = rows.filter((r) => day(r.started_at) === date);
     const conversions = those.filter((r) => r.step === 'conversion');
     const rewrites = those.filter((r) => r.step === 'rewrite');
-    return [date, conversions.length, count(conversions, failed), rewrites.length, count(rewrites, failed), cost(those)];
+    const examples = count(those, (r) => r.step === 'example');
+    return [date, conversions.length, count(conversions, failed), rewrites.length, count(rewrites, failed), examples, cost(those)];
   });
 
   const line = (name, step) => {
@@ -78,7 +79,8 @@ export function report(rows, days) {
 
   return [
     `The last ${days} days (UTC)`,
-    table([['day', 'conversions', 'failed', 'rewrites', 'failed', 'cost'], ...dates]),
+    // An example that was there already is no conversion: it took no time and cost nothing.
+    table([['day', 'conversions', 'failed', 'rewrites', 'failed', 'examples', 'cost'], ...dates]),
     table([['step', 'times', 'failed', 'median', '90 %', 'cost'],
       line('conversion', 'conversion'), line('rewrite', 'rewrite'), ...steps]),
     errors.length ? table([['error', 'times'], ...errors]) : 'No errors.',

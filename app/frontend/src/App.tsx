@@ -4,7 +4,7 @@
 //
 // Everything that has to survive a reload lives in lib/conversion.ts; this
 // file only picks the screen and renders it.
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import styles from './App.module.css';
 import { ConvertPanel } from './components/ConvertPanel';
 import type { CodegenMode, ModelChoice } from './protocol';
@@ -14,6 +14,7 @@ import { ProgressStages } from './components/ProgressStages';
 import { ResultView } from './components/ResultView';
 import { TimeLabels } from './components/TimeLabels';
 import { WaveformEditor, type Selection } from './components/WaveformEditor';
+import { creditOf, exampleOf, markedIn } from './examples';
 import { useConvert } from './hooks/useConvert';
 import { isWorking } from './lib/jobstate';
 import { DEFAULT_PEAK_DB } from './lib/wav';
@@ -58,12 +59,20 @@ export default function App() {
 
   const error = localError ?? (job.error && !errorDismissed && !repairing ? job.error : null);
 
+  // The code will stand in Strudel's own editor, which is a big download. It
+  // comes while the visitor looks at the waveform: the code of an example can be
+  // here before it otherwise. When it does not come, StrudelRepl says so.
+  const hasSong = track.file !== null;
+  useEffect(() => {
+    if (hasSong) void import('@strudel/repl').catch(() => {});
+  }, [hasSong]);
+
   const onFile = useCallback(
-    (f: File) => {
+    (f: File, known?: string) => {
       setLocalError(null);
       setErrorDismissed(false);
       setAudioBuffer(null);
-      pickFile(f);
+      pickFile(f, known);
     },
     [pickFile],
   );
@@ -110,6 +119,8 @@ export default function App() {
     setErrorDismissed(false);
     replaceFile();
   }, [replaceFile]);
+
+  const example = exampleOf(track.uploadId);
 
   // What the page is doing right now — also the handle the browser tests grab.
   const stage = job.restoring ? 'restoring'
@@ -166,6 +177,7 @@ export default function App() {
 
       <WaveformEditor
         file={track.file!}
+        marked={markedIn(track.uploadId)}
         minLen={limits.minSnippetSec}
         maxLen={limits.maxSnippetSec}
         // Stays interactive while a result is shown: play the selection, move
@@ -182,6 +194,13 @@ export default function App() {
         minLen={limits.minSnippetSec}
         maxLen={limits.maxSnippetSec}
       />
+      {example && (
+        <p className={styles.credit}>
+          {creditOf(example).map(({ text, href }) => (href
+            ? <a key={text} href={href} target="_blank" rel="noreferrer">{text}</a>
+            : text))}
+        </p>
+      )}
 
       {mode === 'loaded' && (
         <ConvertPanel
@@ -220,6 +239,7 @@ export default function App() {
             regenerate(opts);
           }}
           onTransform={startConvert}
+          canTransform={audioBuffer !== null}
           transformBusy={preparing}
           maxPromptChars={limits.maxPromptChars}
         />
