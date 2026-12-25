@@ -11,6 +11,7 @@ import { describe, it } from 'node:test';
 
 import WebSocket from 'ws';
 
+import { isProduction, loadConfig } from '../src/config.mjs';
 import { originAllowed, parseAllowedOrigins } from '../src/lib/origin.mjs';
 import { createApp } from '../src/server.mjs';
 import { testConfig } from './helpers.mjs';
@@ -48,6 +49,40 @@ describe('who may talk to this backend', () => {
   it('lets programs without an Origin in (curl, the health check, these tests)', () => {
     assert.equal(originAllowed(undefined, 'restrudel.tech', []), true);
     assert.equal(originAllowed('', 'restrudel.tech', []), true);
+  });
+});
+
+describe('a real server does not allow the development addresses by default', () => {
+  it('adds them while developing and drops them in production', () => {
+    // The whole point: nobody has to remember a setting on the server. The
+    // systemd unit sets NODE_ENV=production, PRODUCTION=1 covers a server
+    // started some other way.
+    assert.deepEqual(loadConfig({}).allowedOrigins, DEV);
+    assert.deepEqual(loadConfig({ NODE_ENV: 'development' }).allowedOrigins, DEV);
+    assert.deepEqual(loadConfig({ NODE_ENV: 'production' }).allowedOrigins, []);
+    assert.deepEqual(loadConfig({ PRODUCTION: '1' }).allowedOrigins, []);
+    assert.equal(isProduction({ NODE_ENV: 'production' }), true);
+    assert.equal(isProduction({}), false);
+  });
+
+  it('lets ALLOWED_ORIGINS override in both directions', () => {
+    assert.deepEqual(
+      loadConfig({ NODE_ENV: 'production', ALLOWED_ORIGINS: 'https://staging.test' }).allowedOrigins,
+      ['https://staging.test'],
+    );
+    assert.deepEqual(loadConfig({ ALLOWED_ORIGINS: '' }).allowedOrigins, []);
+  });
+
+  it('refuses the dev server when the config says production', async () => {
+    const { app, port } = await startApp({
+      allowedOrigins: loadConfig({ NODE_ENV: 'production' }).allowedOrigins,
+    });
+    try {
+      assert.equal(await handshake(port, 'http://localhost:5173'), 'http 403');
+      assert.equal(await handshake(port, `http://127.0.0.1:${port}`), 'open', 'our own page');
+    } finally {
+      app.close();
+    }
   });
 });
 

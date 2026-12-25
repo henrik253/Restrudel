@@ -34,15 +34,29 @@ const abortError = () => Object.assign(new Error('cancelled'), { code: ERR.CANCE
 const unavailable = (m) => Object.assign(new Error(m), { code: ERR.TRANSCRIBER_UNAVAILABLE });
 /** The GPU is reachable but took too long (ours or RunPod's own clock). */
 const gpuTimeout = (m) => Object.assign(new Error(m), { code: ERR.GPU_TIMEOUT });
-/** The GPU answered, and the answer is a failure. */
-const gpuFailed = (m) => Object.assign(new Error(m), { code: ERR.GPU_FAILED });
+/**
+ * The GPU answered, and the answer is a failure. `transient: true` marks the
+ * ones that may get better on their own, see `isTransient`.
+ */
+const gpuFailed = (m, transient = false) =>
+  Object.assign(new Error(m), { code: ERR.GPU_FAILED, transient });
 
 /**
- * A fault we may sit out: a dropped socket, a 5xx, a proxy's HTML error page, a
- * request that ran into its own timeout. Everything else (a wrong key, a
- * cancelled job) will not get better by asking again.
+ * Which HTTP answers may get better if we simply ask again: too many requests,
+ * and anything the server side blames on itself. A 4xx is our own mistake (a
+ * malformed request, an unknown job id) and stays a mistake, however often it
+ * is repeated.
  */
-const isTransient = (e) => e?.code !== ERR.CANCELLED && e?.code !== ERR.TRANSCRIBER_UNAVAILABLE;
+const retriableStatus = (status) => status === 429 || (status >= 500 && status <= 599);
+
+/**
+ * A fault we may sit out: a dropped socket, a request that ran into its own
+ * timeout, a 429, a 5xx. Everything else — a wrong key, a cancelled job, a
+ * request RunPod refuses to understand — must fail now, and with the code that
+ * says what happened, instead of being asked again for five minutes and then
+ * reported as "too slow".
+ */
+const isTransient = (e) => e?.transient === true;
 
 /** Worker classifier block (snake_case) -> the wire shape (camelCase). */
 export function normalizeClassifier(c) {
@@ -100,14 +114,25 @@ export function createRunpodTranscriber(config) {
     } catch (e) {
       if (signal?.aborted) throw abortError();
       // AbortError/TimeoutError from our own clock, or a plain network fault.
-      throw gpuFailed(`RunPod ${path} did not answer (${e?.name ?? 'error'}: ${e?.message ?? e})`);
+      // Both are worth a second try: the GPU job itself is untouched.
+      throw gpuFailed(`RunPod ${path} did not answer (${e?.name ?? 'error'}: ${e?.message ?? e})`, true);
     }
-    const text = await res.text();
+    let text;
+    try {
+      text = await res.text();
+    } catch (e) {
+      if (signal?.aborted) throw abortError();
+      // The answer started and then broke off — also a fault of the network.
+      throw gpuFailed(`RunPod ${path} broke off mid-answer (${e?.name ?? 'error'})`, true);
+    }
     let json;
     try {
       json = text ? JSON.parse(text) : {};
     } catch {
-      throw gpuFailed(`RunPod ${path} returned non-JSON (${res.status}): ${text.slice(0, 200)}`);
+      // A proxy's error page comes with the proxy's status, so that status
+      // decides whether asking again can help.
+      throw gpuFailed(`RunPod ${path} returned non-JSON (${res.status}): ${text.slice(0, 200)}`,
+        retriableStatus(res.status));
     }
     if (!res.ok) {
       const detail = json.error ?? json.message ?? text.slice(0, 200);
@@ -116,7 +141,7 @@ export function createRunpodTranscriber(config) {
       if ([401, 403, 404].includes(res.status)) {
         throw unavailable(`RunPod endpoint rejected the request (${res.status}): ${detail}`);
       }
-      throw gpuFailed(`RunPod ${path} failed (${res.status}): ${detail}`);
+      throw gpuFailed(`RunPod ${path} failed (${res.status}): ${detail}`, retriableStatus(res.status));
     }
     return json;
   }
@@ -177,7 +202,8 @@ export function createRunpodTranscriber(config) {
         // A dropped status request is a fault of the network, not of the job:
         // the GPU keeps working either way. So we keep asking — backing off to
         // `requestTimeoutMs` between tries — until the job answers or the
-        // 5-minute budget is spent.
+        // 5-minute budget is spent. An answer that will not change (see
+        // `isTransient`) ends the job right there instead.
         let failures = 0; // in a row, reset by every answer
         let retries = 0; // over the whole job, for the log and the result meta
         let lastFailure = null;

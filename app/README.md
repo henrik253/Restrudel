@@ -90,9 +90,10 @@ progress UI.
   [deploy/README.md](../deploy/README.md#limits). `npm run dev` switches them
   off.
 - **Origin** ([src/lib/origin.mjs](backend/src/lib/origin.mjs)): `/ws` and
-  `/api/upload` only answer a page whose `Origin` matches the `Host` — plus
-  `ALLOWED_ORIGINS` (default: Vite on :5173, which `npm run dev` needs).
-  Programs without an `Origin` are allowed.
+  `/api/upload` only answer the page the backend serves itself, plus whatever
+  `ALLOWED_ORIGINS` lists. That default is empty in production and the two Vite
+  addresses outside it, which `npm run dev` needs. Programs that name no page
+  are allowed.
 - **Faults** ([src/protocol.mjs](backend/src/protocol.mjs) `ERR`): every failure
   travels as a code, and
   [ErrorBanner.tsx](frontend/src/components/ErrorBanner.tsx) turns each code

@@ -76,6 +76,9 @@ if [[ ! -f "$ENV_FILE" ]]; then
   say "creating $ENV_FILE template — FILL IN THE KEYS, then re-run"
   sudo -u "$RUN_USER" tee "$ENV_FILE" >/dev/null <<'ENV'
 # Restrudel backend — secrets live here, never in git.
+# Only the page this server serves itself may open a socket (deploy/README.md).
+# The systemd unit sets NODE_ENV=production, which is what keeps the
+# development addresses out; a backend started by hand needs PRODUCTION=1.
 TRANSCRIBER=runpod
 RUNPOD_API_KEY=
 RUNPOD_ENDPOINT_ID=

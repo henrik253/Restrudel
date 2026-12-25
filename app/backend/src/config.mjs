@@ -23,6 +23,19 @@ function loadDotEnv(path) {
 
 const int = (v, fallback) => (v !== undefined && v !== '' ? Number.parseInt(v, 10) : fallback);
 
+// `npm run dev` serves the page on another port than the backend
+// (app/frontend/src/lib/upload.ts), so the two Vite addresses have to be
+// allowed while developing — and only then.
+const DEV_ORIGINS = 'http://localhost:5173,http://127.0.0.1:5173';
+
+/**
+ * Is this a real server? `deploy/restrudel-backend.service` sets
+ * NODE_ENV=production; PRODUCTION=1 in `app/backend/.env` says the same for a
+ * server started some other way. Anything else counts as development.
+ */
+export const isProduction = (env = process.env) =>
+  env.NODE_ENV === 'production' || env.PRODUCTION === '1';
+
 /** Build the config from an env map (process.env by default, after .env merge). */
 export function loadConfig(env = process.env) {
   if (env === process.env) loadDotEnv(join(BACKEND_ROOT, '.env'));
@@ -33,13 +46,13 @@ export function loadConfig(env = process.env) {
     // (limits.mjs). LISTEN_HOST=0.0.0.0 opens the port to the network.
     host: env.LISTEN_HOST ?? '127.0.0.1',
     port: int(env.PORT, 8787),
-    // Which foreign pages may open the socket and the upload endpoint. The page
-    // served from our own host always may (Origin host == Host, see
-    // lib/origin.mjs), so production needs no entry here. The default is Vite's
-    // dev server, which runs on another port than the backend
-    // (app/frontend/src/lib/upload.ts) — ALLOWED_ORIGINS= (empty) drops it.
+    // Which other pages may open the socket and the upload endpoint. The page
+    // we serve ourselves always may (Origin host == Host, see lib/origin.mjs),
+    // so a real server needs no entry here and gets none by default: the two
+    // development addresses are added only outside production. ALLOWED_ORIGINS
+    // overrides both ways; empty means "nobody but our own page".
     allowedOrigins: parseAllowedOrigins(
-      env.ALLOWED_ORIGINS ?? 'http://localhost:5173,http://127.0.0.1:5173',
+      env.ALLOWED_ORIGINS ?? (isProduction(env) ? '' : DEV_ORIGINS),
     ),
     logLevel: env.LOG_LEVEL ?? 'info',
     transcriber: env.TRANSCRIBER ?? 'mock',

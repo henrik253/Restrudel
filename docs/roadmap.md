@@ -521,12 +521,23 @@ Work packages, in dependency order:
         program that exits before reading its input no longer takes the server
         with it (merged in #16).
   - [x] **A short network fault at the GPU no longer ends a conversion.**
-        `transcribe/runpod.mjs` rides out dropped, hanging and 5xx status
-        requests and keeps asking — backing off 1.5 s → 10 s — until the
-        existing 5-minute budget is spent. One status request may hang 10 s
-        (`RUNPOD_REQUEST_TIMEOUT_MS`); the submit, which carries the audio, gets
-        60 s of its own. A hung request used to hold the single transcription
-        slot for every visitor.
+        `transcribe/runpod.mjs` rides out dropped, hanging, 429 and 5xx status
+        requests and keeps asking — the first poll after 1.5 s, then backing off
+        3 s → 6 s → 10 s — until the existing 5-minute budget is spent. One
+        status request may hang 10 s (`RUNPOD_REQUEST_TIMEOUT_MS`); the submit,
+        which carries the audio, gets 60 s of its own. A hung request used to
+        hold the single transcription slot for every visitor.
+  - [x] **An answer that will not change fails at once**, with the code that
+        says what happened: only timeouts, network faults, 429 and 5xx are
+        retried. A 400 or an unknown job id used to be asked again for the whole
+        budget and then reported as `gpu_timeout` — "too slow" — which was not
+        what happened.
+  - [ ] **The price of riding a fault out:** transcription runs one job at a
+        time (`src/jobs.mjs`), so while the GPU is unreachable one conversion
+        now holds that single slot for the full five minutes before it fails,
+        and other visitors wait behind it; before this change it failed in
+        seconds. Architecture **step 7** (a queue with a width instead of 1)
+        removes it.
   - [x] **`/cancel` on every error path**, from one place in the adapter, so no
         path can forget it: a GPU job nobody waits for cannot keep billing. A
         job that is already finished on RunPod's side is left alone.
@@ -536,27 +547,31 @@ Work packages, in dependency order:
         protocol, not for twelve of nineteen. Backwards compatible: no code was
         removed, and every message on the wire stays a full sentence, so a page
         from before the deploy still shows something a visitor can read.
-  - [x] **`/ws` and `/api/upload` check the origin** (`src/lib/origin.mjs`):
-        `Origin` must match the `Host` the request was addressed to, otherwise
-        403 — another website cannot run conversions on our budget from its
-        visitors' browsers. `ALLOWED_ORIGINS` keeps `npm run dev` working
-        (default: Vite on :5173); CORS now echoes the allowed origin instead of
-        `*`. Needs Caddy to pass the Host header through, which it does.
-  - [ ] **GitHub runs the whole suite itself** on every push and pull request,
-        on Node 20, 22 and 24, with ffmpeg, the Strudel engine, the converter
-        submodule and python installed — and a gate that fails the job when a
-        test skipped itself. The trap it closes: a skipped `describe` does not
-        raise Node's `# skipped` counter at all, so the gate has to read the TAP
+  - [x] **Only our own page may open a socket or upload a track**
+        (`src/lib/origin.mjs`): a page from any other origin is refused with
+        403, so the GPU budget stays ours. `ALLOWED_ORIGINS` keeps `npm run dev`
+        working; on a real server that list is empty by default and the
+        development addresses are added only outside production
+        (`NODE_ENV=production` or `PRODUCTION=1`). CORS now echoes the allowed
+        origin instead of `*`. Needs Caddy to pass the request's public address
+        through, which it does.
+  - [ ] **GitHub should run the whole suite itself** on every push and pull
+        request, on Node 20, 22 and 24, with ffmpeg, the Strudel engine, the
+        converter submodule and python installed
+        (`.github/workflows/test.yml`) — and
+        `scripts/ci/assert_no_skipped_tests.mjs` fails the job when a test
+        skipped itself. The trap it closes: a skipped `describe` does not raise
+        Node's `# skipped` counter at all, so the gate reads the TAP
         directives; and without the dependencies a "green" run tested nothing
         (measured: the upload suite without ffmpeg exits 0 with "tests 0").
-        **Written and tested, but not in this branch yet:** GitHub refuses a
-        workflow file from a token without the *Workflows* permission, so the
-        commit that adds `.github/workflows/test.yml` and
-        `scripts/ci/assert_no_skipped_tests.mjs` is waiting locally.
+        **Written and tested locally, not on GitHub:** the commit that carries
+        the workflow file, the gate and its 9 tests cannot be pushed, because a
+        token without the *Workflows* permission may not add
+        `.github/workflows/*`. Until that permission is granted or the two files
+        are added by hand, nothing on GitHub runs these tests.
   - [ ] Not provable on this machine: the retry behaviour against the real
         RunPod endpoint (no GPU here; it is measured against a fake endpoint),
-        and the first green CI run — the workflow runs for the first time on
-        this branch's pull request.
+        and any CI run at all, for the reason above.
   - [ ] Next (architecture step 2): a reload or a locked phone keeps the
         conversion; a new song never shows the old song's code.
 

@@ -69,19 +69,22 @@ are never logged; a restart sets them to zero.
 
 ## Who may open a socket
 
-Another website could otherwise run conversions on our budget from its own
-visitors' browsers: a WebSocket handshake is not stopped by the browser and has
-no CORS preflight. So `/ws` and `/api/upload` compare the request's `Origin`
-with the `Host` it was addressed to and refuse a mismatch with **403**
-(`src/lib/origin.mjs`). Three things follow:
+Only the page this server serves itself may open a socket on `/ws` or upload a
+track to `/api/upload`. A page from any other origin is refused with **403**
+(`src/lib/origin.mjs`), so the GPU budget stays ours. Three things follow for a
+deploy:
 
-- **Caddy must pass the Host header through** — it does by default. A proxy that
-  rewrites `Host` to `127.0.0.1:8787` would refuse every visitor; the log line
-  then reads `refused a socket on /ws from origin https://…`.
-- `ALLOWED_ORIGINS` adds exceptions (default: Vite's dev server on :5173, which
-  `npm run dev` needs). `ALLOWED_ORIGINS=` drops them on a production server.
-- Requests without an `Origin` stay allowed — `curl`, the health check and the
-  tests are programs, and a browser always sends one.
+- **Caddy must pass the public address of the request through to the backend** —
+  it does by default. A proxy that rewrites it to `127.0.0.1:8787` would refuse
+  every visitor instead; every refusal is logged.
+- `ALLOWED_ORIGINS` is the list of *other* origins that may talk to the backend.
+  On a real server it is **empty by default**: the development addresses that
+  `npm run dev` needs are added only while the backend is not in production.
+  Production means `NODE_ENV=production` — `restrudel-backend.service` sets it —
+  or `PRODUCTION=1` in `app/backend/.env` for a backend started some other way.
+  Set `ALLOWED_ORIGINS` only to add a second site of your own.
+- Requests that name no page at all stay allowed: `curl`, the health check and
+  the tests are programs, and a browser always names the page it came from.
 
 ## Operations
 

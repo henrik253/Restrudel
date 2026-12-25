@@ -4,7 +4,7 @@
 // request/response path: headers, JSON framing, status codes, polling.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { after, describe, it } from 'node:test';
+import { describe, it } from 'node:test';
 
 import { createRunpodTranscriber, normalizeClassifier, normalizeWorkerEvents } from '../src/transcribe/runpod.mjs';
 import { makeTestWav, testConfig } from './helpers.mjs';
@@ -382,13 +382,44 @@ describe('runpod adapter — a short network fault does not end the conversion',
     assert.ok(seen.cancels.some((u) => u.includes('job-401')), 'the GPU job is still given up');
   });
 
+  it('asks a permanent answer only once, and says what it was', async () => {
+    // A 400 or an unknown job id does not get better in five minutes. Asking
+    // anyway would spend the whole budget and then report `gpu_timeout` — "too
+    // slow" — which is not what happened.
+    for (const [status, body] of [[400, { error: 'invalid input' }], [404, { error: 'no such job' }]]) {
+      const id = `job-${status}`;
+      const { seen } = await withFakeRunpod({
+        run: (send) => send(200, { id, status: 'IN_QUEUE' }),
+        status: (send) => send(status, body),
+      }, async ({ baseUrl, seen: s }) => {
+        const t0 = Date.now();
+        await assert.rejects(
+          () => transcriberFor(baseUrl, { maxWaitMs: 5000 }).transcribe(WAV),
+          // 404 is a configuration problem (wrong endpoint), 400 a broken
+          // request — either way, not a timeout.
+          (err) => err.code === (status === 404 ? 'transcriber_unavailable' : 'gpu_failed')
+            && new RegExp(String(status)).test(err.message),
+          `status ${status}`,
+        );
+        assert.ok(Date.now() - t0 < 1000, `status ${status} was retried instead of failing at once`);
+        await new Promise((r) => setTimeout(r, 30));
+        return { seen: s };
+      });
+      assert.equal(seen.statusPolls, 1, `status ${status}: asked more than once`);
+      assert.ok(seen.cancels.some((u) => u.includes(id)), `status ${status}: the GPU job is given up`);
+    }
+  });
+
   it('gives the GPU up on every error path', async () => {
     const paths = {
+      // A proxy's HTML error page: the body is not JSON and the status is the
+      // proxy's own, so this is a fault worth sitting out.
       'garbage instead of JSON': (send, n, { res }) => {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.writeHead(502, { 'Content-Type': 'text/html' });
         res.end('<html>502 Bad Gateway</html>');
       },
       'a server error that never stops': (send) => send(500, { error: 'boom' }),
+      'too many requests': (send) => send(429, { error: 'rate limited' }),
       'a connection that keeps dying': (send, n, { res }) => res.destroy(),
     };
     for (const [name, status] of Object.entries(paths)) {
@@ -409,5 +440,3 @@ describe('runpod adapter — a short network fault does not end the conversion',
     }
   });
 });
-
-after(() => {});
