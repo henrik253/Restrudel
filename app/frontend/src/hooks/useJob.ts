@@ -2,93 +2,117 @@
 // The state machine itself is lib/jobstate.ts (pure, tested); this hook is the
 // wiring: socket in, actions out, and the two things that survive a reload —
 // the job id (lib/keep.ts) and the subscription that claims it back.
-import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CodegenMode, JobCreateHeader, ModelChoice } from '../protocol';
 import { encodeJobCreate } from '../protocol';
 import { ReconnectingSocket, wsUrl } from '../lib/ws';
-import { initialJobState, jobReducer, keepEffect, type JobState } from '../lib/jobstate';
+import { initialJobState, isOurs, jobReducer, keepEffect, type Action, type JobState } from '../lib/jobstate';
 import { forgetJob, rememberJob, rememberedJob } from '../lib/keep';
 
 export type { JobState } from '../lib/jobstate';
 
 export function useJob() {
-  const [state, dispatch] = useReducer(jobReducer, initialJobState);
+  const [state, setState] = useState<JobState>(initialJobState);
+  // The state as it is now, not as it was when React last drew the page. Socket
+  // messages arrive between two drawings, and "is this answer ours?" must not
+  // be decided with the state of the last one.
+  const now = useRef<JobState>(initialJobState);
+  const act = useCallback((action: Action) => {
+    now.current = jobReducer(now.current, action);
+    setState(now.current);
+  }, []);
   const socketRef = useRef<ReconnectingSocket | null>(null);
-  const jobIdRef = useRef<string | null>(null);
-  jobIdRef.current = state.jobId;
-  // The same two things the reducer guards with, for the decision below.
-  const pendingRef = useRef<string | null>(null);
-  pendingRef.current = state.pendingRequestId;
 
   useEffect(() => {
     const socket = new ReconnectingSocket(wsUrl());
     socket.onMessage = (msg) => {
+      if (msg.type === 'job.accepted' && !isOurs(msg, now.current)) {
+        // The answer to a request this page has let go of. Nobody will look at
+        // the result, so nobody should wait for that job or pay for it.
+        socket.send({ type: 'job.cancel', jobId: msg.jobId });
+        return;
+      }
       // Writing down happens here, not in the reducer: the reducer stays pure.
       // What to write down is decided by the same module, from the same state,
       // so the note for the next reload can never name a job the screen has
-      // already let go of (a job.accepted of the previous song, for instance).
-      const effect = keepEffect(msg, { jobId: jobIdRef.current, pendingRequestId: pendingRef.current });
+      // already let go of.
+      const effect = keepEffect(msg, now.current);
       if (effect.kind === 'remember') rememberJob({ jobId: effect.jobId });
       if (effect.kind === 'forget') forgetJob();
-      dispatch({ kind: 'server', msg });
+      act({ kind: 'server', msg });
     };
-    socket.onState = (s) => dispatch({ kind: 'connection', state: s });
+    socket.onState = (s) => act({ kind: 'connection', state: s });
     socket.onOpen = () => {
       // Claim the job back: after a reconnect it is the one in state, after a
-      // reload the one this tab wrote down before it went away.
-      const jobId = jobIdRef.current ?? rememberedJob()?.jobId ?? null;
+      // reload the one this tab wrote down before it went away. With a result
+      // on the screen and no job, there is nothing to claim: the new request
+      // was lost with the old connection, and the page says so.
+      const { jobId: current, result } = now.current;
+      const jobId = current ?? (result ? null : rememberedJob()?.jobId ?? null);
       if (!jobId) return;
-      if (!jobIdRef.current) dispatch({ kind: 'restore', jobId });
+      if (!current) act({ kind: 'restore', jobId });
       socket.send({ type: 'job.subscribe', jobId });
     };
     socket.connect();
     socketRef.current = socket;
     return () => socket.close();
-  }, []);
+  }, [act]);
+
+  /** The open socket, or null after telling the visitor that there is none. */
+  const connected = useCallback((): ReconnectingSocket | null => {
+    const socket = socketRef.current;
+    if (socket?.isOpen) return socket;
+    act({ kind: 'localError', code: 'disconnected', message: 'not connected to the server — retrying …' });
+    return null;
+  }, [act]);
 
   /** A8: convert a range of an already-uploaded track — no audio on the wire. */
   const createJobFromUpload = useCallback((msg: {
     requestId: string; uploadId: string; prompt?: string; codegen?: CodegenMode; model?: ModelChoice;
     snippet: { selStartSec: number; selEndSec: number };
   }) => {
-    const socket = socketRef.current;
-    if (!socket?.isOpen) {
-      dispatch({ kind: 'localError', code: 'disconnected', message: 'not connected to the server — retrying …' });
-      return;
-    }
+    const socket = connected();
+    if (!socket) return;
     // The old job stops being ours now; its late answers are dropped by the
     // reducer, so a second song can never show the first song's code.
-    dispatch({ kind: 'pending', requestId: msg.requestId });
-    forgetJob();
+    act({ kind: 'pending', requestId: msg.requestId });
     socket.send({ type: 'job.create', ...msg });
-  }, []);
+  }, [act, connected]);
 
   const createJob = useCallback((header: JobCreateHeader, wav: ArrayBuffer) => {
-    const socket = socketRef.current;
-    if (!socket?.isOpen) {
-      dispatch({ kind: 'localError', code: 'disconnected', message: 'not connected to the server — retrying …' });
-      return;
-    }
-    dispatch({ kind: 'pending', requestId: header.requestId });
-    forgetJob();
+    const socket = connected();
+    if (!socket) return;
+    act({ kind: 'pending', requestId: header.requestId });
     socket.sendBinary(encodeJobCreate(header, wav));
-  }, []);
+  }, [act, connected]);
 
   const regenerate = useCallback((opts: { prompt?: string; bpmOverride?: number; codegen?: CodegenMode }) => {
-    const socket = socketRef.current;
-    if (!socket?.isOpen || !jobIdRef.current) return;
-    socket.send({ type: 'job.regenerate', jobId: jobIdRef.current, requestId: crypto.randomUUID(), ...opts });
-  }, []);
+    // The result on the screen is what gets written again, also when a newer
+    // selection has failed in the meantime.
+    const jobId = now.current.result?.jobId ?? now.current.jobId;
+    if (!jobId) return;
+    const socket = connected();
+    if (!socket) return;
+    const requestId = crypto.randomUUID();
+    act({ kind: 'pending', requestId, jobId });
+    socket.send({ type: 'job.regenerate', jobId, requestId, ...opts });
+  }, [act, connected]);
 
   const cancel = useCallback(() => {
-    if (jobIdRef.current) socketRef.current?.send({ type: 'job.cancel', jobId: jobIdRef.current });
-    forgetJob();
-  }, []);
+    const { jobId, pendingRequestId } = now.current;
+    if (jobId && !pendingRequestId) {
+      socketRef.current?.send({ type: 'job.cancel', jobId });
+      return;
+    }
+    // The server has not named the job yet. When it does, the answer is not
+    // ours any more, and the job is cancelled then (see onMessage).
+    act({ kind: 'letGo' });
+  }, [act]);
 
   const reset = useCallback(() => {
     forgetJob();
-    dispatch({ kind: 'reset' });
-  }, []);
+    act({ kind: 'reset' });
+  }, [act]);
 
-  return { state: state as JobState, createJob, createJobFromUpload, regenerate, cancel, reset };
+  return { state, createJob, createJobFromUpload, regenerate, cancel, reset };
 }

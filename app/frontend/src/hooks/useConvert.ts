@@ -6,7 +6,8 @@
 //      upload is still going up or has failed.
 //   2. If the server has forgotten the upload (a restart, or the hour is up),
 //      send the kept file again — once per song — and convert again by itself,
-//      instead of the dead end "that upload has expired".
+//      instead of the dead end "that upload has expired". If it does not get
+//      through, rule 1 cuts the selection here.
 //   3. "Replace file" cancels the running conversion and takes the old song off
 //      the device, so a new song can never show the old song's code.
 //
@@ -88,25 +89,30 @@ export function useConvert() {
     [convertWith, track.uploadId],
   );
 
+  /** Stop the conversion, also one that would start by itself (rule 2). */
+  const stop = useCallback(() => {
+    lastRequest.current = null;
+    cancel();
+  }, [cancel]);
+
   /** A new song: everything about the old one goes, including its retry. */
   const pickFile = useCallback(
     (file: File) => {
-      retryUsed.current = false;
-      lastRequest.current = null;
+      stop();
       reset();
+      retryUsed.current = false;
       pick(file);
     },
-    [pick, reset],
+    [pick, reset, stop],
   );
 
   /** "Replace file" — stop the conversion, forget the song on this device. */
   const replaceFile = useCallback(() => {
-    cancel();
+    stop();
     reset();
     clear();
     retryUsed.current = false;
-    lastRequest.current = null;
-  }, [cancel, clear, reset]);
+  }, [clear, reset, stop]);
 
   // Rule 2: an upload the server does not know gets sent again, once.
   useEffect(() => {
@@ -116,18 +122,26 @@ export function useConvert() {
     const req = lastRequest.current;
     (async () => {
       const uploadId = await sendAgain();
-      if (uploadId) await convertWith(req, uploadId);
+      // Not when the visitor has stopped it or picked another song meanwhile.
+      if (lastRequest.current === req) await convertWith(req, uploadId);
     })();
   }, [job.error, track.file, sendAgain, convertWith]);
+
+  // While the song goes up again by itself there is nothing for the visitor to
+  // do: the page shows the progress, not the error that started it.
+  const repairing = job.error?.code === 'upload_not_found' && lastRequest.current !== null
+    && track.file !== null && (!retryUsed.current || track.progress !== null);
 
   return {
     job,
     track,
+    /** The server had lost the song, and it is being sent again. */
+    repairing,
     convert,
     pickFile,
     replaceFile,
     regenerate,
-    cancel,
+    cancel: stop,
     preparing,
   };
 }

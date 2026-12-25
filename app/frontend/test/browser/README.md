@@ -68,22 +68,29 @@ either install both (see `app/README.md`) or pick "raw" in the Convert panel.
 | `offline` | the network is pulled mid-conversion and comes back |
 | `locked-phone` | the page is hidden **and frozen** (its timers stop) and the network is gone for 20 s, then the phone is unlocked |
 | `replace-file` | "Replace file" cancels the job and deletes the kept song |
+| `double-tap` | two taps on the convert button on a slow line: one job, no error |
+| `replace-at-once` | "Replace file" before the server has answered: the old job is cancelled, the next song converts |
+| `second-selection` | another part of the same song: the first result stays, with what was typed into it, until the new one is there |
+| `lost-upload` | the server has forgotten the song (a restart): the page sends it again by itself |
 
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
 never inherits the previous one's song.
 
 What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
-`run.sh` prints how many jobs the backend created — one per run, never two.
+`run.sh` prints how many jobs the backend created: one per run, two in
+`replace-at-once` and `second-selection`.
 `reads[].restored` tells the two recoveries apart: `1` means the page was
 reloaded and took the song back out of IndexedDB, `0` means the same page
 lived through it and only its socket had to come back.
 
 ## Steps the driver understands
 
-`{size}` `{url}` `{net}` `{hide}` `{show}` `{tap}` `{run}` `{until}` `{read}`
-`{reload}` `{save}` `{wait}` — the list with its arguments is at the top of
-`drive.mjs`. `hide` brings a second tab to the front and then freezes the page
+`{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{tap}` `{again}` `{run}`
+`{until}` `{read}` `{reload}` `{save}` `{wait}` — the list with its arguments is
+at the top of `drive.mjs`. `inject` puts a small script from `inject/` in front
+of the page's own, for what a fast machine never shows: answers that take a
+second, a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
 (`Page.setWebLifecycleState`), which is as close to a locked phone as a desktop
 browser gets: `document.visibilityState` is `hidden`, the page's timers stop,
 and its socket dies without an `onclose` the page can act on. `show` wakes it

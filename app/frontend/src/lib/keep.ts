@@ -2,10 +2,15 @@
 // job is running and the song it belongs to.
 //
 // Two stores, on purpose:
-//   * sessionStorage holds the job id and the upload id. It is per tab, so a
-//     second tab never steals the first tab's job, and it is gone with the tab.
+//   * sessionStorage holds the job id and which song it belongs to. It is per
+//     tab, so a second tab never steals the first tab's job, and it is gone
+//     with the tab.
 //   * IndexedDB holds the picked file itself — a song is megabytes, and
-//     sessionStorage takes strings only.
+//     sessionStorage takes strings only. There is one place for it, shared by
+//     all tabs of this browser. So a song is known by the moment it was picked
+//     (`savedAt`), and a tab only ever changes or deletes its own: the late
+//     upload or the timer of one tab must not touch what another tab has put
+//     there since.
 //
 // Everything here is best-effort: Safari in private mode throws on both stores,
 // and a browser without them behaves exactly as the app did before this file.
@@ -36,10 +41,22 @@ export interface KeptTrack {
   file: File;
   uploadId: string | null;
   durationSec: number | null;
+  /** The moment it was picked: the age, and the name of the song in the store. */
   savedAt: number;
 }
 
+/** The record in IndexedDB. */
+interface Kept {
+  blob: Blob;
+  name?: string;
+  type?: string;
+  uploadId?: string | null;
+  durationSec?: number | null;
+  savedAt?: number;
+}
+
 const JOB_KEY = 'restrudel.job';
+const SONG_KEY = 'restrudel.song';
 const DB_NAME = 'restrudel';
 const DB_VERSION = 1;
 const STORE = 'track';
@@ -88,7 +105,7 @@ export function forgetWhenStale(savedAt: number, deps: TimerDeps = {}): ForgetTi
     now = Date.now,
     setTimer = (fn: () => void, ms: number) => setTimeout(fn, ms),
     clearTimer = (h: unknown) => clearTimeout(h as number),
-    forget = forgetAll,
+    forget = () => forgetAll(savedAt),
     doc = typeof document === 'undefined' ? null : document,
   } = deps;
 
@@ -181,6 +198,33 @@ export function forgetJob(): void {
   }
 }
 
+/** Note which song this tab is working on. */
+export function rememberSong(savedAt: number): void {
+  try {
+    session()?.setItem(SONG_KEY, String(savedAt));
+  } catch {
+    // blocked: a reload then takes the kept song as it finds it
+  }
+}
+
+/** The song this tab was working on (its `savedAt`), or null for a new tab. */
+export function rememberedSong(): number | null {
+  try {
+    const at = Number(session()?.getItem(SONG_KEY) ?? Number.NaN);
+    return Number.isFinite(at) && at > 0 ? at : null;
+  } catch {
+    return null;
+  }
+}
+
+function forgetSong(): void {
+  try {
+    session()?.removeItem(SONG_KEY);
+  } catch {
+    // same as forgetJob
+  }
+}
+
 /** IndexedDB, or null where it is missing or blocked. */
 function openDb(): Promise<IDBDatabase | null> {
   return new Promise((resolve) => {
@@ -215,48 +259,57 @@ function tx<T>(db: IDBDatabase, mode: IDBTransactionMode, run: (store: IDBObject
 }
 
 /**
- * Keep the picked song on this device, so a reload can put the waveform back
- * and an expired upload can be sent again without asking for the file.
+ * One step on the kept song: look at it, then write, delete or leave it. All in
+ * one transaction, so nothing another tab does can come in between.
  */
-export async function keepTrack(
-  file: File,
-  { uploadId = null, durationSec = null }: { uploadId?: string | null; durationSec?: number | null } = {},
-): Promise<void> {
+async function change(decide: (kept: Kept | null) => Kept | 'delete' | 'leave'): Promise<void> {
   const db = await openDb();
   if (!db) return;
-  await tx(db, 'readwrite', (store) =>
-    store.put(
-      { blob: file, name: file.name, type: file.type, uploadId, durationSec, savedAt: Date.now() },
-      SLOT,
-    ),
-  );
+  await new Promise<void>((resolve) => {
+    try {
+      const step = db.transaction(STORE, 'readwrite');
+      step.oncomplete = () => resolve();
+      step.onabort = () => resolve(); // no room left, for instance: then it is not kept
+      const store = step.objectStore(STORE);
+      const read = store.get(SLOT);
+      read.onsuccess = () => {
+        const next = decide((read.result ?? null) as Kept | null);
+        if (next === 'delete') store.delete(SLOT);
+        else if (next !== 'leave') store.put(next, SLOT);
+      };
+    } catch {
+      resolve();
+    }
+  });
   db.close();
 }
 
-/** Note the upload this song now has, without writing the bytes again. */
-export async function keepUploadId(uploadId: string | null, durationSec: number | null = null): Promise<void> {
-  const db = await openDb();
-  if (!db) return;
-  const kept = await tx<Record<string, unknown>>(db, 'readonly', (store) => store.get(SLOT));
-  if (kept) {
-    await tx(db, 'readwrite', (store) =>
-      store.put({ ...kept, uploadId, durationSec: durationSec ?? kept.durationSec ?? null }, SLOT),
-    );
-  }
-  db.close();
+/**
+ * Keep the picked song on this device, so a reload can put the waveform back
+ * and an expired upload can be sent again without asking for the file.
+ */
+export function keepTrack(file: File, savedAt: number): Promise<void> {
+  return change(() => ({
+    blob: file, name: file.name, type: file.type, uploadId: null, durationSec: null, savedAt,
+  }));
+}
+
+/** Note the upload this song now has — unless another song is there by now. */
+export function keepUploadId(savedAt: number, uploadId: string, durationSec: number | null = null): Promise<void> {
+  return change((kept) => (kept?.savedAt === savedAt
+    ? { ...kept, uploadId, durationSec: durationSec ?? kept.durationSec ?? null }
+    : 'leave'));
 }
 
 /** The song this browser kept, or null when there is none or it is too old. */
 export async function keptTrack(now = Date.now()): Promise<KeptTrack | null> {
   const db = await openDb();
   if (!db) return null;
-  const kept = await tx<{
-    blob: Blob; name?: string; type?: string; uploadId?: string | null; durationSec?: number | null; savedAt?: number;
-  }>(db, 'readonly', (store) => store.get(SLOT));
+  const kept = await tx<Kept>(db, 'readonly', (store) => store.get(SLOT));
   db.close();
   if (!kept?.blob) return null;
   if (!isFresh(kept.savedAt, now)) {
-    await forgetTrack();
+    await change((k) => (isFresh(k?.savedAt, now) ? 'leave' : 'delete'));
     return null;
   }
   const name = kept.name ?? 'song.mp3';
@@ -272,15 +325,12 @@ export async function keptTrack(now = Date.now()): Promise<KeptTrack | null> {
   };
 }
 
-export async function forgetTrack(): Promise<void> {
-  const db = await openDb();
-  if (!db) return;
-  await tx(db, 'readwrite', (store) => store.delete(SLOT));
-  db.close();
-}
-
-/** "Replace file": the old song and its job leave this device together. */
-export async function forgetAll(): Promise<void> {
+/**
+ * "Replace file", or the hour is up: the song of this tab and its job leave
+ * this device together. A song another tab has put there since stays.
+ */
+export async function forgetAll(savedAt: number): Promise<void> {
   forgetJob();
-  await forgetTrack();
+  forgetSong();
+  await change((kept) => (kept?.savedAt === savedAt ? 'delete' : 'leave'));
 }

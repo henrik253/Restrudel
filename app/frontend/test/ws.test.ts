@@ -7,7 +7,7 @@
 // window for the three device events. The timings are shrunk (ping 20 ms, pong
 // 30 ms) so the real clock can be used — the production values are 25 s/10 s.
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import { ReconnectingSocket, wsUrl } from '../src/lib/ws.ts';
 
 const FAST = { pingEveryMs: 20, pongWithinMs: 30 };
@@ -76,14 +76,17 @@ function device() {
   };
 }
 
-/**
- * A wrapper on a fake socket. `made` is this test's own list, so a wrapper that
- * a failed test left reconnecting cannot be mistaken for this test's sockets.
- */
-function connected(opts: { autoPong?: boolean } = {}) {
+// A test that fails never reaches its own close(). Its timers would go on, and
+// the whole run would hang instead of reporting the failure.
+const wrappers: ReconnectingSocket[] = [];
+afterEach(() => wrappers.splice(0).forEach((socket) => socket.close()));
+
+/** A wrapper on a fake socket; `made` is every socket it has opened. */
+function connected(opts: { autoPong?: boolean; patienceMs?: number } = {}) {
   const made: FakeSocket[] = [];
   const socket = new ReconnectingSocket('ws://test/ws', {
     ...FAST,
+    patienceMs: opts.patienceMs,
     open: ((u: string) => {
       const s = new FakeSocket(u);
       s.autoPong = !!opts.autoPong;
@@ -91,6 +94,7 @@ function connected(opts: { autoPong?: boolean } = {}) {
       return s;
     }) as unknown as (url: string) => WebSocket,
   });
+  wrappers.push(socket);
   const opens: boolean[] = [];
   const states: string[] = [];
   const messages: unknown[] = [];
@@ -138,6 +142,32 @@ test('a socket that stops answering is given up on and replaced', async () => {
   assert.equal(first.closedByUs, true);
   await pause(700);
   assert.equal(made.length, 2, 'and a new socket is opened');
+  socket.close();
+});
+
+// A snippet is up to 700 kB, and a ping waits in the line behind it. On a slow
+// phone connection that takes longer than any pong may.
+test('a snippet that is still going up does not count as silence', async () => {
+  device();
+  const { socket, states, made, first } = connected({ patienceMs: 150 });
+  first.accept();
+  assert.equal(socket.sendBinary(new ArrayBuffer(8)), true);
+  await pause(110); // three times as long as a pong may take
+  assert.equal(states.at(-1), 'open', 'hanging up now would lose the conversion that is on its way');
+  assert.equal(made.length, 1);
+  await pause(150);
+  assert.equal(states.at(-1), 'closed', 'but not for ever');
+  socket.close();
+});
+
+test('once the server has answered the snippet, silence counts again', async () => {
+  device();
+  const { socket, states, first } = connected({ patienceMs: 5000 });
+  first.accept();
+  socket.sendBinary(new ArrayBuffer(8));
+  first.deliver({ type: 'job.accepted', jobId: 'job-1', revision: 1, status: 'queued' });
+  await pause(110);
+  assert.equal(states.at(-1), 'closed');
   socket.close();
 });
 

@@ -36,6 +36,10 @@ function modelLine(t: NonNullable<JobResultMsg['transcriber']>): string | null {
 
 interface Props {
   job: JobState;
+  /** Something is being made: this result stays, its buttons wait. */
+  busy: boolean;
+  /** … namely this result, written again. */
+  rewriting: boolean;
   onRegenerate: (opts: { prompt?: string; bpmOverride?: number; codegen?: CodegenMode }) => void;
   /** Convert the CURRENT waveform selection again (the selection stays live above). */
   onTransform: () => void;
@@ -43,9 +47,11 @@ interface Props {
   maxPromptChars: number;
 }
 
-export function ResultView({ job, onRegenerate, onTransform, transformBusy, maxPromptChars }: Props) {
+export function ResultView({
+  job, busy, rewriting, onRegenerate, onTransform, transformBusy, maxPromptChars,
+}: Props) {
   const result = job.result!;
-  const regenerating = job.status === 'generating' || job.status === 'queued';
+  const version = `${result.jobId} r${result.revision}`;
   const [prompt, setPrompt] = useState('');
   const [bpm, setBpm] = useState<number>(result.tempoBpm);
   const [copied, setCopied] = useState(false);
@@ -94,7 +100,7 @@ export function ResultView({ job, onRegenerate, onTransform, transformBusy, maxP
         </p>
       )}
 
-      <StrudelRepl ref={replRef} code={result.code} onPlayingChange={setPlaying} />
+      <StrudelRepl ref={replRef} code={result.code} version={version} onPlayingChange={setPlaying} />
       <p className={styles.playHint}>Edit the code live — it's yours now.</p>
 
       <div className={styles.actions}>
@@ -106,10 +112,14 @@ export function ResultView({ job, onRegenerate, onTransform, transformBusy, maxP
         </button>
         {/* The waveform above stays live: adjust or replay the selection and
             transform it again — replaces the old "New selection" reset. */}
-        <button className="btn btn-ghost" onClick={onTransform} disabled={regenerating || transformBusy}>
+        <button className="btn btn-ghost" onClick={onTransform} disabled={busy || transformBusy}>
           {transformBusy ? (
             <>
               <span className="spinner" /> Preparing …
+            </>
+          ) : busy && !rewriting ? (
+            <>
+              <span className="spinner" /> Converting …
             </>
           ) : (
             '↻ Transform selection'
@@ -125,7 +135,7 @@ export function ResultView({ job, onRegenerate, onTransform, transformBusy, maxP
             maxLength={maxPromptChars}
             placeholder='Tell the model what to change — e.g. "grittier bass, half-time hats"'
             onChange={(e) => setPrompt(e.target.value)}
-            disabled={regenerating}
+            disabled={busy}
           />
           <div className={styles.refineRow}>
             <label className={styles.bpm}>
@@ -136,12 +146,12 @@ export function ResultView({ job, onRegenerate, onTransform, transformBusy, maxP
                 max={260}
                 value={bpm}
                 onChange={(e) => setBpm(Number(e.target.value))}
-                disabled={regenerating}
+                disabled={busy}
               />
             </label>
             <button
               className="btn btn-secondary"
-              disabled={regenerating}
+              disabled={busy}
               onClick={() =>
                 onRegenerate({
                   prompt: prompt || undefined,
@@ -149,7 +159,7 @@ export function ResultView({ job, onRegenerate, onTransform, transformBusy, maxP
                 })
               }
             >
-              {regenerating ? (
+              {rewriting ? (
                 <>
                   <span className="spinner" /> Rewriting …
                 </>
@@ -190,7 +200,7 @@ export function ResultView({ job, onRegenerate, onTransform, transformBusy, maxP
                     ? 'Identical to the final code — the AI made no changes.'
                     : 'The AI changed this code — compare by playing both versions.'}
                 </p>
-                <StrudelRepl ref={rawReplRef} code={result.rawCode} onPlayingChange={setRawPlaying} />
+                <StrudelRepl ref={rawReplRef} code={result.rawCode} version={version} onPlayingChange={setRawPlaying} />
                 <button className="btn btn-secondary" onClick={() => rawReplRef.current?.toggle()}>
                   {rawPlaying ? '◼ Stop' : '▶ Play unenhanced version'}
                 </button>

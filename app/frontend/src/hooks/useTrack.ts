@@ -3,13 +3,17 @@
 //
 // Why a hook and not the screen: the new frontend takes this over unchanged.
 //
-// Two races live here, both of which used to show the wrong song:
+// Three races live here, all of which could show the wrong song:
 //   * a second file is picked while the first is still uploading — the first
 //     upload is aborted and its late answer is dropped by the pick token;
 //   * an upload the server has forgotten (restart, an hour gone) — the kept
-//     file is sent again, once, instead of asking the visitor for it.
+//     file is sent again, once, instead of asking the visitor for it;
+//   * a second tab picks another song — this tab leaves that one alone, and
+//     does not take it for its own after a reload (lib/keep.ts, savedAt).
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { forgetAll, forgetWhenStale, keepTrack, keepUploadId, keptTrack, type ForgetTimer } from '../lib/keep';
+import {
+  forgetAll, forgetWhenStale, keepTrack, keepUploadId, keptTrack, rememberedSong, rememberSong, type ForgetTimer,
+} from '../lib/keep';
 import { uploadTrack } from '../lib/upload';
 
 export interface TrackState {
@@ -38,12 +42,17 @@ export function useTrack() {
   const aborter = useRef<AbortController | null>(null);
   const fileRef = useRef<File | null>(null);
   fileRef.current = state.file;
+  // The moment this song was picked: its name in the store.
+  const savedAt = useRef<number | null>(null);
   // The hour the footer promises, kept by a timer and not only by a check on
   // the next visit: when it is up, the song leaves this device.
   const forgetAt = useRef<ForgetTimer | null>(null);
-  const armForget = useCallback((savedAt: number) => {
+  /** From here on this is the song of this tab. */
+  const own = useCallback((at: number) => {
+    savedAt.current = at;
+    rememberSong(at);
     forgetAt.current?.stop();
-    forgetAt.current = forgetWhenStale(savedAt);
+    forgetAt.current = forgetWhenStale(at);
   }, []);
   useEffect(() => () => forgetAt.current?.stop(), []);
 
@@ -52,7 +61,9 @@ export function useTrack() {
     aborter.current?.abort();
     const ac = new AbortController();
     aborter.current = ac;
-    setState((s) => (pickId.current === token ? { ...s, progress: 0, failed: false } : s));
+    // An id from before is worth nothing now; without one, a conversion in the
+    // meantime is cut here instead of asking the server for a song it lost.
+    setState((s) => (pickId.current === token ? { ...s, uploadId: null, progress: 0, failed: false } : s));
     try {
       const res = await uploadTrack(file, {
         signal: ac.signal,
@@ -60,7 +71,7 @@ export function useTrack() {
       });
       if (pickId.current !== token) return null; // a newer song is on screen
       setState((s) => ({ ...s, uploadId: res.uploadId, durationSec: res.durationSec, progress: null, failed: false }));
-      void keepUploadId(res.uploadId, res.durationSec);
+      if (savedAt.current !== null) void keepUploadId(savedAt.current, res.uploadId, res.durationSec);
       return res.uploadId;
     } catch (e) {
       if (pickId.current !== token) return null;
@@ -76,11 +87,12 @@ export function useTrack() {
   /** A new song. Replaces whatever was here, on screen and on the device. */
   const pick = useCallback((file: File) => {
     const token = (pickId.current += 1);
+    const at = Date.now();
     setState({ ...EMPTY, file });
-    void keepTrack(file).catch(() => {});
-    armForget(Date.now());
+    void keepTrack(file, at).catch(() => {});
+    own(at);
     void send(file, token);
-  }, [armForget, send]);
+  }, [own, send]);
 
   /** "Replace file": the song leaves the screen and the device. */
   const clear = useCallback(() => {
@@ -90,7 +102,8 @@ export function useTrack() {
     forgetAt.current?.stop();
     forgetAt.current = null;
     setState(EMPTY);
-    void forgetAll().catch(() => {});
+    if (savedAt.current !== null) void forgetAll(savedAt.current).catch(() => {});
+    savedAt.current = null;
   }, []);
 
   /**
@@ -111,8 +124,13 @@ export function useTrack() {
       if (!alive || !kept) return;
       // Only when nothing was picked in the meantime.
       if (pickId.current !== 0) return;
+      // Another tab has picked a song since: this tab's own is gone, and its job
+      // must not be shown next to the other one. A new tab has no note and may
+      // take the song as it is.
+      const mine = rememberedSong();
+      if (mine !== null && mine !== kept.savedAt) return;
       // The hour runs from when the song was first kept, not from this reload.
-      armForget(kept.savedAt);
+      own(kept.savedAt);
       setState({
         file: kept.file,
         uploadId: kept.uploadId,
@@ -127,7 +145,7 @@ export function useTrack() {
     return () => {
       alive = false;
     };
-  }, [armForget, send]);
+  }, [own, send]);
 
   return { track: state, pick, clear, sendAgain };
 }

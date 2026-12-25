@@ -585,8 +585,9 @@ Work packages, in dependency order:
         the *request* id and never read it back.
   - [x] **The song comes back too.** The picked file is kept in IndexedDB, so
         the waveform is there after a reload and an upload the server has
-        forgotten is sent again — once — instead of the dead end "that upload
-        has expired".
+        forgotten is sent again — once, and the page shows it going up —
+        instead of the dead end "that upload has expired". Two tabs share the
+        one place for a song, so each only changes or deletes its own.
   - [x] **The hour on the page is a real hour.** The song and the job id are
         dropped by "Replace file", and otherwise by a timer that deletes them
         when the hour is up — the hour the server keeps an upload. A page that
@@ -596,17 +597,27 @@ Work packages, in dependency order:
   - [x] **A dead connection is noticed.** A ping every 25 s with a pong
         expected (new `ping`/`pong` in `protocol.mjs`), plus a reconnect on
         `visibilitychange`, `online` and `pageshow` — a locked phone comes back
-        to a live socket and re-subscribes to its job (`lib/ws.ts`, 9 tests).
+        to a live socket and re-subscribes to its job (`lib/ws.ts`, 11 tests).
+        A snippet that is still going up on a slow line is not taken for
+        silence.
   - [x] **A new song never shows the old song's code.** Every answer is tied to
         the job id (and revision) it belongs to; answers of a job that is no
-        longer current are dropped (`lib/jobstate.ts`, 15 tests). The note for
+        longer current are dropped (`lib/jobstate.ts`, 27 tests). The note for
         the next reload is written from the same decision, so a `job.accepted`
         that arrives after a second song has started cannot put the old job id
         into sessionStorage. A second pick aborts the first upload, and
         "Replace file" cancels the running conversion.
+  - [x] **The moment between the tap and the answer.** On a phone it lasts a
+        few tenths of a second, and a lot fits into it. The page is working
+        from the tap on, so a double tap finds no second button. "Replace file"
+        or "Cancel" before the server has named the job cancels it as soon as
+        it is named. If the connection breaks just then, the button comes back
+        and the page says why.
   - [x] `cutting` and `queued` count as working, so the page no longer flips
-        back to the convert button for a moment; the result of the last
-        selection stays up while the next one converts.
+        back to the convert button for a moment. The result of the last
+        selection stays up while the next one converts, with its music and with
+        what was typed into the code; when the next one fails, it is still
+        there, also after a reload.
   - [x] The logic lives in `lib/` and `hooks/` (`keep.ts`, `jobstate.ts`,
         `ws.ts`, `useJob.ts`, `useTrack.ts`, `useConvert.ts`), not in the
         screens, so the new frontend can take it over unchanged.
@@ -623,9 +634,12 @@ Work packages, in dependency order:
         found again by itself. And the locked phone: the page hidden **and
         frozen** with the network gone for 20 s, then shown again — same job
         id, the result that arrived while it slept was on screen 1.5 s later,
-        without a reload, one job on the server. That is also why `<main>`
-        carries `data-stage`/`data-job`/`data-upload`/`data-restored`.
-  - [x] 96 of 96 backend tests, 35 frontend tests (`npm test` in
+        without a reload, one job on the server. Four more runs for what a fast
+        machine never shows, with answers that take a second or an upload the
+        server has lost: a double tap, "Replace file" before the answer, a
+        second selection, and the song that is sent again. That is also why
+        `<main>` carries `data-stage`/`data-job`/`data-upload`/`data-restored`.
+  - [x] 122 of 122 backend tests, 55 frontend tests (`npm test` in
         `app/frontend`, Node ≥ 23.6, no new dependency), `npm run build` clean.
   - [ ] Not tested here: a real phone, Safari, and the sound. Chrome's freeze
         is the closest a desktop browser gets to a lock screen.

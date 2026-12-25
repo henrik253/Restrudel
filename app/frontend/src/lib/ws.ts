@@ -23,10 +23,17 @@ export type { ConnectionState } from './jobstate';
 const PING_EVERY_MS = 25_000;
 /** No pong in this long and we treat the socket as dead. */
 const PONG_WITHIN_MS = 10_000;
+/**
+ * … unless a snippet has just been sent. It is up to 700 kB, the ping waits
+ * behind it, and a slow phone line needs its time. Hanging up then would lose
+ * the very conversion that is on its way.
+ */
+const PATIENCE_MS = 60_000;
 
 export interface SocketDeps {
   pingEveryMs?: number;
   pongWithinMs?: number;
+  patienceMs?: number;
   /**
    * How a socket is opened. The seam the tests use: a fake socket plus fake
    * `document`/`window` is enough to drive a locked phone in Node.
@@ -44,6 +51,9 @@ export class ReconnectingSocket {
   private pongTimer: number | undefined;
   private readonly pingEveryMs: number;
   private readonly pongWithinMs: number;
+  private readonly patienceMs: number;
+  /** Until then a missing pong only means that a snippet is still going up. */
+  private patientUntil = 0;
   private readonly open: (url: string) => WebSocket;
 
   onMessage: (msg: ServerMsg) => void = () => {};
@@ -59,6 +69,7 @@ export class ReconnectingSocket {
     this.url = url;
     this.pingEveryMs = deps.pingEveryMs ?? PING_EVERY_MS;
     this.pongWithinMs = deps.pongWithinMs ?? PONG_WITHIN_MS;
+    this.patienceMs = deps.patienceMs ?? PATIENCE_MS;
     this.open = deps.open ?? ((url: string) => new WebSocket(url));
   }
 
@@ -80,6 +91,7 @@ export class ReconnectingSocket {
       const isReconnect = this.hasConnectedOnce;
       this.hasConnectedOnce = true;
       this.backoffMs = 500;
+      this.patientUntil = 0;
       this.onState('open');
       this.startPinging();
       this.onOpen(isReconnect);
@@ -95,6 +107,7 @@ export class ReconnectingSocket {
       // Any frame proves the socket is alive; the pong is ours and stops here.
       this.clearPongTimer();
       if ((msg as { type: string }).type === 'pong') return;
+      this.patientUntil = 0; // the server has read what we sent
       this.onMessage(msg as ServerMsg);
     };
     ws.onclose = () => {
@@ -142,6 +155,7 @@ export class ReconnectingSocket {
 
   sendBinary(buf: ArrayBuffer): boolean {
     if (!this.isOpen) return false;
+    this.patientUntil = Date.now() + this.patienceMs;
     this.ws!.send(buf);
     return true;
   }
@@ -164,8 +178,16 @@ export class ReconnectingSocket {
   private ping() {
     if (!this.send({ type: 'ping' })) return;
     if (this.pongTimer !== undefined) return; // one timeout at a time
+    this.expectAnswer();
+  }
+
+  private expectAnswer() {
     this.pongTimer = setTimeout(() => {
       this.pongTimer = undefined;
+      if (Date.now() < this.patientUntil) {
+        this.expectAnswer();
+        return;
+      }
       // Dead: close it ourselves so onclose starts the reconnect.
       const ws = this.ws;
       this.ws = null;

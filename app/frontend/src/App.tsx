@@ -21,7 +21,7 @@ import { isWorking } from './lib/jobstate';
 type LocalError = { code: string; message: string } | null;
 
 export default function App() {
-  const { job, track, convert, pickFile, replaceFile, regenerate, cancel, preparing } = useConvert();
+  const { job, track, repairing, convert, pickFile, replaceFile, regenerate, cancel, preparing } = useConvert();
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
   const [selection, setSelection] = useState<Selection>({ start: 0, end: 10 });
   const [prompt, setPrompt] = useState('');
@@ -38,22 +38,23 @@ export default function App() {
     maxWavBytes: 700_000,
   };
 
-  // 'cutting' and 'queued' are the server working on this job just as much as
-  // 'transcribing' is — the page used to fall back to the convert button for a
-  // moment during them. `restoring` is the blink after a reload, before the
-  // server has answered which stage its job is in.
-  const working = isWorking(job);
+  // Everything between the tap and the result, including the moments without a
+  // stage of their own (see isWorking) and a song that is being sent again.
+  const working = isWorking(job) || repairing;
+  // "Regenerate" writes the code of the result on the screen again; anything
+  // else that is working makes a new result.
+  const rewriting = working && job.result !== null && job.result.jobId === job.jobId;
 
   const mode = useMemo(() => {
     if (!track.file) return 'idle' as const;
-    if (working) return 'converting' as const;
-    // The result of the previous selection stays up while a new one converts,
-    // so "Transform selection" never leaves the page empty-handed.
+    // The result stays up while the next one is made: its music keeps playing,
+    // and what the visitor typed into the code is not lost.
     if (job.result) return 'result' as const;
+    if (working) return 'converting' as const;
     return 'loaded' as const;
   }, [track.file, working, job.result]);
 
-  const error = localError ?? (job.error && !errorDismissed ? job.error : null);
+  const error = localError ?? (job.error && !errorDismissed && !repairing ? job.error : null);
 
   const onFile = useCallback(
     (f: File) => {
@@ -107,8 +108,11 @@ export default function App() {
     replaceFile();
   }, [replaceFile]);
 
-  // What the page is doing right now — also the handle the reload test grabs.
-  const stage = working ? (job.restoring ? 'restoring' : job.status) : track.progress !== null ? 'uploading' : mode;
+  // What the page is doing right now — also the handle the browser tests grab.
+  const stage = job.restoring ? 'restoring'
+    : job.pendingRequestId ? 'sending'
+      : isWorking(job) ? job.status
+        : track.progress !== null ? 'uploading' : mode;
 
   if (mode === 'idle') {
     return (
@@ -191,13 +195,20 @@ export default function App() {
         />
       )}
 
-      {mode === 'converting' && (
-        <ProgressStages job={job} transcriber={job.hello?.transcriber} onCancel={cancel} />
+      {working && !rewriting && (
+        <ProgressStages
+          job={job}
+          resending={repairing ? track.progress ?? 0 : null}
+          transcriber={job.hello?.transcriber}
+          onCancel={cancel}
+        />
       )}
 
       {mode === 'result' && (
         <ResultView
           job={job}
+          busy={working}
+          rewriting={rewriting}
           onRegenerate={(opts) => {
             setErrorDismissed(false);
             regenerate(opts);

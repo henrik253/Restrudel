@@ -9,7 +9,11 @@
 //   {hide:true}                           lock the phone: the page is hidden
 //                                         and frozen, its timers stop
 //   {show:true, wait}                     unlock it again
+//   {inject:"file.js"}                    from the next page load on, run this
+//                                         file (in inject/) before the page's own
 //   {tap:"css selector"}                  a real click
+//   {again:true}                          a click where the last one was, on
+//                                         whatever is there now (a double tap)
 //   {run:"js"}                            evaluate in the page
 //   {until:"js", timeout, label, soft}    poll every 100 ms until truthy
 //   {read:"label"}                        write stage/job/upload/text into the log
@@ -125,12 +129,22 @@ await S('Network.setCacheDisabled', { cacheDisabled: true });
 
 const report = { name, startedAt: new Date().toISOString(), reads: [], steps: [], console: [] };
 let first = true;
+let place = null; // of the last tap
+const click = async ([x, y]) => {
+  for (const type of ['mousePressed', 'mouseReleased']) {
+    await S('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+  }
+};
 try {
   for (const step of JSON.parse(readFileSync(file, 'utf8'))) {
     if (step.size) {
       await S('Emulation.setDeviceMetricsOverride', {
         width: step.size[0], height: step.size[1], deviceScaleFactor: step.size[2] ?? 1, mobile: !!step.mobile,
       });
+    }
+    if (step.inject) {
+      await S('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(join(here, 'inject', step.inject), 'utf8') });
+      report.steps.push(`inject ${step.inject}`);
     }
     if (step.net) {
       await S('Network.emulateNetworkConditions', {
@@ -174,10 +188,14 @@ try {
         `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e)return null;const b=e.getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2]})()`,
       );
       if (!where.value) throw new Error(`nothing to tap for ${step.tap}`);
-      for (const type of ['mousePressed', 'mouseReleased']) {
-        await S('Input.dispatchMouseEvent', { type, x: where.value[0], y: where.value[1], button: 'left', clickCount: 1 });
-      }
+      place = where.value;
+      await click(place);
       report.steps.push(`tap ${step.tap}`);
+    }
+    if (step.again) {
+      const hit = await evaluate(`document.elementFromPoint(${place[0]}, ${place[1]})?.closest('button')?.textContent.trim() ?? 'no button'`);
+      await click(place);
+      report.steps.push(`tap the same place again -> ${hit.value ?? hit.error}`);
     }
     if (step.until) {
       const deadline = Date.now() + (step.timeout ?? 30_000);

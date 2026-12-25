@@ -120,9 +120,10 @@ progress UI.
   transport controls.
 - Server limits (3–10 s, payload size, prompt length) arrive in the `hello`
   message — the client never hardcodes them beyond fallback defaults.
-- Tests: `npm test` runs `node --test test/*.test.ts` and needs **Node ≥ 23.6**
-  (`"engines"` in `package.json`), which strips the types itself — no build step
-  and no test dependency. The page itself is driven in a real browser by
+- Tests: `npm test` runs `node --test test/*.test.ts` and needs **Node ≥ 23.6**,
+  which strips the types itself — no build step and no test dependency. (Only the
+  tests need it; the page builds with older versions.) The page itself is driven
+  in a real browser by
   [test/browser/](frontend/test/browser/README.md) (reload, locked phone,
   "Replace file"), which is where the `data-*` attributes on `<main>` are read.
 

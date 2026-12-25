@@ -3,14 +3,16 @@
 // browser without these stores (or one that refuses them, like Safari in
 // private mode) still works.
 //
-// The song itself lives in IndexedDB, which Node does not have: that half is
-// driven in a real browser by test/browser (see its README).
+// The song itself lives in IndexedDB, which Node does not have: a small fake
+// (fake_idb.ts) stands in for the rules about several tabs, and test/browser
+// drives the real one (see its README).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   forgetAll, forgetJob, forgetWhenStale, isFresh, keepTrack, keepUploadId, keptTrack, KEEP_TTL_MS,
-  msUntilStale, rememberJob, rememberedJob,
+  msUntilStale, rememberJob, rememberedJob, rememberedSong, rememberSong,
 } from '../src/lib/keep.ts';
+import { fakeIndexedDb, noIndexedDb } from './fake_idb.ts';
 
 function fakeSession() {
   const map = new Map<string, string>();
@@ -174,14 +176,99 @@ test('"Replace file" stops the timer: nothing is deleted twice', () => {
   assert.equal(clock.armed(), 0);
 });
 
+// --- the song on the device --------------------------------------------------
+const song = (name: string) => new File([name], `${name}.mp3`, { type: 'audio/mpeg' });
+
 test('without IndexedDB the song is simply not kept — and nothing throws', async () => {
   fakeSession();
   assert.equal((globalThis as Record<string, unknown>).indexedDB, undefined);
-  const file = new File([new Uint8Array([1, 2, 3])], 'song.mp3', { type: 'audio/mpeg' });
-  await assert.doesNotReject(keepTrack(file, { uploadId: 'u1', durationSec: 12 }));
-  await assert.doesNotReject(keepUploadId('u2', 12));
+  const at = Date.now();
+  await assert.doesNotReject(keepTrack(song('one'), at));
+  await assert.doesNotReject(keepUploadId(at, 'u2', 12));
   assert.equal(await keptTrack(), null);
   rememberJob({ jobId: 'job-7' });
-  await assert.doesNotReject(forgetAll());
+  await assert.doesNotReject(forgetAll(at));
   assert.equal(rememberedJob(), null, 'forgetAll drops the job even when the song store is missing');
+});
+
+test('the song comes back with its bytes, its name and its upload', async (t) => {
+  fakeIndexedDb();
+  t.after(noIndexedDb);
+  const at = Date.now();
+  await keepTrack(song('one'), at);
+  assert.equal((await keptTrack())?.uploadId, null, 'the reload may come before the upload is through');
+  await keepUploadId(at, 'u1', 12);
+  const kept = await keptTrack();
+  assert.equal(await kept?.file.text(), 'one');
+  assert.equal(kept?.file.name, 'one.mp3');
+  assert.equal(kept?.uploadId, 'u1');
+  assert.equal(kept?.durationSec, 12);
+  assert.equal(kept?.savedAt, at);
+});
+
+test('a song that is too old does not come back, and is deleted', async (t) => {
+  const { data } = fakeIndexedDb();
+  t.after(noIndexedDb);
+  const at = Date.now() - KEEP_TTL_MS - 1;
+  await keepTrack(song('old'), at);
+  assert.equal(await keptTrack(), null);
+  assert.equal(data.size, 0);
+});
+
+test('this tab knows which song is its own', () => {
+  const { store } = fakeSession();
+  assert.equal(rememberedSong(), null, 'a new tab has none');
+  rememberSong(1_700_000_000_000);
+  assert.equal(rememberedSong(), 1_700_000_000_000);
+  store.setItem('restrudel.song', 'nonsense');
+  assert.equal(rememberedSong(), null);
+  noSession();
+  assert.doesNotThrow(() => rememberSong(1));
+  assert.equal(rememberedSong(), null);
+});
+
+// Two tabs of one browser share the one place for a song. The second tab picks
+// a song of its own while the first is still busy with the old one.
+test('the late upload of one tab does not get attached to the song of another', async (t) => {
+  fakeIndexedDb();
+  t.after(noIndexedDb);
+  const first = Date.now() - 2000;
+  const second = Date.now() - 1000;
+  await keepTrack(song('first'), first);
+  await keepTrack(song('second'), second);
+  await keepUploadId(first, 'upload of the first', 12);
+  const kept = await keptTrack();
+  assert.equal(kept?.file.name, 'second.mp3');
+  assert.equal(kept?.uploadId, null, 'or a reload would convert the first song under the name of the second');
+});
+
+test('"Replace file" and the hour in one tab leave the song of another alone', async (t) => {
+  fakeSession();
+  fakeIndexedDb();
+  t.after(noIndexedDb);
+  const first = Date.now() - 2000;
+  const second = Date.now() - 1000;
+  await keepTrack(song('first'), first);
+  rememberSong(first);
+  rememberJob({ jobId: 'job-1' });
+  await keepTrack(song('second'), second); // the other tab
+  await forgetAll(first);
+  assert.equal((await keptTrack())?.file.name, 'second.mp3');
+  assert.equal(rememberedJob(), null, 'what this tab knew about its own song is gone');
+  assert.equal(rememberedSong(), null);
+  await forgetAll(second);
+  assert.equal(await keptTrack(), null, 'its own song a tab does delete');
+});
+
+test('two tabs at the same moment: neither step is lost between the other tab reading and writing', async (t) => {
+  fakeIndexedDb();
+  t.after(noIndexedDb);
+  const first = Date.now() - 2000;
+  const second = Date.now() - 1000;
+  await keepTrack(song('first'), first);
+  await Promise.all([
+    keepUploadId(first, 'upload of the first', 12), // reads the first song …
+    keepTrack(song('second'), second), // … and must not write it back over this one
+  ]);
+  assert.equal((await keptTrack())?.file.name, 'second.mp3');
 });

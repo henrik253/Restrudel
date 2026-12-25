@@ -8,14 +8,16 @@
 // the current one:
 //   * job.accepted counts only for the request we are waiting for (requestId);
 //   * job.status / job.result / job.error count only for the current jobId;
-//   * an answer from an older revision of the same job is dropped.
-import type { HelloMsg, JobResultMsg, JobStatus, ServerMsg } from '../protocol';
+//   * an answer from an older revision of the same job is dropped;
+//   * from the tap to the server's answer the page is already working, so a
+//     double tap finds no second button to press.
+import type { HelloMsg, JobAcceptedMsg, JobErrorMsg, JobResultMsg, JobStatus, ServerMsg } from '../protocol';
 
 export interface JobState {
   connection: ConnectionState;
   hello: HelloMsg | null;
   jobId: string | null;
-  /** The create we are waiting for; answers of any other request are ignored. */
+  /** The request we are waiting for; answers to any other request are ignored. */
   pendingRequestId: string | null;
   /** True between "subscribe to the job a reload left behind" and its answer. */
   restoring: boolean;
@@ -49,8 +51,13 @@ export type Action =
   | { kind: 'connection'; state: ConnectionState }
   | { kind: 'server'; msg: ServerMsg }
   | { kind: 'reset' }
-  /** A create is on the wire; only its requestId may claim the next job. */
-  | { kind: 'pending'; requestId: string }
+  /**
+   * A request is on the wire; only the answer to it may claim the screen.
+   * `jobId` when it is about a job we already have ("write it again").
+   */
+  | { kind: 'pending'; requestId: string; jobId?: string }
+  /** The visitor does not want the answer any more. */
+  | { kind: 'letGo' }
   /** Re-subscribing to the job a reload left behind. */
   | { kind: 'restore'; jobId: string }
   | { kind: 'localError'; code: string; message: string };
@@ -59,22 +66,44 @@ export type Action =
 export const WORKING: ReadonlySet<string> = new Set(['queued', 'cutting', 'transcribing', 'generating']);
 
 /**
- * Is the server working on this job? `restoring` counts: right after a reload
- * we know there is a job but not yet which stage it is in, and the page must
- * not show the convert button in that blink.
+ * Is the server working for us, or about to? Two moments count that have no
+ * stage of their own yet, because the convert button must not show in them:
+ *   * a request without an answer: a second tap would send a second create,
+ *     which the server refuses, and the first conversion would run unseen;
+ *   * `restoring`, right after a reload: we know there is a job, not its stage.
  */
-export function isWorking(state: Pick<JobState, 'status' | 'restoring'>): boolean {
-  return state.restoring || WORKING.has(state.status);
+export function isWorking(state: Pick<JobState, 'status' | 'restoring' | 'pendingRequestId'>): boolean {
+  return state.restoring || state.pendingRequestId !== null || WORKING.has(state.status);
 }
 
 /**
- * Does this answer belong to the create we are waiting for? Only a job.accepted
- * that answers the current request may become the current job — and may be
- * written down for the next reload. Without the requestId there is nothing to
- * compare (older servers, and job.subscribe answers), so it counts.
+ * Is this job.accepted ours? While a request is on the wire: only the answer to
+ * that request. Otherwise: only an answer about the job on the screen. Anything
+ * else answers a request this page has let go of ("Replace file" right after
+ * the tap); its job must neither show nor be written down for a reload. Without
+ * a requestId there is nothing to compare, so it counts.
  */
-export function answersCurrentRequest(requestId: string | undefined, pendingRequestId: string | null): boolean {
-  return !(pendingRequestId && requestId && requestId !== pendingRequestId);
+export function isOurs(
+  msg: Pick<JobAcceptedMsg, 'requestId' | 'jobId'>,
+  state: Pick<JobState, 'jobId' | 'pendingRequestId'>,
+): boolean {
+  if (!msg.requestId) return true;
+  if (state.pendingRequestId) return msg.requestId === state.pendingRequestId;
+  return msg.jobId === state.jobId;
+}
+
+/**
+ * Is this error about something on the screen? One about a job: only about the
+ * job on the screen. One about a request: only about the one we wait for. One
+ * about neither (a message the server could not read): always.
+ */
+function concernsUs(
+  msg: Pick<JobErrorMsg, 'requestId' | 'jobId'>,
+  state: Pick<JobState, 'jobId' | 'pendingRequestId'>,
+): boolean {
+  if (msg.jobId) return msg.jobId === state.jobId;
+  if (msg.requestId) return msg.requestId === state.pendingRequestId;
+  return true;
 }
 
 /**
@@ -86,20 +115,43 @@ export function answersCurrentRequest(requestId: string | undefined, pendingRequ
  */
 export type KeepEffect = { kind: 'remember'; jobId: string } | { kind: 'forget' } | { kind: 'none' };
 
-export function keepEffect(msg: ServerMsg, state: Pick<JobState, 'jobId' | 'pendingRequestId'>): KeepEffect {
+export function keepEffect(
+  msg: ServerMsg,
+  state: Pick<JobState, 'jobId' | 'pendingRequestId' | 'result'>,
+): KeepEffect {
   if (msg.type === 'job.accepted') {
-    if (!answersCurrentRequest(msg.requestId, state.pendingRequestId)) return { kind: 'none' };
-    return { kind: 'remember', jobId: msg.jobId };
+    return isOurs(msg, state) ? { kind: 'remember', jobId: msg.jobId } : { kind: 'none' };
   }
-  // A failed, refused or cancelled job is not worth coming back to.
-  if (msg.type === 'job.error' && (!msg.jobId || msg.jobId === state.jobId)) return { kind: 'forget' };
+  // The job itself failed, was cancelled or is gone: not worth coming back to.
+  // An error that names a request is a refusal ("not so often") and says
+  // nothing about the job, so the note stays.
+  if (msg.type === 'job.error' && msg.jobId && msg.jobId === state.jobId && !msg.requestId) {
+    // The result of the selection before is still on the screen: that one.
+    const last = state.result?.jobId;
+    return last && last !== msg.jobId ? { kind: 'remember', jobId: last } : { kind: 'forget' };
+  }
   return { kind: 'none' };
 }
 
 export function jobReducer(state: JobState, action: Action): JobState {
   switch (action.kind) {
-    case 'connection':
-      return { ...state, connection: action.state };
+    case 'connection': {
+      const next = { ...state, connection: action.state };
+      if (action.state !== 'closed' || !state.pendingRequestId) return next;
+      // The answer to a request that was on the wire will never come now. A job
+      // we already have is asked for again by the next connection. A new one is
+      // gone: say it and give the button back, instead of waiting for ever.
+      if (state.jobId) return { ...next, pendingRequestId: null };
+      return {
+        ...next,
+        pendingRequestId: null,
+        status: 'error',
+        error: {
+          code: 'request_lost',
+          message: 'The connection broke off before the server had your selection. Convert it again.',
+        },
+      };
+    }
     case 'reset':
       return {
         ...state,
@@ -115,9 +167,31 @@ export function jobReducer(state: JobState, action: Action): JobState {
         error: null,
       };
     case 'pending':
-      // The old job stops being ours right here: a late answer from it is now
-      // an answer of a job that is no longer current.
-      return { ...state, pendingRequestId: action.requestId, jobId: null, restoring: false, error: null };
+      // The old job stops being ours right here (unless the request is about
+      // it): a late answer from it is an answer of a job that is not current.
+      return {
+        ...state,
+        pendingRequestId: action.requestId,
+        jobId: action.jobId ?? null,
+        restoring: false,
+        message: null,
+        progress: null,
+        attempt: null,
+        error: null,
+      };
+    case 'letGo':
+      return {
+        ...state,
+        // Back to the result of the selection before, when there is one.
+        jobId: state.result?.jobId ?? null,
+        pendingRequestId: null,
+        restoring: false,
+        status: state.result ? 'done' : 'idle',
+        message: null,
+        progress: null,
+        attempt: null,
+        error: null,
+      };
     case 'restore':
       return { ...state, jobId: action.jobId, restoring: true, pendingRequestId: null };
     case 'localError':
@@ -128,8 +202,7 @@ export function jobReducer(state: JobState, action: Action): JobState {
         case 'hello':
           return { ...state, hello: msg };
         case 'job.accepted': {
-          // Only the request we are waiting for may become the current job.
-          if (!answersCurrentRequest(msg.requestId, state.pendingRequestId)) return state;
+          if (!isOurs(msg, state)) return state;
           return {
             ...state,
             jobId: msg.jobId,
@@ -170,11 +243,9 @@ export function jobReducer(state: JobState, action: Action): JobState {
             error: null,
           };
         case 'job.error': {
-          if (!answersCurrentRequest(msg.requestId, state.pendingRequestId)) return state;
-          if (msg.jobId && state.jobId && msg.jobId !== state.jobId) return state;
-          // A job we have let go of ("Replace file" cancels it): its last word
-          // is not this screen's business any more.
-          if (msg.jobId && !state.jobId && !state.pendingRequestId) return state;
+          // The last word of a job we have let go of ("Replace file" cancels
+          // it) is not this screen's business any more.
+          if (!concernsUs(msg, state)) return state;
           // The job a reload asked for is gone (the server keeps one for an
           // hour): that is not an error the visitor did — the song is still
           // here, so land on "ready to convert" instead of a red banner.

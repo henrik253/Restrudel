@@ -11,22 +11,35 @@ const STAGES = [
   { key: 'generating', label: 'Writing Strudel code' },
 ] as const;
 
+/** The moments that are none of the three stages yet: say what is awaited. */
+function waitingFor(job: JobState, resending: number | null): string | null {
+  if (resending !== null) return `Sending your song again … ${Math.round(resending * 100)}%`;
+  if (job.restoring) return 'Looking for your conversion …';
+  if (job.pendingRequestId) return 'Sending your selection …';
+  if (job.status === 'queued') return 'Waiting for a free slot …';
+  return null;
+}
+
 export function ProgressStages({
   job,
+  resending,
   transcriber,
   onCancel,
 }: {
   job: JobState;
+  /** 0–1 while the song goes up again because the server had lost it. */
+  resending: number | null;
   transcriber: string | undefined;
   onCancel: () => void;
 }) {
-  const activeIndex = STAGES.findIndex((s) => s.key === job.status);
+  const waiting = waitingFor(job, resending);
+  const activeIndex = waiting ? -1 : STAGES.findIndex((s) => s.key === job.status);
 
   return (
     <div className={styles.wrap}>
-      {job.status === 'queued' && (
+      {waiting && (
         <p className={styles.queued}>
-          <span className="spinner" /> Waiting for a free slot …
+          <span className="spinner" /> {waiting}
         </p>
       )}
       <ol className={styles.stages}>

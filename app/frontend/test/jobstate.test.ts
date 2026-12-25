@@ -3,7 +3,7 @@
 // (node --test strips the types).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { initialJobState, isWorking, jobReducer, keepEffect, WORKING } from '../src/lib/jobstate.ts';
+import { initialJobState, isOurs, isWorking, jobReducer, keepEffect, WORKING } from '../src/lib/jobstate.ts';
 
 const on = (state, msg) => jobReducer(state, { kind: 'server', msg });
 const accepted = (jobId, requestId, status = 'queued', revision = 1) =>
@@ -11,6 +11,11 @@ const accepted = (jobId, requestId, status = 'queued', revision = 1) =>
 const status = (jobId, s, revision = 1) => ({ type: 'job.status', jobId, revision, status: s });
 const result = (jobId, code, revision = 1) =>
   ({ type: 'job.result', jobId, revision, code, codegen: 'llm', tempoBpm: 120, events: [], timings: {} });
+const pending = (state, requestId, jobId = undefined) => jobReducer(state, { kind: 'pending', requestId, jobId });
+const closed = (state) => jobReducer(state, { kind: 'connection', state: 'closed' });
+/** A song that has been converted: its result is on the screen. */
+const finished = (jobId = 'job-1', code = 'SONG ONE') =>
+  on(on(pending(initialJobState, 'r1'), accepted(jobId, 'r1')), result(jobId, code));
 
 test('a job is remembered when the server accepts the request we are waiting for', () => {
   let s = jobReducer(initialJobState, { kind: 'pending', requestId: 'r1' });
@@ -161,7 +166,7 @@ test('a job that failed is dropped, a stranger job is left alone', () => {
   const ours = { ...initialJobState, jobId: 'job-1' };
   const err = (jobId) => ({ type: 'job.error', jobId, code: 'gpu_failed', message: 'no' });
   assert.deepEqual(keepEffect(err('job-1'), ours), { kind: 'forget' });
-  assert.deepEqual(keepEffect(err(undefined), ours), { kind: 'forget' }, 'an error without a job is ours');
+  assert.deepEqual(keepEffect(err(undefined), ours), { kind: 'none' }, 'an error without a job says nothing about ours');
   assert.deepEqual(keepEffect(err('job-9'), ours), { kind: 'none' });
   assert.deepEqual(keepEffect(status('job-1', 'transcribing'), ours), { kind: 'none' });
   assert.deepEqual(keepEffect({ type: 'hello' }, ours), { kind: 'none' });
@@ -170,9 +175,115 @@ test('a job that failed is dropped, a stranger job is left alone', () => {
 test('every stage the server can be in counts as working', () => {
   for (const stage of ['queued', 'cutting', 'transcribing', 'generating']) {
     assert.equal(WORKING.has(stage), true, `${stage} must count as working`);
-    assert.equal(isWorking({ status: stage, restoring: false }), true);
+    assert.equal(isWorking({ status: stage, restoring: false, pendingRequestId: null }), true);
   }
   for (const stage of ['idle', 'done', 'error']) {
-    assert.equal(isWorking({ status: stage, restoring: false }), false);
+    assert.equal(isWorking({ status: stage, restoring: false, pendingRequestId: null }), false);
   }
+});
+
+// --- the moment between the tap and the server's answer ---------------------
+// On a phone it lasts a few tenths of a second, and a lot fits into it: a
+// second tap, "Replace file", a connection that breaks.
+test('a double tap finds no second button', () => {
+  const s = pending(initialJobState, 'r1');
+  assert.equal(s.status, 'idle', 'the server has not named a stage yet');
+  assert.equal(isWorking(s), true, 'but the page is working from the tap on, so the button is gone');
+  assert.equal(isWorking(on(s, accepted('job-1', 'r1'))), true, 'and it stays gone when the answer is there');
+});
+
+test('"Replace file" before the answer: the job of the old song never shows', () => {
+  let s = pending(initialJobState, 'r1');
+  s = jobReducer(s, { kind: 'reset' });
+  const late = accepted('job-1', 'r1');
+  assert.equal(isOurs(late, s), false, 'so the hook cancels it on the server');
+  assert.deepEqual(keepEffect(late, s), { kind: 'none' }, 'and a reload does not go back to it');
+  assert.equal(on(s, late), s, 'and the start screen stays as it is');
+});
+
+test('"Stop" before the answer goes back to where the visitor was', () => {
+  // The first song: back to its convert button.
+  let s = jobReducer(pending(initialJobState, 'r1'), { kind: 'letGo' });
+  assert.equal(s.status, 'idle');
+  assert.equal(isWorking(s), false);
+  assert.equal(isOurs(accepted('job-1', 'r1'), s), false);
+
+  // Another selection of a converted song: back to the result it has.
+  s = jobReducer(pending(finished('job-1'), 'r2'), { kind: 'letGo' });
+  assert.equal(s.status, 'done');
+  assert.equal(s.jobId, 'job-1', '"Regenerate" still knows its job');
+  assert.equal(s.result?.code, 'SONG ONE');
+  assert.equal(isOurs(accepted('job-2', 'r2'), s), false);
+});
+
+test('the connection breaks before the answer: the button comes back, with the reason', () => {
+  const s = closed(pending(initialJobState, 'r1'));
+  assert.equal(isWorking(s), false, 'no waiting for an answer that can never come');
+  assert.equal(s.error?.code, 'request_lost');
+
+  // The result of the selection before is not taken away by it.
+  const again = closed(pending(finished('job-1'), 'r2'));
+  assert.equal(again.error?.code, 'request_lost');
+  assert.equal(again.result?.code, 'SONG ONE');
+});
+
+test('the connection breaks while the code is written again: nothing is lost', () => {
+  const s = closed(pending(finished('job-1'), 'r2', 'job-1'));
+  assert.equal(s.error, null, 'the next connection asks for this job again, so there is nothing to report');
+  assert.equal(s.jobId, 'job-1');
+  assert.equal(s.pendingRequestId, null);
+  // The server had already started: its answers count.
+  const back = on(on(s, status('job-1', 'generating', 2)), result('job-1', 'REWRITTEN', 2));
+  assert.equal(back.result?.code, 'REWRITTEN');
+});
+
+test('a connection that breaks with nothing on the wire changes only the connection', () => {
+  const s = on(on(pending(initialJobState, 'r1'), accepted('job-1', 'r1')), status('job-1', 'transcribing'));
+  assert.deepEqual(closed(s), { ...s, connection: 'closed' });
+});
+
+// --- errors that belong to something else -----------------------------------
+test('the last word of the old job does not end the new request', () => {
+  const s = pending(finished('job-1'), 'r2');
+  assert.equal(on(s, { type: 'job.error', jobId: 'job-1', code: 'cancelled', message: 'cancelled' }), s);
+});
+
+test('a refusal that comes after "Replace file" paints no banner', () => {
+  const s = jobReducer(pending(initialJobState, 'r1'), { kind: 'reset' });
+  assert.equal(on(s, { type: 'job.error', requestId: 'r1', code: 'rate_limited', message: 'enough' }), s);
+});
+
+test('an error that names neither job nor request is shown', () => {
+  // The server could not read a message: that is nobody else's error.
+  const s = on(pending(initialJobState, 'r1'), { type: 'job.error', code: 'bad_message', message: 'what?' });
+  assert.equal(s.error?.code, 'bad_message');
+  assert.equal(isWorking(s), false);
+});
+
+// --- a second selection of the same song ------------------------------------
+test('the result stays while the next one is made', () => {
+  let s = pending(finished('job-1'), 'r2');
+  assert.equal(s.result?.code, 'SONG ONE');
+  s = on(on(s, accepted('job-2', 'r2')), status('job-2', 'transcribing'));
+  assert.equal(s.result?.code, 'SONG ONE', 'its music plays on, and what was typed into it is not lost');
+  assert.notEqual(s.result?.jobId, s.jobId, 'which is how the screen tells a new one from a rewrite');
+  s = on(s, result('job-2', 'SONG TWO'));
+  assert.equal(s.result?.code, 'SONG TWO');
+});
+
+test('when the next one fails, a reload still comes back to the result', () => {
+  const s = on(pending(finished('job-1'), 'r2'), accepted('job-2', 'r2'));
+  const failed = { type: 'job.error', jobId: 'job-2', code: 'nothing_heard', message: 'silence' };
+  assert.deepEqual(keepEffect(failed, s), { kind: 'remember', jobId: 'job-1' });
+  assert.equal(on(s, failed).result?.code, 'SONG ONE');
+});
+
+test('a refused rewrite does not make a reload forget the song', () => {
+  const s = pending(finished('job-1'), 'r2', 'job-1');
+  const refusal = { type: 'job.error', jobId: 'job-1', requestId: 'r2', code: 'rate_limited', message: 'enough' };
+  assert.deepEqual(keepEffect(refusal, s), { kind: 'none' });
+  const after = on(s, refusal);
+  assert.equal(after.error?.code, 'rate_limited');
+  assert.equal(after.result?.code, 'SONG ONE');
+  assert.equal(isWorking(after), false, 'and the visitor can try again');
 });
