@@ -11,6 +11,8 @@
 //  5. rhythm The tempo, the bar and the grid are the ones that make the found onsets most likely.
 //  6. write  Notes go onto the grid, get a voice, and what would make the code unreadable is left out.
 
+import { leading } from './lead.ts';
+
 const LOW = 24, HIGH = 98, PITCHES = HIGH - LOW + 1, SUB = 3, BINS = 97 * SUB;     // tones from C1 to D7; the ear reaches from B0 to 8 kHz
 const HARMONICS = 14, COLOURS = 3, BUMPS = 9, TONES = PITCHES * COLOURS + BUMPS, BANDS = 7;
 const PAD = .5, LONGEST = 21, PER_SECOND = 14, AT_ONCE = 4;
@@ -328,20 +330,6 @@ export async function rhythm(events, length, turn, rest = async () => { }) {
 
 // ---- 6. Writing it down ----
 
-// The leading voice: one chain through the groups of notes that begin together. Loud, high and connected wins; a group may also be left out.
-const TASTE = { base: 2.33, loud: 1.82, above: 1.3, below: .45, jump: 1.85, low: .15 };
-export function leading(groups, beatsApart, taste = TASTE) {
-  const states = [{ s: 0, p: null, q: 0, from: null, n: null }];       // best chains so far, one for every last pitch
-  groups.forEach((group, i) => {
-    const near = groups.slice(Math.max(0, i - 6), i + 7).filter((x) => Math.abs(x[0].q - group[0].q) <= beatsApart).flat(), high = Math.max(...near.map((n) => n.p)), top = Math.max(...near.map((n) => n.y)), next = [];
-    for (const n of group) {
-      const gain = taste.base + taste.loud * Math.log(n.y / top + .02) - taste.above * group.filter((x) => x.p > n.p && x.y > .25 * n.y).length - taste.below * (high - n.p) / 12 - taste.low * Math.max(0, 57 - n.p) / 12; let best = null;
-      for (const c of states) { const s = c.s + gain - (c.p === null ? 0 : taste.jump * Math.max(0, Math.abs(c.p - n.p) - 2) / 12 * Math.max(.3, 1 - (n.q - c.q) / (4 * beatsApart))); if (!best || s > best.s) best = { s, p: n.p, q: n.q, from: c, n }; } next.push(best);
-    }
-    for (const x of next) { const k = states.findIndex((c) => c.p === x.p); if (k < 0) states.push(x); else if (x.s > states[k].s) states[k] = x; }
-  });
-  const out = new Set(); for (let c = states.reduce((a, b) => (b.s > a.s ? b : a)); c?.n; c = c.from) out.add(c.n); return out;
-}
 // The profiles of Krumhansl, as Temperley improved them: how much every tone is used in a key, counted from the tonic
 const MAJOR = [.748, .06, .488, .082, .67, .46, .096, .715, .104, .366, .057, .4], MINOR = [.712, .084, .474, .618, .049, .46, .105, .747, .404, .067, .133, .33];
 // ground: the lowest tone at the very beginning. Most loops begin on the tonic, so it counts extra.

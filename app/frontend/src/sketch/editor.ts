@@ -1,0 +1,251 @@
+// editor.ts — Strudel's own editor on this page: the same <strudel-editor>
+// (@strudel/repl) as on today's page. There is exactly one. It stands on the
+// sheet of a converted song, and in the big window when somebody opens that.
+//
+// It is a big download (a text editor and a whole sound engine), so it is only
+// fetched when a song is being converted or the big window is opened. Until it
+// is there, and also when it never comes, the page shows the code as plain text.
+import { LONGEST, type Hap, type Pattern } from './score.ts';
+
+/** The parts of Strudel's editor object this page uses. */
+interface Mirror {
+  root: HTMLElement;
+  code: string;
+  prebaked: Promise<unknown>;
+  editor: {
+    state: { doc: { length: number } };
+    scrollDOM: HTMLElement;
+    requestMeasure(): void;
+    coordsAtPos(pos: number): { top: number; bottom: number } | null;
+    focus(): void;
+  };
+  repl: {
+    evaluate(code: string, autostart: boolean): Promise<unknown>;
+    scheduler: { started: boolean; cps: number; lastEnd: number; now(): number };
+    state: { pattern?: Pattern; error?: unknown; code: string; activeCode: string };
+  };
+  setCode(code: string): void;
+  highlight(haps: Hap[], cycle: number): void;
+  reconfigureExtension(name: string, value: unknown): void;
+  stop(): Promise<void>;
+}
+
+/** What Strudel puts on the global object once its modules are there. */
+interface Scope {
+  registerSoundfonts?: unknown;
+  setAudioContext(context: AudioContext): void;
+  initAudio(): Promise<void>;
+  getSound(name: string): undefined | {
+    data?: { type?: string };
+    onTrigger(at: number, value: object, onended: () => void): Promise<{ stop?: (at: number) => void } | undefined>;
+  };
+}
+const scope = globalThis as unknown as Scope;
+
+export interface Reading {
+  code: string;
+  pattern: Pattern;
+  /** Cycles in a second. */
+  cps: number;
+}
+
+const later = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+
+let mirror: Mirror | null = null;
+let loading: Promise<boolean> | null = null;
+let context: AudioContext | null = null;
+/** Resolves when the lists of all sounds are there. They come from the web. */
+let sounds: Promise<unknown> = Promise.resolve();
+/** Everything the code plays, once read; for lighting it up while the recording plays. */
+let events: { hap: Hap; from: number; to: number }[] = [];
+let lit = '';
+/** Does the editor know which places of the text are notes? It forgets them when its music stops. */
+let marked = false;
+let wasPlaying = false;
+let onChange: () => void = () => {};
+
+export const ready = () => mirror !== null;
+export const playing = () => mirror?.repl.scheduler.started ?? false;
+export const codeNow = () => mirror?.code ?? '';
+/** Called whenever the music starts or stops, or the text changes. */
+export const listen = (listener: () => void) => { onChange = listener; };
+
+/**
+ * Fetches the editor; resolves with false when it does not come, and the next
+ * call tries again. Strudel plays through the audio context of this page: that
+ * one is unlocked by the first tap, and it wakes up after a locked screen.
+ */
+export function load(audio: AudioContext): Promise<boolean> {
+  loading ??= make(audio).then(() => true).catch((e) => {
+    console.warn('Strudel\u2019s editor could not be loaded:', e);
+    loading = null;
+    return false;
+  });
+  return loading;
+}
+
+async function make(audio: AudioContext) {
+  // At the first press of a mouse Strudel would make an audio context of its own.
+  const hold = (e: Event) => e.stopPropagation();
+  window.addEventListener('mousedown', hold, true);
+  try {
+    await import('@strudel/repl');
+    const holder = document.createElement('div');
+    holder.hidden = true;
+    const element = document.createElement('strudel-editor') as HTMLElement & { editor: Mirror };
+    element.setAttribute('code', '//');
+    holder.append(element);
+    document.body.append(holder); // now the element makes its editor, next to itself
+    const made = element.editor;
+    sounds = made.prebaked.catch((e) => console.warn('not all sounds are there:', e));
+    // Reading code needs only the functions, not the lists of all sounds.
+    made.prebaked = functions();
+    await made.prebaked;
+    scope.setAudioContext(audio);
+    void scope.initAudio();
+    context = audio;
+    dress(made);
+    element.addEventListener('update', () => {
+      if (wasPlaying && !playing()) marked = false;
+      wasPlaying = playing();
+      onChange();
+    });
+    mirror = made;
+  } finally {
+    window.removeEventListener('mousedown', hold, true);
+  }
+}
+
+/** Waits until the functions of Strudel's language are there. */
+async function functions() {
+  for (const end = Date.now() + 30_000; !scope.registerSoundfonts; await later(40)) {
+    if (Date.now() > end) throw new Error('the language did not load');
+  }
+}
+
+/** The editor in the look of this page; the rest is in the page's own styles. */
+function dress(made: Mirror) {
+  made.root.removeAttribute('style');
+  made.root.className = 'pen';
+  made.editor.scrollDOM.style.fontFamily = '';
+  made.reconfigureExtension('theme', 'whitescreen');
+  made.reconfigureExtension('isLineNumbersDisplayed', false);
+  made.reconfigureExtension('isLineWrappingEnabled', true);
+  made.reconfigureExtension('isFlashEnabled', false);
+}
+
+/** Puts the editor into this box: the sheet, or the big window. */
+export function standIn(box: Element) {
+  if (!mirror || mirror.root.parentElement === box) return; // moving it would take the cursor away
+  box.append(mirror.root);
+  mirror.editor.requestMeasure();
+}
+
+export function write(code: string) {
+  if (!mirror || mirror.code === code) return;
+  stop();
+  mirror.setCode(code);
+  mirror.editor.scrollDOM.scrollTop = 0;
+}
+
+/** What is wrong with the code, in Strudel's words; null when it can be played. */
+function fault(): string | null {
+  const { error } = mirror!.repl.state;
+  if (!error) return null;
+  return String((error as { message?: unknown }).message ?? error);
+}
+
+/** Reads the code without a sound. While music plays, the new code takes over at once. */
+export async function read(): Promise<Reading | { fault: string }> {
+  const { repl, code } = mirror!;
+  if (!code.trim()) return { fault: 'There is no code.' };
+  await repl.evaluate(code, false);
+  const wrong = fault();
+  const { pattern } = repl.state;
+  if (wrong || !pattern) return { fault: wrong ?? 'This code plays nothing.' };
+  events = pattern.queryArc(0, LONGEST).filter((hap) => hap.whole)
+    .map((hap) => ({ hap, from: Number(hap.whole!.begin), to: Number(hap.whole!.end) }));
+  lit = '';
+  marked = true;
+  return { code, pattern, cps: repl.scheduler.cps };
+}
+
+/**
+ * Fetches the sounds the code needs. Strudel does that only when a note is due,
+ * and then the first notes are missing.
+ */
+export async function fetchSounds(limitMs = 6000) {
+  const limit = later(limitMs);
+  await Promise.race([sounds, limit]);
+  const asked = new Map<string, Promise<unknown>>();
+  for (const { hap } of events) {
+    const value = hap.value as { s?: string; bank?: string; n?: unknown; note?: unknown } | null;
+    if (typeof value?.s !== 'string') continue;
+    const s = value.bank ? `${value.bank}_${value.s}` : value.s;
+    const key = `${s} ${value.n} ${value.note}`;
+    const sound = scope.getSound(s);
+    if (asked.has(key) || asked.size > 99 || !sound || !['sample', 'soundfont'].includes(sound.data?.type ?? '')) continue;
+    // A note that is connected to nothing: it loads what it needs and stays silent.
+    asked.set(key, sound.onTrigger(context!.currentTime, { ...value, s, duration: 0.01 }, () => {})
+      .then((note) => note?.stop?.(context!.currentTime)));
+  }
+  await Promise.race([Promise.allSettled(asked.values()), limit]);
+}
+
+/** Plays the code as it stands there, from this cycle on. Resolves with what is wrong with it, or null. */
+export async function play(from = 0): Promise<string | null> {
+  if (!mirror) return 'The editor is not there yet.';
+  // Strudel always begins where its clock stopped last, and that is 0 after every stop.
+  if (!playing()) mirror.repl.scheduler.lastEnd = from;
+  await mirror.repl.evaluate(mirror.code || '//', true);
+  return fault();
+}
+
+export function stop() {
+  if (mirror && playing()) void mirror.stop();
+}
+
+/** The place of the music one hears now, in cycles; null while the code does not play. */
+export function position(): number | null {
+  if (!mirror || !playing()) return null;
+  const { scheduler } = mirror.repl;
+  // Strudel's clock runs 50 ms ahead of its notes, and the loudspeaker is late.
+  const late = 0.05 + Math.min(0.25, context!.outputLatency || context!.baseLatency || 0);
+  return Math.max(0, scheduler.now() - late * scheduler.cps);
+}
+
+/** Lights up what the code says at this cycle, while something else plays it. Null: nothing. */
+export function light(cycle: number | null) {
+  if (!mirror || playing()) return;
+  if (cycle !== null && !marked) {
+    marked = true;
+    void read();
+  }
+  const now = cycle === null ? [] : events.filter((e) => e.from <= cycle && cycle < e.to);
+  const key = now.map((e) => events.indexOf(e)).join();
+  if (key === lit) return;
+  lit = key;
+  mirror.highlight(now.map((e) => e.hap), cycle ?? 0);
+}
+
+// ---------------------------------------------------------------- the text moves with the music
+
+let byHand = -Infinity;
+for (const kind of ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const) {
+  addEventListener(kind, (e) => {
+    if (mirror?.root.contains(e.target as Node)) byHand = performance.now();
+  }, { passive: true, capture: true });
+}
+
+/** Scrolls the text so that this place can be seen, unless a hand has just moved it. */
+export function reveal(at: number, calm: boolean) {
+  if (!mirror || performance.now() - byHand < 4200) return;
+  const { editor } = mirror;
+  const place = editor.coordsAtPos(Math.min(at, editor.state.doc.length));
+  if (!place) return;
+  const box = editor.scrollDOM;
+  const frame = box.getBoundingClientRect();
+  const edge = Math.min(30, frame.height / 5);
+  if (place.top >= frame.top + edge / 2 && place.bottom <= frame.bottom - edge) return;
+  box.scrollBy({ top: place.top - frame.top - frame.height * 0.36, behavior: calm ? 'auto' : 'smooth' });
+}

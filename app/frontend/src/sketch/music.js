@@ -10,6 +10,7 @@ export const tail = 2.618;   // seconds until the light of the last note has gon
 const looks = new Map();
 
 // A song the way Strudel plays its code. from: the name of an example, or a score (SPEC.md). fast, back, synth: the three small changes a visitor can make to the code.
+// look: the drawing, when it is already chosen. The recording and the code of one result share it, although their notes are not quite the same.
 export function song(from, { fast = false, back = false, synth = false, rounds } = {}) {
   const c = typeof from === 'string' ? SONGS[from] : from, id = typeof from === 'string' ? from : c.id ?? c.title, n = rounds ?? c.rounds, one = c.bars * c.beat, sec = 60 / (c.bpm * (fast ? 1.5 : 1)), list = [];
   for (let r = 0; r < n; r++) for (const [i, [s, l, p, v, lead, , ...spots]] of c.notes.entries()) {
@@ -22,7 +23,7 @@ export function song(from, { fast = false, back = false, synth = false, rounds }
   for (const l of [tones, list.filter((x) => x.p < 0)]) { let at = -9, soft = 1; for (const x of l) { if (x.t - at > .03) { soft = clamp((x.t - at) / .42, .14, 1); at = x.t; } x.soft = soft; } }
   // in a chord of five notes and more the inner voices shine less: otherwise the whole drawing glitters, and nobody sees the line of the melody
   for (let i = 0, j; i < tones.length; i = j) { j = i; while (j < tones.length && tones[j].t - tones[i].t < .03) j++; for (let k = i; k < j; k++) tones[k].glow = j - i < 5 || k === i || k === j - 1 ? 1 : .21; }
-  const ps = tones.map((x) => x.p), key = c.notes.length + id; if (!looks.has(key)) looks.set(key, { ...look(c), id: key });      // a small change to the code changes the movement, not the figure
+  const ps = tones.map((x) => x.p), key = c.notes.length + id; if (c.look) looks.set(key, c.look); else if (!looks.has(key)) looks.set(key, { ...look(c), id: key });      // a small change to the code changes the movement, not the figure
   // one movement lasts about two seconds: half a bar, a bar, or several short ones
   const steps = [c.beat / 2, c.beat, c.beat * 2, c.beat * 4].filter((x) => x >= 1.5 && Math.abs(one / x - Math.round(one / x)) < .01), step = steps.sort((a, b) => Math.abs(Math.log(a * sec / 2.3)) - Math.abs(Math.log(b * sec / 2.3)))[0] ?? c.beat, beaten = tones.length < list.length;
   // the second part of the drawing: the second half of a long loop, or every second round of a short one
