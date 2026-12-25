@@ -1,4 +1,4 @@
-// For the runs of the paper page (/sketch.html): short names for what the steps
+// For the runs of the start page: short names for what the steps
 // ask, and the drawing in its smallest form, so that a machine without a
 // graphics chip has time left for the page.
 window.paper = {

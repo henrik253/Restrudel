@@ -1,4 +1,4 @@
-// main.js: the start of the test page for the new look (sketch.html).
+// main.js: the script of the start page (index.html), the one on paper.
 // The order matters. songs.js fills the row of examples, so the buttons exist when page.js
 // starts looking for them; with-server.ts says who turns a song into code; page.js is the
 // page itself and begins to draw as soon as it is evaluated.

@@ -40,7 +40,7 @@ function oneChannel(sound) {
 /** Keeps to the interface in converter.ts. */
 export const listener = {
   about:
-    'This is a test page for the new look. A song you choose stays in this browser: ' +
+    'This page runs without the Restrudel server. A song you choose stays in this browser: ' +
     'a small listener in the page writes down what it hears. The finished site asks a much better one, ' +
     'on the Restrudel server.',
   shortest: 3,

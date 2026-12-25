@@ -8,14 +8,14 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 export default defineConfig({
   plugins: [react()],
   resolve: {
-    // On a machine without a Restrudel server the test page brings its own small
+    // On a machine without a Restrudel server the start page brings its own small
     // listener: scripts/try-the-new-frontend.sh sets ALONE.
     alias: process.env.ALONE ? [{ find: './with-server.ts', replacement: here('src/sketch/alone.js') }] : [],
   },
   build: {
     rollupOptions: {
-      // two pages: the app, and the test page for the new look (src/sketch/, plain JS)
-      input: { main: here('index.html'), sketch: here('sketch.html') },
+      // two pages: the start page (src/sketch/, plain JS), and the earlier one (src/App.tsx, React)
+      input: { main: here('index.html'), classic: here('classic.html') },
     },
   },
   server: {

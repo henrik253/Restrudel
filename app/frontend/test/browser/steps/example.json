@@ -1,5 +1,5 @@
 [
- {"fresh":true,"inject":"examples.js","size":[390,844,2],"mobile":true,"url":"http://localhost:5173/","wait":3000},
+ {"fresh":true,"inject":"examples.js","size":[390,844,2],"mobile":true,"url":"http://localhost:5173/classic.html","wait":3000},
  {"run":"(async()=>{sessionStorage.clear();await new Promise(r=>{const q=indexedDB.deleteDatabase('restrudel');q.onsuccess=r;q.onerror=r;q.onblocked=r;});return 'cleared';})()"},
  {"reload":true,"wait":2500},
  {"until":"document.querySelectorAll('[class*=exampleChip]').length > 1","timeout":40000,"label":"idle page with its examples"},

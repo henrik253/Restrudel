@@ -1,11 +1,11 @@
 #!/bin/sh
-# Starts the test page for the new Restrudel look on your own machine (Mac or Linux).
+# Starts the start page of Restrudel on your own machine (Mac or Linux).
 #
 #   ./scripts/try-the-new-frontend.sh          (or: sh scripts/try-the-new-frontend.sh)
 #   PORT=5200 ./scripts/try-the-new-frontend.sh   if something already uses the port
 #
-# Needs Node 18 or newer, and the internet the first time (npm install, the two fonts,
-# and Strudel's sounds). No server of ours is called and nothing is uploaded: a song you
+# Needs Node 18 or newer, and the internet the first time (npm install, and Strudel's
+# sounds). No server of ours is called and nothing is uploaded: a song you
 # pick stays on your machine, and a small listener in the page writes its code (ALONE=1).
 # The real model does that only where the Restrudel server runs. Stop it with Ctrl+C.
 set -eu
@@ -37,7 +37,7 @@ trap 'kill "$server" 2>/dev/null || true' INT TERM EXIT
 
 # wait until our own page answers: the marker makes sure it is ours and not another server
 tries=0
-until node -e 'fetch("http://127.0.0.1:"+process.argv[1]+"/sketch.html").then(r=>r.text()).then(t=>process.exit(t.includes("src/sketch/main.js")?0:1)).catch(()=>process.exit(1))' "$port" 2>/dev/null; do
+until node -e 'fetch("http://127.0.0.1:"+process.argv[1]+"/").then(r=>r.text()).then(t=>process.exit(t.includes("src/sketch/main.js")?0:1)).catch(()=>process.exit(1))' "$port" 2>/dev/null; do
   tries=$((tries + 1))
   if ! kill -0 "$server" 2>/dev/null || [ "$tries" -ge 90 ]; then
     echo "The page did not start. Try another port:  PORT=5200 $0"
@@ -47,11 +47,11 @@ until node -e 'fetch("http://127.0.0.1:"+process.argv[1]+"/sketch.html").then(r=
 done
 
 echo
-echo "  Open this:  http://localhost:$port/sketch.html"
+echo "  Open this:  http://localhost:$port/"
 echo
 echo "  Choose a song of your own, mark a part and turn it into code, or play an example."
 echo "  Here a small listener in the page writes the code, and it misses many notes."
-echo "  The real model does it on the website, after the next deploy."
+echo "  The real model does it on the website."
 echo
 
 wait "$server"

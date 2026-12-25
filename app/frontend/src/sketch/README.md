@@ -1,17 +1,20 @@
-# The test page for the new look
+# The start page, on paper
 
-`../../sketch.html` plus these modules are a **second page** next to the app
-(`../../index.html`). It converts songs with the same server and the same rules
-as the app (`../lib/`), in a look of its own. The app does not use anything from
-here.
+`../../index.html` plus these modules are the **start page**. It converts songs
+with the same server and the same rules (`../lib/`) as the earlier page, the React
+app in `../App.tsx`, which is still there at `/classic.html`. The earlier page does
+not use anything from here.
 
 Two ways to open it:
 
-- `scripts/try-the-new-frontend.sh`, then `http://localhost:5173/sketch.html`.
+- `scripts/try-the-new-frontend.sh`, then `http://localhost:5173/`.
   No server is needed: a small listener in the page writes the code of your own
   song (`ALONE=1`). It misses many notes.
 - With a backend on port 8787 (see `app/README.md`): `npm run dev`, same address.
-  After a deploy it is at `/sketch.html` on the website; no page links to it.
+
+On the website it is at `/`. Until December 2026 it was a test page at
+`/sketch.html`; that address leads here too, because the server answers every
+address it does not know with this page.
 
 ## What it does
 
@@ -93,9 +96,9 @@ is being converted or the "Strudel editor" button is pressed. The tests are in
 
 - Fonts **Gidole** (Andreas Larsen / The Gidole Project Authors) and
   **Share Tech Mono** (Carrois Apostrophe, Ralph du Carrois), both under the
-  SIL Open Font License 1.1, loaded from Google Fonts
-  (`fonts.google.com/specimen/Gidole`, `fonts.google.com/specimen/Share+Tech+Mono`).
-  The page falls back to system fonts without the internet.
+  SIL Open Font License 1.1. They are part of the site (`fonts.css`, packages
+  `@fontsource/gidole` and `@fontsource/share-tech-mono`), so opening the page asks
+  no other server for anything.
 - The code of the four classical examples was written by hand and compared note
   by note with these editions of the **Mutopia Project**. All four are marked
   "Public Domain" there (looked up on 2026-12-24):
@@ -104,7 +107,7 @@ is being converted or the "Strudel editor" button is pressed. The tests are in
   - Rondo alla Turca: [no. 108](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108), typeset by Rune Zedeler and Chris Sawer
   - Gymnopédie No. 1: [no. 37](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37), typeset by Evin Robertson from the Dover edition
 - *Open Window* is our own. The sound of the examples is made in the browser.
-- "Take a sample recording" takes the recordings that today's page offers as well:
+- "Take a sample recording" takes the recordings that the earlier page offers as well:
   [`public/examples`](../../public/examples/README.md) says where they come from.
   Without them (a page that may not load anything) the browser makes one itself.
 - `@strudel/repl` — Strudel, AGPL-3.0, already a dependency of this app.
@@ -121,8 +124,10 @@ the other way round.
   before and after it.
 - `../../public/sketch/thumbs.webp` holds the small figures of the examples.
   Make it again when the figures change.
+- `../../public/card.jpg` is what others see when somebody sends the address: this
+  page at 1200 x 630 while Für Elise plays on the whole sheet, with a slip of paper
+  for the name. `icon.svg`, and `icon.png` for the home screen of a phone, are a
+  flower with seven petals.
 - The files are formatted with Prettier; the settings are in
   `../../.prettierrc.json`. In `app/frontend`:
-  `npx prettier@3 --write sketch.html "src/sketch/*.{js,ts,css}"`.
-- `/sketch.html` is part of the build, so a deploy puts it online. No page links
-  to it.
+  `npx prettier@3 --write index.html "src/sketch/*.{js,ts,css}"`.
