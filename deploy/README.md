@@ -67,6 +67,25 @@ are never logged; a restart sets them to zero.
   (Cloudflare, for example), change `visitorOf` in `src/limits.mjs` too: it would
   take all visitors for one.
 
+## Who may open a socket
+
+Only the page this server serves itself may open a socket on `/ws` or upload a
+track to `/api/upload`. A page from any other origin is refused with **403**
+(`src/lib/origin.mjs`), so the GPU budget stays ours. Three things follow for a
+deploy:
+
+- **Caddy must pass the public address of the request through to the backend** —
+  it does by default. A proxy that rewrites it to `127.0.0.1:8787` would refuse
+  every visitor instead; every refusal is logged.
+- `ALLOWED_ORIGINS` is the list of *other* origins that may talk to the backend.
+  On a real server it is **empty by default**: the development addresses that
+  `npm run dev` needs are added only while the backend is not in production.
+  Production means `NODE_ENV=production` — `restrudel-backend.service` sets it —
+  or `PRODUCTION=1` in `app/backend/.env` for a backend started some other way.
+  Set `ALLOWED_ORIGINS` only to add a second site of your own.
+- Requests that name no page at all stay allowed: `curl`, the health check and
+  the tests are programs, and a browser always names the page it came from.
+
 ## Operations
 
 | what | how |

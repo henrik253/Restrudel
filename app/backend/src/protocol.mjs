@@ -49,10 +49,16 @@ export const ERR = {
   UPLOAD_NOT_FOUND: 'upload_not_found',
   UNSUPPORTED_MEDIA: 'unsupported_media',
   JOB_BUSY: 'job_busy',
+  FORBIDDEN_ORIGIN: 'forbidden_origin', // another website tried to use us (HTTP only)
   RATE_LIMITED: 'rate_limited', // too often: this visitor, or everybody together
   SERVER_BUSY: 'server_busy', // too much at once
+  // Kept for older pages: a 0.9.0-beta client knows this one and not the three
+  // below. New code names the fault instead of the layer that noticed it.
   TRANSCRIBER_FAILED: 'transcriber_failed',
   TRANSCRIBER_UNAVAILABLE: 'transcriber_unavailable',
+  GPU_TIMEOUT: 'gpu_timeout', // the GPU answered too late, or not at all
+  GPU_FAILED: 'gpu_failed', // the GPU answered, and the answer is a failure
+  NOTHING_HEARD: 'nothing_heard', // the model heard no notes in this selection
   LLM_FAILED: 'llm_failed',
   VALIDATION_EXHAUSTED: 'validation_exhausted',
   CODEGEN_FAILED: 'codegen_failed',

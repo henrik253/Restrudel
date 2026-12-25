@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { generateCode, normalizeMode } from './codegen/index.mjs';
 import { cutToWav } from './lib/audio.mjs';
 import { estimateBpm } from './lib/tempo.mjs';
-import { DEFAULT_MODEL_CHOICE, MODEL_CHOICES } from './protocol.mjs';
+import { DEFAULT_MODEL_CHOICE, ERR, MODEL_CHOICES } from './protocol.mjs';
 
 const normalizeModel = (m) => (MODEL_CHOICES.includes(m) ? m : DEFAULT_MODEL_CHOICE);
 
@@ -146,7 +146,10 @@ export class JobManager extends EventEmitter {
     if (!job.events?.length) {
       throw Object.assign(
         new Error('nothing transcribable in this selection — try a clearer or longer snippet'),
-        { code: 'transcriber_failed' },
+        // Not a failure of the transcriber: it ran and heard nothing. The
+        // message stays a full sentence, so a page that predates the code
+        // still has something to show.
+        { code: ERR.NOTHING_HEARD },
       );
     }
     await this.#generate(job);

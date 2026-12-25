@@ -10,6 +10,8 @@ import { RequestLimits, visitorOf } from './limits.mjs';
 import { createLlmClient } from './llm/client.mjs';
 import { validateStrudel } from './llm/validate.mjs';
 import { createLogger } from './lib/log.mjs';
+import { originAllowed } from './lib/origin.mjs';
+import { ERR } from './protocol.mjs';
 import { createTranscriber } from './transcribe/index.mjs';
 import { UploadStore } from './uploads.mjs';
 
@@ -72,20 +74,45 @@ export function createApp(config) {
     return { code: 'server_busy', message: 'Too many uploads right now. Try again in a minute.', retryAfterSec: 60 };
   }
 
+  /** Who is asking, and may they? @see lib/origin.mjs */
+  const allowed = (req) => originAllowed(req.headers.origin, req.headers.host, config.allowedOrigins);
+
+  /**
+   * CORS for a caller we accept. A request without an Origin is not a browser,
+   * so there is nothing to grant and `*` stays — the header only ever matters
+   * inside a browser. An Origin we accept is echoed back, never `*`: `*` would
+   * hand the endpoint to every page on the web.
+   */
+  const corsFor = (req) => {
+    if (!req.headers.origin) return { 'access-control-allow-origin': '*' };
+    // A refused page does not even get to read the refusal.
+    return allowed(req)
+      ? { 'access-control-allow-origin': req.headers.origin, vary: 'origin' }
+      : { vary: 'origin' };
+  };
+
   const server = createServer((req, res) => {
     const json = (status, body, headers = {}) => {
       res.writeHead(status, {
         ...headers,
         'content-type': 'application/json',
         // The SPA is served from a different origin in dev (Vite).
-        'access-control-allow-origin': '*',
+        ...corsFor(req),
       });
       res.end(JSON.stringify(body));
     };
 
+    if (!allowed(req)) {
+      log.warn(`refused ${req.method} ${req.url} from origin ${req.headers.origin}`);
+      return json(403, {
+        code: ERR.FORBIDDEN_ORIGIN,
+        message: 'this page is not allowed to use this server',
+      });
+    }
+
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
-        'access-control-allow-origin': '*',
+        ...corsFor(req),
         'access-control-allow-methods': 'POST, GET, OPTIONS',
         'access-control-allow-headers': 'content-type, x-filename',
       });
@@ -151,8 +178,24 @@ export function createApp(config) {
     res.end('not found');
   });
 
-  const wss = new WebSocketServer({ server, path: '/ws', maxPayload: config.limits.maxPayloadBytes });
+  // The handshake is done by hand (`noServer`) so a page we do not accept is
+  // answered with a plain 403 instead of an opened socket: a WebSocket upgrade
+  // has no CORS preflight, so this check is the only thing between another
+  // website and our GPU budget.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: config.limits.maxPayloadBytes });
   wss.on('connection', createConnectionHandler({ config, jobManager, uploads, limits, log: log.child('ws') }));
+
+  server.on('upgrade', (req, socket, head) => {
+    const path = (req.url ?? '').split('?')[0];
+    const refuse = (status, reason) => {
+      log.warn(`refused a socket on ${path} from origin ${req.headers.origin ?? '(none)'}: ${reason}`);
+      socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+      socket.destroy();
+    };
+    if (path !== '/ws') return refuse('404 Not Found', 'unknown path');
+    if (!allowed(req)) return refuse('403 Forbidden', 'origin does not match host');
+    wss.handleUpgrade(req, socket, head, (ws) => wss.emit('connection', ws, req));
+  });
 
   const close = () => {
     jobManager.close();
