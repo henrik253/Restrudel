@@ -830,8 +830,9 @@ Work packages, in dependency order:
   - [x] **When an answer is kept:** only the marked part, only when nothing else
         was changed, only when the conversion went well and the language model did
         its part. One answer per example, in a second version of the database;
-        it goes when the recording, the part or the list changes. Both pages say
-        that this part was converted before.
+        it goes when there is another recording or part, or when the example is off
+        the list; a missing file or a mistake in the list takes none away. Both
+        pages say that this part was converted before.
   - [x] **`npm run examples`** has every example converted, and again when the
         checkpoint, the language model or the converter is a new one.
         `setup_server.sh` calls it at the end of a deploy; what fails there is a
@@ -864,18 +865,33 @@ Work packages, in dependency order:
         0.21 → 0.46 stands, but both values are probably too low. Next, in a pull
         request of its own: the renderer reports what it left out and ends with an
         error, the pipeline drops those labels, render again, measure again.
-  - [x] Measured in the browser, from the press to the code (phone size, a fake GPU
-        with which a conversion takes about 20 s): today's page 25 s the first
-        time and 0.7 s from then on, the paper page 27 s and then 0.2 to 0.6 s
-        until the code stands in the page (6 of 7 measurements; once 1.0 s, right
-        after a build). How fast a phone draws the paper page then is not known:
-        the test browser has no graphics chip.
-  - [x] Proof: 209 server tests, 136 page tests, and two browser runs
-        (`example`, `paper-example`): the first time through the fake GPU, the
-        second time in less than a second while the GPU is broken, the same code
-        after a reload, and no upload in any of it. The other 22 runs choose a
-        file of their own now, and pass. 34 deliberate faults in the new code: a
-        test noticed each of them.
+  - [x] **Measured like a new visitor:** a new page every time, the built files,
+        compression, a line of 9 Mbit/s with 60 ms, phone size, 23 visits. From the
+        press on the button:
+
+        | | the code is in the page | and drawn |
+        |---|---|---|
+        | today's page, after 2.5 s of looking at the song | 0.2 to 0.4 s | 0.3 to 0.6 s |
+        | today's page, pressed as early as possible | 0.8 to 1.4 s | 1.0 to 1.5 s |
+        | paper page | 0.2 to 1.0 s, once 3.5 s | 1.3 to 6.3 s |
+
+        The first conversion of an example takes 21 to 23 s on today's page and 27 s on
+        the paper page in the two test runs below, about 16 s of it waits that the test
+        builds in (8 s of cutting, 8 s of a fake GPU). The test browser has no graphics
+        chip, and the paper page needs one to draw quickly (in other runs up to 8 s); a
+        real phone was not measured. Today's page loads Strudel's editor as soon as a
+        song is picked. When it did so after the press, a new visitor waited 1.1 to
+        2.3 s. The price: the button of an example works about 1.1 s after the tap on
+        it, 0.2 s later than before.
+  - [x] **Nobody converts a part by mistake:** "Transform selection" waits until the
+        waveform is there. Before, a quick press after a reload took the first ten
+        seconds instead of the marked part.
+  - [x] Proof: 213 server tests (the last full run on Node 26.15.1; the deploy script
+        installs Node 26), 138 page tests, and two browser runs (`example`,
+        `paper-example`): the first time through the fake GPU, the second time in less
+        than a second while the GPU is broken, the same code after a reload, and no
+        upload in any of it. The other 22 runs choose a file of their own now, and
+        pass. 45 deliberate faults in the new code: a test noticed each of them.
   - [ ] Not tested here: the real GPU endpoint. **Nobody has seen the real
         converter's answer to these two recordings yet**: after the deploy, open
         both examples and look at the code.
