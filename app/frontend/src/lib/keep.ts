@@ -13,15 +13,22 @@
 //
 // Both are dropped by forgetAll() ("Replace file") and by age — KEEP_TTL_MS
 // matches the hour the server keeps an upload, so a restored song can still be
-// cut server-side.
+// cut server-side. "By age" means all three of these, which is what the footer
+// line on the page promises:
+//   * forgetWhenStale() deletes them the moment the hour is up while the page
+//     is open (and re-checks when the phone comes back, because a suspended tab
+//     does not run its timers);
+//   * a stale record is deleted when it is read, so the next visit clears it;
+//   * nothing is ever sent anywhere, so "deleted" means gone from this device.
+// A tab that is closed before the hour is up keeps the bytes until the next
+// visit: pagehide cannot tell a reload from a close, and deleting there would
+// break the one feature this file exists for.
 
 /** How long a kept song and job stay usable. The server's upload TTL. */
 export const KEEP_TTL_MS = 60 * 60 * 1000;
 
 export interface KeptJob {
   jobId: string;
-  /** The upload the job was cut from, when it had one. */
-  uploadId: string | null;
   savedAt: number;
 }
 
@@ -47,6 +54,80 @@ export function isFresh(savedAt: unknown, now = Date.now(), ttlMs = KEEP_TTL_MS)
   return savedAt <= now && now - savedAt < ttlMs;
 }
 
+/**
+ * How long until this kept thing is too old — 0 when it already is (or when
+ * savedAt is nonsense, which also means "delete it now").
+ */
+export function msUntilStale(savedAt: unknown, now = Date.now(), ttlMs = KEEP_TTL_MS): number {
+  if (!isFresh(savedAt, now, ttlMs)) return 0;
+  return (savedAt as number) + ttlMs - now;
+}
+
+export interface ForgetTimer {
+  /** Stop waiting (the song left for another reason). */
+  stop: () => void;
+}
+
+interface TimerDeps {
+  now?: () => number;
+  setTimer?: (fn: () => void, ms: number) => unknown;
+  clearTimer?: (handle: unknown) => void;
+  forget?: () => unknown;
+  /** Where "is the page back?" is listened for; omitted in tests. */
+  doc?: { addEventListener: Document['addEventListener']; removeEventListener: Document['removeEventListener']; visibilityState: string } | null;
+}
+
+/**
+ * Keep the promise on the page: delete the song and the job the moment the hour
+ * is up. A timer alone is not enough — a locked phone suspends timers, so the
+ * age is checked again whenever the page becomes visible, and a timer that
+ * fires late deletes immediately. `forget` is called at most once.
+ */
+export function forgetWhenStale(savedAt: number, deps: TimerDeps = {}): ForgetTimer {
+  const {
+    now = Date.now,
+    setTimer = (fn: () => void, ms: number) => setTimeout(fn, ms),
+    clearTimer = (h: unknown) => clearTimeout(h as number),
+    forget = forgetAll,
+    doc = typeof document === 'undefined' ? null : document,
+  } = deps;
+
+  let handle: unknown = null;
+  let done = false;
+
+  const stop = () => {
+    if (handle !== null) clearTimer(handle);
+    handle = null;
+    doc?.removeEventListener('visibilitychange', onVisible);
+  };
+
+  function fire() {
+    if (done) return;
+    done = true;
+    stop();
+    void forget();
+  }
+
+  function arm() {
+    if (done) return;
+    if (handle !== null) clearTimer(handle);
+    const left = msUntilStale(savedAt, now());
+    if (left <= 0) {
+      fire();
+      return;
+    }
+    handle = setTimer(arm, left);
+  }
+
+  function onVisible() {
+    if (doc?.visibilityState === 'visible') arm();
+  }
+
+  doc?.addEventListener('visibilitychange', onVisible);
+  arm();
+  return { stop: () => { done = true; stop(); } };
+}
+
 /** sessionStorage, or null where it is blocked (private mode throws on access). */
 function session(): Storage | null {
   try {
@@ -57,14 +138,11 @@ function session(): Storage | null {
 }
 
 /** Remember the running job. Called the moment the server accepts it. */
-export function rememberJob(job: { jobId: string; uploadId?: string | null }): void {
+export function rememberJob(job: { jobId: string }): void {
   const store = session();
   if (!store || !job.jobId) return;
   try {
-    store.setItem(
-      JOB_KEY,
-      JSON.stringify({ jobId: job.jobId, uploadId: job.uploadId ?? null, savedAt: Date.now() }),
-    );
+    store.setItem(JOB_KEY, JSON.stringify({ jobId: job.jobId, savedAt: Date.now() }));
   } catch {
     // storage full or blocked — the job simply will not survive a reload
   }
@@ -88,7 +166,7 @@ export function rememberedJob(now = Date.now()): KeptJob | null {
       forgetJob();
       return null;
     }
-    return { jobId: kept.jobId, uploadId: kept.uploadId ?? null, savedAt: kept.savedAt as number };
+    return { jobId: kept.jobId, savedAt: kept.savedAt as number };
   } catch {
     forgetJob();
     return null;

@@ -6,7 +6,7 @@ import { useCallback, useEffect, useReducer, useRef } from 'react';
 import type { CodegenMode, JobCreateHeader, ModelChoice } from '../protocol';
 import { encodeJobCreate } from '../protocol';
 import { ReconnectingSocket, wsUrl } from '../lib/ws';
-import { initialJobState, jobReducer, type JobState } from '../lib/jobstate';
+import { initialJobState, jobReducer, keepEffect, type JobState } from '../lib/jobstate';
 import { forgetJob, rememberJob, rememberedJob } from '../lib/keep';
 
 export type { JobState } from '../lib/jobstate';
@@ -16,14 +16,20 @@ export function useJob() {
   const socketRef = useRef<ReconnectingSocket | null>(null);
   const jobIdRef = useRef<string | null>(null);
   jobIdRef.current = state.jobId;
+  // The same two things the reducer guards with, for the decision below.
+  const pendingRef = useRef<string | null>(null);
+  pendingRef.current = state.pendingRequestId;
 
   useEffect(() => {
     const socket = new ReconnectingSocket(wsUrl());
     socket.onMessage = (msg) => {
-      // Remembering happens here, not in the reducer: the reducer stays pure.
-      if (msg.type === 'job.accepted') rememberJob({ jobId: msg.jobId });
-      // A failed, refused or cancelled job is not worth coming back to.
-      if (msg.type === 'job.error' && (!msg.jobId || msg.jobId === jobIdRef.current)) forgetJob();
+      // Writing down happens here, not in the reducer: the reducer stays pure.
+      // What to write down is decided by the same module, from the same state,
+      // so the note for the next reload can never name a job the screen has
+      // already let go of (a job.accepted of the previous song, for instance).
+      const effect = keepEffect(msg, { jobId: jobIdRef.current, pendingRequestId: pendingRef.current });
+      if (effect.kind === 'remember') rememberJob({ jobId: effect.jobId });
+      if (effect.kind === 'forget') forgetJob();
       dispatch({ kind: 'server', msg });
     };
     socket.onState = (s) => dispatch({ kind: 'connection', state: s });

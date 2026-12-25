@@ -5,10 +5,15 @@
 //
 // A locked phone is the hard case. The browser suspends the tab, the socket
 // dies without an onclose that we can act on, and the page comes back looking
-// connected while nothing arrives. Three things catch that:
+// connected while nothing arrives. Four things catch that:
 //   * a ping every 25 s, with a pong expected — silence means the socket is dead;
 //   * 'visibilitychange': the moment the phone is unlocked, check the socket;
+//   * 'pageshow': the same for a page restored from the back/forward cache;
 //   * 'online': a connection is back, so try again now instead of after backoff.
+//
+// All four are tested twice over: in Node against a fake socket
+// (test/ws.test.ts) and in a real browser that is frozen and woken again
+// (test/browser/, steps/locked-phone.json).
 import type { ServerMsg } from '../protocol';
 import type { ConnectionState } from './jobstate';
 
@@ -19,6 +24,16 @@ const PING_EVERY_MS = 25_000;
 /** No pong in this long and we treat the socket as dead. */
 const PONG_WITHIN_MS = 10_000;
 
+export interface SocketDeps {
+  pingEveryMs?: number;
+  pongWithinMs?: number;
+  /**
+   * How a socket is opened. The seam the tests use: a fake socket plus fake
+   * `document`/`window` is enough to drive a locked phone in Node.
+   */
+  open?: (url: string) => WebSocket;
+}
+
 export class ReconnectingSocket {
   private ws: WebSocket | null = null;
   private backoffMs = 500;
@@ -27,13 +42,25 @@ export class ReconnectingSocket {
   private reconnectTimer: number | undefined;
   private pingTimer: number | undefined;
   private pongTimer: number | undefined;
+  private readonly pingEveryMs: number;
+  private readonly pongWithinMs: number;
+  private readonly open: (url: string) => WebSocket;
 
   onMessage: (msg: ServerMsg) => void = () => {};
   onState: (state: ConnectionState) => void = () => {};
   /** Called on every established connection, the first one included. */
   onOpen: (isReconnect: boolean) => void = () => {};
 
-  constructor(private url: string, private readonly pingEveryMs = PING_EVERY_MS) {}
+  // Plain fields, not parameter properties: Node strips the types of this file
+  // when the tests import it, and strip-only mode cannot do those.
+  private readonly url: string;
+
+  constructor(url: string, deps: SocketDeps = {}) {
+    this.url = url;
+    this.pingEveryMs = deps.pingEveryMs ?? PING_EVERY_MS;
+    this.pongWithinMs = deps.pongWithinMs ?? PONG_WITHIN_MS;
+    this.open = deps.open ?? ((url: string) => new WebSocket(url));
+  }
 
   connect() {
     if (this.closed) return;
@@ -41,7 +68,7 @@ export class ReconnectingSocket {
     this.onState('connecting');
     let ws: WebSocket;
     try {
-      ws = new WebSocket(this.url);
+      ws = this.open(this.url);
     } catch {
       this.scheduleReconnect();
       return;
@@ -89,7 +116,7 @@ export class ReconnectingSocket {
    */
   revive() {
     if (this.closed || this.ws) return;
-    window.clearTimeout(this.reconnectTimer);
+    clearTimeout(this.reconnectTimer);
     this.backoffMs = 500;
     this.connect();
   }
@@ -121,7 +148,7 @@ export class ReconnectingSocket {
 
   close() {
     this.closed = true;
-    window.clearTimeout(this.reconnectTimer);
+    clearTimeout(this.reconnectTimer);
     this.stopPinging();
     this.unlistenFromDevice();
     this.ws?.close();
@@ -129,15 +156,15 @@ export class ReconnectingSocket {
   }
 
   private scheduleReconnect() {
-    window.clearTimeout(this.reconnectTimer);
-    this.reconnectTimer = window.setTimeout(() => this.connect(), this.backoffMs);
+    clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = setTimeout(() => this.connect(), this.backoffMs);
     this.backoffMs = Math.min(this.backoffMs * 2, 8000);
   }
 
   private ping() {
     if (!this.send({ type: 'ping' })) return;
     if (this.pongTimer !== undefined) return; // one timeout at a time
-    this.pongTimer = window.setTimeout(() => {
+    this.pongTimer = setTimeout(() => {
       this.pongTimer = undefined;
       // Dead: close it ourselves so onclose starts the reconnect.
       const ws = this.ws;
@@ -151,22 +178,22 @@ export class ReconnectingSocket {
       }
       this.onState('closed');
       this.scheduleReconnect();
-    }, PONG_WITHIN_MS);
+    }, this.pongWithinMs);
   }
 
   private startPinging() {
     this.stopPinging();
-    this.pingTimer = window.setInterval(() => this.ping(), this.pingEveryMs);
+    this.pingTimer = setInterval(() => this.ping(), this.pingEveryMs);
   }
 
   private stopPinging() {
-    window.clearInterval(this.pingTimer);
+    clearInterval(this.pingTimer);
     this.pingTimer = undefined;
     this.clearPongTimer();
   }
 
   private clearPongTimer() {
-    window.clearTimeout(this.pongTimer);
+    clearTimeout(this.pongTimer);
     this.pongTimer = undefined;
   }
 
@@ -179,7 +206,7 @@ export class ReconnectingSocket {
   private listening = false;
 
   private listenToDevice() {
-    if (this.listening || typeof document === 'undefined') return;
+    if (this.listening || typeof document === 'undefined' || typeof window === 'undefined') return;
     this.listening = true;
     document.addEventListener('visibilitychange', this.onVisible);
     window.addEventListener('online', this.onOnline);

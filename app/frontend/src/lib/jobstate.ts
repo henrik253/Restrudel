@@ -67,6 +67,35 @@ export function isWorking(state: Pick<JobState, 'status' | 'restoring'>): boolea
   return state.restoring || WORKING.has(state.status);
 }
 
+/**
+ * Does this answer belong to the create we are waiting for? Only a job.accepted
+ * that answers the current request may become the current job — and may be
+ * written down for the next reload. Without the requestId there is nothing to
+ * compare (older servers, and job.subscribe answers), so it counts.
+ */
+export function answersCurrentRequest(requestId: string | undefined, pendingRequestId: string | null): boolean {
+  return !(pendingRequestId && requestId && requestId !== pendingRequestId);
+}
+
+/**
+ * What the socket layer has to write down for this message, so that a reload
+ * subscribes to the right job. The reducer cannot do it (it is pure), and the
+ * hook must not decide it on its own: a job.accepted that arrives after the
+ * visitor has started a second song belongs to the first song, and writing its
+ * id down is exactly the bug this module's guards exist to prevent.
+ */
+export type KeepEffect = { kind: 'remember'; jobId: string } | { kind: 'forget' } | { kind: 'none' };
+
+export function keepEffect(msg: ServerMsg, state: Pick<JobState, 'jobId' | 'pendingRequestId'>): KeepEffect {
+  if (msg.type === 'job.accepted') {
+    if (!answersCurrentRequest(msg.requestId, state.pendingRequestId)) return { kind: 'none' };
+    return { kind: 'remember', jobId: msg.jobId };
+  }
+  // A failed, refused or cancelled job is not worth coming back to.
+  if (msg.type === 'job.error' && (!msg.jobId || msg.jobId === state.jobId)) return { kind: 'forget' };
+  return { kind: 'none' };
+}
+
 export function jobReducer(state: JobState, action: Action): JobState {
   switch (action.kind) {
     case 'connection':
@@ -100,7 +129,7 @@ export function jobReducer(state: JobState, action: Action): JobState {
           return { ...state, hello: msg };
         case 'job.accepted': {
           // Only the request we are waiting for may become the current job.
-          if (state.pendingRequestId && msg.requestId && msg.requestId !== state.pendingRequestId) return state;
+          if (!answersCurrentRequest(msg.requestId, state.pendingRequestId)) return state;
           return {
             ...state,
             jobId: msg.jobId,
@@ -141,7 +170,7 @@ export function jobReducer(state: JobState, action: Action): JobState {
             error: null,
           };
         case 'job.error': {
-          if (msg.requestId && state.pendingRequestId && msg.requestId !== state.pendingRequestId) return state;
+          if (!answersCurrentRequest(msg.requestId, state.pendingRequestId)) return state;
           if (msg.jobId && state.jobId && msg.jobId !== state.jobId) return state;
           // A job we have let go of ("Replace file" cancels it): its last word
           // is not this screen's business any more.

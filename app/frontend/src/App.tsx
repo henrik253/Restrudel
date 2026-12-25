@@ -210,8 +210,9 @@ export default function App() {
 
       <footer className={styles.footer}>
         <span>
-          This song stays in this browser for an hour, so a reload or a locked phone keeps your
-          conversion; “Replace file” deletes it right away.
+          Your song is stored in this browser for up to an hour, so a reload or a locked phone keeps
+          your conversion. The stored copy is then deleted — at the latest the next time you open
+          this page; “Replace file” deletes it right away.
         </span>
       </footer>
     </main>

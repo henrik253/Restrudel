@@ -1,0 +1,218 @@
+// drive.mjs NAME steps/FILE.json — drives the real page in a headless Chrome
+// over the DevTools protocol, so the claims about a reload and a locked phone
+// can be checked instead of believed. See README.md.
+//
+// Steps (one object each, in order):
+//   {size:[w,h,dpr], mobile, url, wait}   open / resize
+//   {net:{upload:bytesPerSec}}            throttle the uplink (slow upload)
+//   {net:{offline:true}}                  pull the network
+//   {hide:true}                           lock the phone: the page is hidden
+//                                         and frozen, its timers stop
+//   {show:true, wait}                     unlock it again
+//   {tap:"css selector"}                  a real click
+//   {run:"js"}                            evaluate in the page
+//   {until:"js", timeout, label, soft}    poll every 100 ms until truthy
+//   {read:"label"}                        write stage/job/upload/text into the log
+//   {reload:true}                         Page.reload, like the visitor's reload
+//   {save:"name.jpg"}                     screenshot into <out>/img/
+// Everything read, plus every console message, lands in <out>/NAME.json.
+//
+// Environment: CHROME_BIN (default: google-chrome), OUT_DIR (default: ./out
+// next to this file), CHROME_FLAGS (extra flags, space separated), BASE_URL
+// (send the steps at another server, e.g. the built files on :4173).
+import { spawn } from 'node:child_process';
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+const [, , name, file] = process.argv;
+if (!name || !file) {
+  console.error('usage: drive.mjs NAME steps/FILE.json');
+  process.exit(2);
+}
+const here = new URL('.', import.meta.url).pathname;
+const out = resolve(process.env.OUT_DIR ?? join(here, 'out'));
+mkdirSync(join(out, 'img'), { recursive: true });
+const profile = join(out, 'profile');
+mkdirSync(profile, { recursive: true });
+// BASE_URL sends the same steps at another server, e.g. the built files on
+// :4173 instead of the dev server on :5173.
+const pageUrl = (u) => {
+  if (!u || !process.env.BASE_URL) return u;
+  const want = new URL(u);
+  return new URL(want.pathname + want.search, process.env.BASE_URL).href;
+};
+
+const SNAPSHOT = `(() => {
+  const m = document.querySelector('main');
+  return {
+    t: Date.now(),
+    stage: m?.dataset.stage ?? null,
+    job: m?.dataset.job || null,
+    upload: m?.dataset.upload || null,
+    restored: m?.dataset.restored ?? null,
+    visibility: document.visibilityState,
+    text: document.body.innerText.split('\\n').map(s => s.trim()).filter(Boolean).slice(0, 8),
+  };
+})()`;
+
+const chrome = spawn(process.env.CHROME_BIN ?? 'google-chrome', [
+  '--headless=new', '--password-store=basic', '--use-angle=swiftshader', '--use-gl=angle',
+  '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio',
+  '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--disable-component-update',
+  '--disable-background-networking', '--disk-cache-size=20000000', '--remote-debugging-port=0',
+  `--user-data-dir=${profile}`,
+  ...(process.env.CHROME_FLAGS ?? '').split(' ').filter(Boolean),
+  'about:blank',
+], { stdio: ['ignore', 'ignore', 'pipe'] });
+
+const ws = await new Promise((ok) => {
+  let s = '';
+  chrome.stderr.on('data', (d) => {
+    s += d;
+    const m = s.match(/ws:\/\/\S+/);
+    if (m) ok(new WebSocket(m[0]));
+  });
+});
+if (ws.readyState !== 1) {
+  await new Promise((r, no) => {
+    ws.addEventListener('open', r);
+    ws.addEventListener('error', (e) => no(new Error('ws ' + e.message)));
+  });
+}
+
+let id = 0;
+const waiting = new Map();
+const logs = [];
+ws.addEventListener('message', (e) => {
+  const m = JSON.parse(e.data);
+  if (m.id) {
+    waiting.get(m.id)?.(m);
+    waiting.delete(m.id);
+  } else if (m.method === 'Runtime.exceptionThrown') {
+    logs.push('EXCEPTION ' + (m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text));
+  } else if (m.method === 'Runtime.consoleAPICalled') {
+    logs.push(m.params.type + ' ' + m.params.args.map((a) => a.value ?? a.description).join(' '));
+  } else if (m.method === 'Log.entryAdded') {
+    logs.push('log ' + m.params.entry.level + ' ' + m.params.entry.text);
+  }
+});
+const send = (method, params = {}, sessionId) => new Promise((r) => {
+  waiting.set(++id, r);
+  ws.send(JSON.stringify({ id, method, params, sessionId }));
+});
+
+const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
+const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
+// A second tab is what makes the first one hidden: activating this one is how a
+// browser behaves when the visitor switches away or the phone locks. Creating
+// it brings it to the front, so the page under test is activated again right
+// away — a hidden tab throttles timers and never decodes its audio.
+const { result: { targetId: otherTab } } = await send('Target.createTarget', { url: 'about:blank' });
+await send('Target.activateTarget', { targetId });
+const S = (m, p) => send(m, p, sessionId);
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+const evaluate = async (expression) => {
+  const r = await S('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+  if (r.result?.exceptionDetails) return { error: r.result.exceptionDetails.exception?.description ?? 'threw' };
+  return { value: r.result?.result?.value };
+};
+
+await S('Page.enable');
+await S('Runtime.enable');
+await S('Log.enable');
+await S('Network.enable');
+await S('Network.setCacheDisabled', { cacheDisabled: true });
+
+const report = { name, startedAt: new Date().toISOString(), reads: [], steps: [], console: [] };
+let first = true;
+try {
+  for (const step of JSON.parse(readFileSync(file, 'utf8'))) {
+    if (step.size) {
+      await S('Emulation.setDeviceMetricsOverride', {
+        width: step.size[0], height: step.size[1], deviceScaleFactor: step.size[2] ?? 1, mobile: !!step.mobile,
+      });
+    }
+    if (step.net) {
+      await S('Network.emulateNetworkConditions', {
+        offline: !!step.net.offline, latency: step.net.latency ?? 20,
+        downloadThroughput: step.net.download ?? -1, uploadThroughput: step.net.upload ?? -1,
+      });
+      report.steps.push(`network: ${step.net.offline ? 'OFFLINE' : 'online'}, upload ${step.net.upload ?? 'free'} B/s`);
+    }
+    if (first || step.url) {
+      await S('Page.navigate', { url: pageUrl(step.url) });
+      first = false;
+      await pause(step.wait ?? 1500);
+      report.steps.push(`open ${pageUrl(step.url)}`);
+    }
+    if (step.hide) {
+      // Hidden first (the other tab comes to the front), then frozen: that is
+      // the order a browser uses, and frozen is what stops the page's timers.
+      // The state is read before freezing — a frozen page runs no script.
+      await send('Target.activateTarget', { targetId: otherTab });
+      const seen = (await evaluate('document.visibilityState')).value;
+      await S('Page.setWebLifecycleState', { state: 'frozen' });
+      report.steps.push(`HIDDEN+FROZEN (visibilityState=${seen})`);
+    }
+    if (step.show) {
+      await S('Page.setWebLifecycleState', { state: 'active' });
+      await send('Target.activateTarget', { targetId });
+      await pause(step.wait ?? 500);
+      report.steps.push(`SHOWN (visibilityState=${(await evaluate('document.visibilityState')).value})`);
+    }
+    if (step.run) {
+      const r = await evaluate(step.run);
+      report.steps.push(`run ${step.run.slice(0, 60)} -> ${JSON.stringify(r.value ?? r.error)}`);
+    }
+    if (step.reload) {
+      report.steps.push('RELOAD');
+      await S('Page.reload', { ignoreCache: false });
+      await pause(step.wait ?? 1200);
+    }
+    if (step.tap) {
+      const where = await evaluate(
+        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e)return null;const b=e.getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2]})()`,
+      );
+      if (!where.value) throw new Error(`nothing to tap for ${step.tap}`);
+      for (const type of ['mousePressed', 'mouseReleased']) {
+        await S('Input.dispatchMouseEvent', { type, x: where.value[0], y: where.value[1], button: 'left', clickCount: 1 });
+      }
+      report.steps.push(`tap ${step.tap}`);
+    }
+    if (step.until) {
+      const deadline = Date.now() + (step.timeout ?? 30_000);
+      let ok = false;
+      let last = null;
+      while (Date.now() < deadline) {
+        const r = await evaluate(step.until);
+        last = r.value ?? r.error;
+        if (r.value) { ok = true; break; }
+        await pause(100);
+      }
+      report.steps.push(`until ${step.label ?? step.until}: ${ok ? 'reached' : `TIMEOUT (last: ${JSON.stringify(last)})`}`);
+      if (!ok && !step.soft) throw new Error(`timeout waiting for ${step.label ?? step.until}`);
+    }
+    if (step.wait && !step.url && !step.reload && !step.show) await pause(step.wait);
+    if (step.read) {
+      const snap = await evaluate(SNAPSHOT);
+      report.reads.push({ label: step.read, ...(snap.value ?? { error: snap.error }) });
+      console.log(step.read, JSON.stringify(snap.value));
+    }
+    if (step.save) {
+      const r = await S('Page.captureScreenshot', { format: 'jpeg', quality: 88 });
+      writeFileSync(join(out, 'img', step.save), Buffer.from(r.result.data, 'base64'));
+      report.steps.push(`picture img/${step.save}`);
+    }
+  }
+  report.ok = true;
+} catch (e) {
+  report.ok = false;
+  report.error = String(e.message);
+  console.log('FAILED', e.message);
+} finally {
+  report.console = [...new Set(logs)].slice(0, 40);
+  report.finishedAt = new Date().toISOString();
+  writeFileSync(join(out, `${name}.json`), JSON.stringify(report, null, 2));
+  await send('Browser.close');
+  setTimeout(() => { chrome.kill(); process.exit(report.ok ? 0 : 1); }, 500);
+}

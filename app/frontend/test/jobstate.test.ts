@@ -3,7 +3,7 @@
 // (node --test strips the types).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { initialJobState, isWorking, jobReducer, WORKING } from '../src/lib/jobstate.ts';
+import { initialJobState, isWorking, jobReducer, keepEffect, WORKING } from '../src/lib/jobstate.ts';
 
 const on = (state, msg) => jobReducer(state, { kind: 'server', msg });
 const accepted = (jobId, requestId, status = 'queued', revision = 1) =>
@@ -119,6 +119,52 @@ test('an error belonging to another request is ignored', () => {
   assert.equal(s.error, null);
   s = on(s, { type: 'job.error', requestId: 'r2', code: 'rate_limited', message: 'enough' });
   assert.equal(s.error?.code, 'rate_limited');
+});
+
+// What the socket layer writes down for the next reload. The reducer decides
+// what the screen shows; keepEffect decides what sessionStorage keeps, and the
+// two must never disagree — a note naming a job the screen has let go of is a
+// reload that subscribes to the wrong song.
+test('only the job the screen accepts is written down for a reload', () => {
+  const state = jobReducer(initialJobState, { kind: 'pending', requestId: 'r1' });
+  assert.deepEqual(keepEffect(accepted('job-1', 'r1'), state), { kind: 'remember', jobId: 'job-1' });
+});
+
+test('a job.accepted of the previous song is not written down', () => {
+  // The visitor picked a second song while the first create was on the wire.
+  const state = jobReducer(initialJobState, { kind: 'pending', requestId: 'r2' });
+  assert.deepEqual(
+    keepEffect(accepted('job-old', 'r1'), state),
+    { kind: 'none' },
+    'the old job id in sessionStorage would make the next reload subscribe to the first song',
+  );
+  // And the screen agrees: it does not take the old job either.
+  assert.equal(on(state, accepted('job-old', 'r1')).jobId, null);
+});
+
+test('the note and the screen agree on every job.accepted', () => {
+  const cases = [
+    { pendingRequestId: 'r1', msg: accepted('job-1', 'r1') },
+    { pendingRequestId: 'r2', msg: accepted('job-1', 'r1') },
+    { pendingRequestId: null, msg: accepted('job-1', 'r1') },
+    { pendingRequestId: 'r1', msg: accepted('job-1', undefined) }, // an answer to job.subscribe
+  ];
+  for (const { pendingRequestId, msg } of cases) {
+    const state = { ...initialJobState, pendingRequestId };
+    const remembered = keepEffect(msg, state).kind === 'remember';
+    const onScreen = on(state, msg).jobId === msg.jobId;
+    assert.equal(remembered, onScreen, `disagreement for pending=${pendingRequestId} request=${msg.requestId}`);
+  }
+});
+
+test('a job that failed is dropped, a stranger job is left alone', () => {
+  const ours = { ...initialJobState, jobId: 'job-1' };
+  const err = (jobId) => ({ type: 'job.error', jobId, code: 'gpu_failed', message: 'no' });
+  assert.deepEqual(keepEffect(err('job-1'), ours), { kind: 'forget' });
+  assert.deepEqual(keepEffect(err(undefined), ours), { kind: 'forget' }, 'an error without a job is ours');
+  assert.deepEqual(keepEffect(err('job-9'), ours), { kind: 'none' });
+  assert.deepEqual(keepEffect(status('job-1', 'transcribing'), ours), { kind: 'none' });
+  assert.deepEqual(keepEffect({ type: 'hello' }, ours), { kind: 'none' });
 });
 
 test('every stage the server can be in counts as working', () => {

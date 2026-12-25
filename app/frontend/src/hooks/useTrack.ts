@@ -9,7 +9,7 @@
 //   * an upload the server has forgotten (restart, an hour gone) — the kept
 //     file is sent again, once, instead of asking the visitor for it.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { forgetAll, keepTrack, keepUploadId, keptTrack } from '../lib/keep';
+import { forgetAll, forgetWhenStale, keepTrack, keepUploadId, keptTrack, type ForgetTimer } from '../lib/keep';
 import { uploadTrack } from '../lib/upload';
 
 export interface TrackState {
@@ -38,6 +38,14 @@ export function useTrack() {
   const aborter = useRef<AbortController | null>(null);
   const fileRef = useRef<File | null>(null);
   fileRef.current = state.file;
+  // The hour the footer promises, kept by a timer and not only by a check on
+  // the next visit: when it is up, the song leaves this device.
+  const forgetAt = useRef<ForgetTimer | null>(null);
+  const armForget = useCallback((savedAt: number) => {
+    forgetAt.current?.stop();
+    forgetAt.current = forgetWhenStale(savedAt);
+  }, []);
+  useEffect(() => () => forgetAt.current?.stop(), []);
 
   /** Send the song up; resolves with the new upload id, or null when it failed. */
   const send = useCallback(async (file: File, token: number): Promise<string | null> => {
@@ -70,14 +78,17 @@ export function useTrack() {
     const token = (pickId.current += 1);
     setState({ ...EMPTY, file });
     void keepTrack(file).catch(() => {});
+    armForget(Date.now());
     void send(file, token);
-  }, [send]);
+  }, [armForget, send]);
 
   /** "Replace file": the song leaves the screen and the device. */
   const clear = useCallback(() => {
     pickId.current += 1;
     aborter.current?.abort();
     aborter.current = null;
+    forgetAt.current?.stop();
+    forgetAt.current = null;
     setState(EMPTY);
     void forgetAll().catch(() => {});
   }, []);
@@ -100,6 +111,8 @@ export function useTrack() {
       if (!alive || !kept) return;
       // Only when nothing was picked in the meantime.
       if (pickId.current !== 0) return;
+      // The hour runs from when the song was first kept, not from this reload.
+      armForget(kept.savedAt);
       setState({
         file: kept.file,
         uploadId: kept.uploadId,
@@ -114,7 +127,7 @@ export function useTrack() {
     return () => {
       alive = false;
     };
-  }, [send]);
+  }, [armForget, send]);
 
   return { track: state, pick, clear, sendAgain };
 }
