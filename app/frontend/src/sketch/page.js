@@ -402,7 +402,7 @@ function heed() {
   if (c.piece !== told.piece) { told.piece = c.piece; if (c.piece) return void unfold(c.piece); }
   ask(); if (!converter.getState().working) { if (!asked && c.file === mine.file) go('pick'); return; }      // it was stopped, or another song is just being read
   if (c.step !== null && c.step !== told.step) { told.step = c.step; told.since = performance.now(); mark(c.step); if (c.step === 1) setTimeout(heed, 8100); }
-  const long = c.step === 1 && performance.now() - told.since > 8000, say = c.said ?? (long ? 'The first song after a break takes longer' : ''), said = say || $('.folds').children[told.step ?? 0].lastChild.textContent; if ($('#await').textContent !== say) $('#await').textContent = say; if ($('#said').textContent !== said) $('#said').textContent = said;
+  const long = c.step === 1 && performance.now() - told.since > 8000, say = c.said ?? (long ? 'The first song after a break takes longer' : ''), said = say || $('.folds').children[told.step ?? 0].lastChild.textContent.trim(); if ($('#await').textContent !== say) $('#await').textContent = say; if ($('#said').textContent !== said) $('#said').textContent = said;
 }
 setTimeout(heed, 3100);
 function complain(problem) { $('#nothing').textContent = problem.text; $('#nothing').hidden = false; findRoom(); }
