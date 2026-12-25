@@ -75,6 +75,9 @@ export function normalizeClassifier(c) {
   };
 }
 
+/** A worker image from before the router takes 'auto' for the name of a checkpoint, and finds none. */
+const routerMissing = (output) => /\bmodel_version ['"]auto['"] not found/.test(output?.error ?? '');
+
 /**
  * What RunPod and our worker say about a run that has ended, well or not. The
  * cost is an estimate: RunPod bills a worker from its start on, and most of the
@@ -169,6 +172,10 @@ export function createRunpodTranscriber(config) {
     return json;
   }
 
+  // Does the worker know the genre router? Its image is rolled out apart from this
+  // server, so an older one may still be running (see `routerMissing`).
+  let routes = classifierEnabled;
+
   /** Cancels without an answer yet: the end of the process would swallow them. */
   const onTheirWay = new Set();
 
@@ -183,7 +190,7 @@ export function createRunpodTranscriber(config) {
     sent.then(() => onTheirWay.delete(sent));
   };
 
-  return {
+  const adapter = {
     name: 'runpod',
     cancel: cancelQuietly,
     close: () => Promise.all(onTheirWay),
@@ -196,9 +203,9 @@ export function createRunpodTranscriber(config) {
 
       // Model choice -> worker payload. 'base'/'finetuned' pin a checkpoint;
       // 'auto' (the default) asks the worker's genre classifier to route the
-      // snippet (A10). RUNPOD_CLASSIFIER=0 keeps the old pin-to-finetuned
-      // behavior for a deployed worker image that predates the router.
-      const auto = model !== 'base' && model !== 'finetuned' && classifierEnabled;
+      // snippet (A10). RUNPOD_CLASSIFIER=0 switches the router off, and a worker
+      // image that predates it does the same after the first request.
+      const auto = model !== 'base' && model !== 'finetuned' && routes;
       const chosenVersion = model === 'base' ? baseModelVersion : modelVersion;
       let payload = {};
       let jobId = gpuJob;
@@ -299,6 +306,12 @@ export function createRunpodTranscriber(config) {
         const output = payload.output ?? {};
         // The worker reports bad input and internal failures as values, so they
         // are distinguishable from transport errors.
+        if (auto && routerMissing(output)) {
+          routes = false;
+          log.warn('the GPU worker is older than the genre router: from now on every snippet goes to the '
+            + 'fine-tuned model. Roll out the new worker image (app/gpu-worker/README.md), then restart.');
+          return adapter.transcribe(wavBuffer, { onProgress, signal, model, onSubmitted, onNumbers });
+        }
         if (output.error) {
           throw gpuFailed(`GPU worker error (${output.error_type ?? 'worker'}): ${output.error}`);
         }
@@ -329,4 +342,5 @@ export function createRunpodTranscriber(config) {
       }
     },
   };
+  return adapter;
 }
