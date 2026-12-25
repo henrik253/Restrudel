@@ -100,7 +100,8 @@ test('the way from the song to the code, step by step', async () => {
   assert.deepEqual(p.now, [null, null, false]);
 
   const piece = p.page.getState().piece!;
-  assert.deepEqual([piece.id, piece.part, piece.code, piece.written], ['job-1/1', PART, elise.code, null]);
+  assert.deepEqual([piece.id, piece.part, piece.written], ['job-1/72', PART, null]);
+  assert.equal(p.page.getState().code, elise.code);
   assert.equal(piece.drawn.notes.length, elise.events.length);
   const seconds = piece.heard.bars * piece.heard.beat * 60 / piece.heard.bpm;
   assert.ok(Math.abs(seconds - 8) < 0.01, `the loop of the recording is the marked part, not ${seconds} s`);
@@ -124,11 +125,11 @@ test('a result is one piece, however often the page asks, and it stays while the
 test('after a reconnect the server sends its result once more: what was typed into the code stays', async () => {
   const p = await converting();
   await p.result('job-1');
-  const piece = p.page.getState().piece!;
-  piece.code = 'note("c e g")'; // as page.js does it
+  const { piece } = p.page.getState();
+  p.page.type('note("c e g")');
   await p.result('job-1');
   assert.equal(p.page.getState().piece, piece);
-  assert.equal(p.page.getState().piece?.code, 'note("c e g")');
+  assert.equal(p.page.getState().code, 'note("c e g")');
 });
 
 test('a part that cannot even be sent: the page hears why before the work looks finished', async () => {
@@ -219,4 +220,120 @@ test('without a song there is nothing left: no part, no piece, no problem', asyn
   p.page.forget();
   const { file, part, piece, problem, stage, job } = p.page.getState();
   assert.deepEqual([file, part, piece, problem, stage, job], [null, null, null, null, 'idle', '']);
+});
+
+// ---------------------------------------------------------------- the code on the sheet
+
+/** The page with its code, and what the server says to a change of it. */
+async function withCode({ words = true } = {}) {
+  const p = await converting();
+  await p.say({ type: 'hello', version: '1', transcriber: 'mock', limits: { maxWavBytes: 1000, minSnippetSec: 3, maxSnippetSec: 10, maxPromptChars: 2000, ...(words && { maxCodeChars: 20_000 }) } });
+  await p.result('job-1');
+  return {
+    ...p,
+    get state() { return p.page.getState(); },
+    /** The server takes the newest wish, or the newest "once more". */
+    take: (revision = 2) => p.say({
+      type: 'job.accepted', requestId: p.sent('job.regenerate').at(-1).requestId, jobId: 'job-1', revision, status: 'generating',
+    }),
+    answer: (more: object, revision = 2) => p.say({
+      type: 'job.result', jobId: 'job-1', revision, codegen: 'm2s', timings: {}, ...elise, ...more,
+    }),
+  };
+}
+
+test('while the code is changed it stays on the sheet: the page is not back at the folding', async () => {
+  const p = await withCode();
+  const { piece } = p.state;
+  assert.deepEqual([p.state.words, p.state.changing, p.state.wish], [true, false, null]);
+  p.page.change('darker bass', { from: 3, to: 9 });
+  const [message] = p.sent('job.regenerate');
+  assert.deepEqual([message.prompt, message.code, message.marked], ['darker bass', elise.code, { from: 3, to: 9 }]);
+  for (const step of [() => p.take(), () => p.say({ type: 'job.status', jobId: 'job-1', revision: 2, status: 'done' })]) {
+    const { changing, working, said, code, wish } = p.state;
+    assert.deepEqual([changing, working, said, code, wish], [true, false, 'Changing the code', elise.code, 'darker bass']);
+    await step();
+  }
+  assert.equal(p.state.changing, true, 'the server says "done" before it sends the code');
+  await p.answer({ code: 'darker', change: { wish: 'darker bass' } });
+  const { changing, code, undo, redo, wish, problem } = p.state;
+  assert.deepEqual([changing, code, undo, redo, wish, problem], [false, 'darker', 'darker bass', null, null, null]);
+  assert.equal(p.state.piece, piece, 'the notes are the same, so the picture stays');
+  p.page.undo();
+  assert.deepEqual([p.state.code, p.state.undo, p.state.redo], [elise.code, null, 'darker bass']);
+  p.page.redo();
+  assert.equal(p.state.code, 'darker');
+});
+
+test('a change that fails is told with the comfort that the code is as it was', async () => {
+  const p = await withCode();
+  p.page.type('typed');
+  for (const [i, [code, words]] of ([
+    ['change_failed', /did not work out, so your code is as it was/],
+    ['llm_failed', /could not be reached, so your code is as it was/],
+    ['interrupted', /broke off in the middle, so your code is as it was/],
+  ] as const).entries()) {
+    p.page.change('darker');
+    await p.take(2 + i);
+    await p.say({ type: 'job.error', jobId: 'job-1', revision: 2 + i, code, message: 'for developers' });
+    assert.match(p.state.problem!.text, words);
+    assert.deepEqual([p.state.code, p.state.changing, p.state.wish], ['typed', false, 'darker']);
+  }
+  // Another part of the song has nothing to do with the code on the sheet.
+  p.page.convert({ start: 30, end: 36 }, SOUND);
+  assert.deepEqual([p.state.working, p.state.changing], [true, false]);
+  await p.accept('job-2');
+  await p.fail('job-2', 'llm_failed');
+  assert.doesNotMatch(p.state.problem!.text, /your code/);
+});
+
+test('"stop" ends a change, and that is no problem', async () => {
+  const p = await withCode();
+  p.page.change('darker');
+  await p.take();
+  p.page.stop();
+  await p.say({ type: 'job.error', jobId: 'job-1', revision: 2, code: 'cancelled', message: 'stopped' });
+  assert.deepEqual([p.state.changing, p.state.problem, p.state.code], [false, null, elise.code]);
+});
+
+test('written once more from the notes: in another way it is the same piece, on another beat a new one', async () => {
+  const p = await withCode();
+  const { piece } = p.state;
+  p.page.rewrite({ way: 'llm' });
+  assert.deepEqual([p.state.said, p.state.wish], ['Writing the code once more', null]);
+  const [message] = p.sent('job.regenerate');
+  assert.deepEqual([message.codegen, message.bpmOverride, message.code], ['llm', undefined, undefined]);
+  p.page.rewrite({ way: 'm2s' });
+  assert.equal(p.sent('job.regenerate').length, 1, 'one at a time');
+  await p.take();
+  await p.answer({ code: 'by the AI' });
+  assert.deepEqual([p.state.code, p.state.undo], ['by the AI', 'written again']);
+  assert.equal(p.state.piece, piece);
+
+  p.page.rewrite({ bpm: 144 });
+  assert.equal(p.sent('job.regenerate')[1].bpmOverride, 144);
+  await p.take(3);
+  await p.answer({ code: 'at 144', tempoBpm: 144 }, 3);
+  assert.notEqual(p.state.piece, piece);
+  assert.equal(p.state.piece?.drawn.bpm, 144);
+  assert.deepEqual(p.state.piece?.part, PART, 'it is still the same part of the song');
+});
+
+test('what one may choose before the first version goes to the server, and nothing has to be chosen', async () => {
+  const p = await openPage();
+  p.page.pick(new File(['la'], 'song.mp3'));
+  await p.uploads[0].done('up-1');
+  p.page.convert(PART, SOUND, { wish: 'only the melody', way: 'llm', model: 'base', level: -12 });
+  const chosen = p.sent('job.create')[0];
+  assert.deepEqual([chosen.prompt, chosen.codegen, chosen.model, chosen.peakDb], ['only the melody', 'llm', 'base', -12]);
+  await p.accept('job-1');
+  await p.result('job-1');
+  p.page.convert(PART, SOUND);
+  const plain = p.sent('job.create')[1];
+  assert.deepEqual([plain.prompt, plain.codegen, plain.model, plain.peakDb], [undefined, 'm2s+polish', 'auto', -1]);
+});
+
+test('a server that cannot change code in words yet: the page knows it', async () => {
+  const p = await withCode({ words: false });
+  assert.equal(p.state.words, false);
 });

@@ -2,6 +2,12 @@
 // touch a GPU (and cost nothing). Point the backend at it with
 // TRANSCRIBER=runpod RUNPOD_BASE_URL=http://127.0.0.1:9099.
 //
+// It also stands in for the language model (ANTHROPIC_BASE_URL is the same
+// address, ANTHROPIC_API_KEY any word): the server asks it with the real SDK.
+// Asked to write code it gives the same four voices every time, and keeps the
+// tempo line of the draft it is shown. Asked for a change it answers what
+// stands in <out>/llm.json, see the step {llm}.
+//
 // How long it pretends to work is read from <out>/gpu_polls before every
 // answer, so one run can be slow (reload during "transcribing") and the next
 // fast. What it "hears" is read from <out>/gpu_notes.json, if there is one: a
@@ -52,6 +58,31 @@ const FOUR_NOTES = {
 
 const heard = () => ({ ...FOUR_NOTES, ...JSON.parse(told('gpu_notes.json') || '{}') });
 
+const CODE = `stack(
+  s("bd bd bd bd").bank("RolandTR909"),
+  s("~ sd ~ sd").bank("RolandTR909"),
+  s("~ hh ~ hh ~ hh ~ hh").bank("RolandTR909"),
+  note("a1 c2 e2 g2").s("sawtooth").lpf(800).release(.1)
+)`;
+
+/** What the language model says: [HTTP status, body]. */
+async function write({ model, messages }) {
+  const { answer, wait = 0, breaks } = JSON.parse(told('llm.json') || '{}');
+  const question = messages[0].content;
+  const wish = /<wish>\n([\s\S]*?)\n<\/wish>/.exec(question)?.[1];
+  log(`language model: ${wish ? `the wish "${wish}"${question.includes('<marked>') ? ', about a marked piece' : ''}` : 'write code'}`);
+  if (wish) await new Promise((go) => setTimeout(go, wait));
+  if (wish && breaks) {
+    return [breaks, { type: 'error', error: { type: 'invalid_request_error', message: 'told to break off' } }];
+  }
+  const tempo = /^setcpm\([\d./ ]+\)$/m.exec(question);
+  const text = wish ? (answer ?? 'I cannot do that.') : `\`\`\`js\n${tempo ? `${tempo[0]}\n` : ''}${CODE}\n\`\`\``;
+  return [200, {
+    id: 'msg_fake', type: 'message', role: 'assistant', model, content: [{ type: 'text', text }],
+    stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1000, output_tokens: 100 },
+  }];
+}
+
 /** The loudest sample of the snippet the backend sent, in dBFS. */
 const levelOf = (body) => {
   try {
@@ -69,10 +100,14 @@ const jobs = new Map(); // id -> polls so far
 const server = createServer(async (req, res) => {
   const chunks = [];
   for await (const c of req) chunks.push(c);
-  const send = (payload) => {
-    res.writeHead(200, { 'content-type': 'application/json' });
+  const send = (payload, status = 200) => {
+    res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(payload));
   };
+  if (req.url.startsWith('/v1/messages')) {
+    const [status, message] = await write(JSON.parse(Buffer.concat(chunks)));
+    return send(message, status);
+  }
   if (req.url.endsWith('/run')) {
     const id = `fake-${jobs.size + 1}`;
     jobs.set(id, 0);

@@ -32,6 +32,9 @@
 //                                         ({events:[]}: none; null: its own four)
 //   {breaks:"FAILED"}                     from now on it breaks off instead, or runs
 //                                         out of time ("TIMED_OUT"; null: it works)
+//   {llm:{answer:"...", wait:3000}}       from now on the fake language model answers
+//                                         a wish with this, after so many ms;
+//                                         {breaks:400}: with this HTTP error instead
 //   {reload:true}                         Page.reload, like the visitor's reload
 //   {save:"name.jpg"}                     screenshot into <out>/img/
 // Everything read, plus every console message, lands in <out>/NAME.json.
@@ -147,7 +150,7 @@ await S('Network.setCacheDisabled', { cacheDisabled: true });
 // What the fake GPU answers, in files that it reads before every answer. A run
 // starts and ends without them, so no run inherits the notes of the last one.
 const gpu = (file, text) => (text === null ? rmSync(join(out, file), { force: true }) : writeFileSync(join(out, file), text));
-const plainGpu = () => ['gpu_notes.json', 'gpu_breaks'].forEach((file) => gpu(file, null));
+const plainGpu = () => ['gpu_notes.json', 'gpu_breaks', 'llm.json'].forEach((file) => gpu(file, null));
 plainGpu();
 
 const report = { name, startedAt: new Date().toISOString(), reads: [], steps: [], console: [] };
@@ -164,12 +167,15 @@ const press = async (keys) => {
   const key = parts.pop();
   const [code, number] = {
     Enter: ['Enter', 13], Escape: ['Escape', 27], Backspace: ['Backspace', 8], '.': ['Period', 190],
-    PageUp: ['PageUp', 33], End: ['End', 35],
+    PageUp: ['PageUp', 33], End: ['End', 35], Tab: ['Tab', 9], ' ': ['Space', 32],
+    ArrowLeft: ['ArrowLeft', 37], ArrowUp: ['ArrowUp', 38], ArrowRight: ['ArrowRight', 39], ArrowDown: ['ArrowDown', 40],
   }[key] ?? [`Key${key.toUpperCase()}`, key.toUpperCase().charCodeAt(0)];
   const modifiers = (parts.includes('Alt') ? 1 : 0) + (parts.includes('Ctrl') ? 2 : 0) + (parts.includes('Shift') ? 8 : 0);
-  for (const type of ['rawKeyDown', 'keyUp']) {
-    await S('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: number, modifiers });
-  }
+  const about = { key, code, windowsVirtualKeyCode: number, modifiers };
+  // only a key that writes something sends a form
+  if (key === 'Enter' && !modifiers) await S('Input.dispatchKeyEvent', { type: 'keyDown', text: '\r', ...about });
+  else await S('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...about });
+  await S('Input.dispatchKeyEvent', { type: 'keyUp', ...about });
 };
 try {
   for (const step of JSON.parse(readFileSync(file, 'utf8'))) {
@@ -244,6 +250,10 @@ try {
     if ('breaks' in step) {
       gpu('gpu_breaks', step.breaks);
       report.steps.push(`the GPU ${step.breaks ? `breaks off: ${step.breaks}` : 'works again'}`);
+    }
+    if ('llm' in step) {
+      gpu('llm.json', step.llm && JSON.stringify(step.llm));
+      report.steps.push(`the language model ${step.llm?.breaks ? `breaks off: ${step.llm.breaks}` : 'has its next answer'}`);
     }
     if (step.reload) {
       report.steps.push('RELOAD');

@@ -12,6 +12,12 @@ import { EXAMPLE_SONGS, fetchExample, uploadIdOf } from '../examples.ts';
 import { converter, pen } from './converter.ts';
 import { written as readNotes } from './score.ts';
 import { createRack } from './rack.js';
+import { createAsk } from './ask.js';
+import { createStrokes } from './strokes.js';
+import { createSpeed } from './speed.js';
+import { createSlips } from './slips.js';
+import { changesIn, inWords } from './changes.ts';
+import { atTempo, cyclesOf, retimed, stepFrom, tempoOf } from './tempo.ts';
 import { encodeWavPcm16Mono } from '../lib/wav.ts';
 
 const $ = (s, e = document) => e.querySelector(s),
@@ -110,6 +116,8 @@ function resize(force) {
   canvas.width = Math.round(W * d);
   canvas.height = Math.round(H * d);
   dirty = 3;
+  news.clear();
+  if (pencil.shown) pencil.draw(pre, [rangeIn(pre, chosen.from, chosen.to)], still);
   const n = ++forms,
     make = () => {
       if (n !== forms) return;
@@ -165,14 +173,24 @@ function findRoom() {
 }
 
 // ---------------------------------------------------------------- where on the page are we?
-let lift = 0;
+let lift = 0,
+  keys = false;
 const seen = [];
+
+// While the keyboard of a phone is open, the browser moves the page as it likes, to show the field one writes in. The
+// tool stays, and stands where it was when the keyboard has gone
+window.visualViewport?.addEventListener('resize', () => {
+  const { height, scale } = window.visualViewport,
+    open = root.clientHeight - height * scale > 144 && (keys || (inTool() && document.activeElement !== document.body));
+  if (keys && !open) scrollTo(0, 0);
+  keys = open;
+});
 
 function position() {
   // below the last scene the drawing leaves with the page
   const y = scrollY;
   lift = (Math.max(0, y - at[final]) * 2) / H;
-  if (y <= 0) return 0;
+  if (y <= 0 || keys) return 0;
   for (let i = 0; i < final; i++) if (y < at[i + 1]) return i + (y - at[i]) / (at[i + 1] - at[i]);
   return final;
 }
@@ -859,6 +877,7 @@ function write(box, s, verse) {
     }
   }
   box.replaceChildren(...v.rows);
+  if (box === pre) for (const strokes of [news, pencil]) strokes.back(box);
   return v;
 }
 
@@ -867,7 +886,12 @@ const lines = $('#lines'),
   meter = $('#meter'),
   name = $('#name'),
   pre = $('#code');
-let verse = null,
+// news: the highlighter, over what is different in the code. pencil: over `chosen`, the piece of this text that somebody
+// has marked, see marked()
+const news = createStrokes('news'),
+  pencil = createStrokes('pencil', { stays: true });
+let chosen = null,
+  verse = null,
   editor = null,
   byHand = 0,
   rollTo = null,
@@ -925,7 +949,7 @@ function follow(s, t) {
       const y = v.tokens[spot].offsetTop - pre.offsetTop,
         h = pre.clientHeight;
       const top = rollTo ?? pre.scrollTop;
-      if (performance.now() - byHand > 4200 && (y < top + 21 || y > top + h - 55)) {
+      if (performance.now() - byHand > 4200 && !chosen && (y < top + 21 || y > top + h - 55)) {
         rollTo = clamp(y - h * 0.38, 0, pre.scrollHeight - h);
         rollAt = pre.scrollTop;
       }
@@ -1065,7 +1089,8 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 document.addEventListener('keydown', (e) => {
-  if ($('#rack')?.open || e.target.closest?.('.pen')) return; // Strudel's editor has keys of its own
+  // Strudel's editor has keys of its own, and in a field one writes
+  if ($('dialog[open]') || e.target.closest?.('.pen, #ask')) return;
   if (e.key === 'Escape') {
     if (full) full = false;
     else if (inTool() && mode !== 'home') home();
@@ -1120,6 +1145,8 @@ const seenNow = (e) => !!e?.getClientRects().length;
 function go(where) {
   if (mode !== where) {
     const from = mode;
+    news.clear();
+    unmark();
     mode = where;
     bench.dataset.step = where;
     $$('[data-on]', bench).forEach((e) => {
@@ -1218,8 +1245,12 @@ function put(s, code, line) {
   meter.textContent = line;
   dye(s);
   pre.classList.toggle('long', own);
-  $('#again').hidden = $('#which').hidden = $('#only').hidden = !own;
+  bench.classList.toggle('mine', own);
+  $$('[data-own]').forEach((e) => {
+    e.hidden = !own;
+  });
   $('#mods').hidden = own && !!pen;
+  slips.show(converter.getState());
   $$('[data-mod]').forEach((b) => b.setAttribute('aria-pressed', mods[b.dataset.mod]));
   which();
   blame();
@@ -1233,20 +1264,23 @@ function edit(id) {
 
 const which = () =>
   $$('[data-which]').forEach((b) => b.setAttribute('aria-pressed', (b.dataset.which === 'original') === original));
-// the other one goes on at the same place in the music
+// The recording or the code, from now on. The music goes on at the same place; that is counted in beats, because the
+// code may have another tempo by now
+function hears(recording) {
+  const beats = busy() ? Math.max(0, now() % shown.round) / shown.sec : null;
+  original = recording;
+  if (recording) for (const k in mods) mods[k] = false;
+  if (beats !== null) {
+    stop();
+    ending = last = null;
+  }
+  bring();
+  if (beats !== null) play(beats * shown.sec);
+}
+
 $$('[data-which]').forEach((b) =>
   b.addEventListener('click', () => {
-    const next = b.dataset.which === 'original',
-      at = busy() ? now() % shown.round : null;
-    if (next === original) return;
-    original = next;
-    if (next) for (const k in mods) mods[k] = false;
-    if (at !== null) {
-      stop();
-      ending = last = null;
-    }
-    bring();
-    if (at !== null) play(at);
+    if (original !== (b.dataset.which === 'original')) hears(!original);
   }),
 );
 const now = () => (player.piece ? player.time : live ? liveTime() : coding ? codeTime() : 0);
@@ -1449,6 +1483,7 @@ function openSong(next) {
   mine = next;
   mine.env = envelope(mine);
   $('#song').textContent = next.name;
+  slips.forget();
   view = 0;
   markPart(converter.getState().marked);
   back = false;
@@ -1758,7 +1793,7 @@ const atWork = (c) => c.working && !halted,
 // Is this the marked part of an example? Then its code is there in a moment, and whatever is heavy comes after it
 const quick = () => {
   const { marked } = converter.getState();
-  return !!marked && Math.abs(marked.start - a) < 0.01 && Math.abs(marked.end - a - len) < 0.01;
+  return !!marked && slips.usual && Math.abs(marked.start - a) < 0.01 && Math.abs(marked.end - a - len) < 0.01;
 };
 const MOMENT = 1200;
 // what has just changed on the page, one can see now. In a hidden page nothing is drawn, so nobody waits for it
@@ -1768,17 +1803,20 @@ $('#convert').addEventListener('click', () => {
   if (!mine) return;
   asked = { start: a, end: a + len };
   const c = player.ready();
+  // the code of the part before is being changed: nobody waits for that any more
+  if (converter.getState().changing) converter.stop();
   fold();
-  ask();
+  begin();
   if (quick()) later(MOMENT).then(() => pen?.load(c));
   else pen?.load(c);
 });
 
-function ask() {
-  if (!asked || converter.getState().working) return;
+function begin() {
+  const { working, changing } = converter.getState();
+  if (!asked || working || changing) return;
   const part = asked;
   asked = null;
-  converter.convert(part, mine.buffer);
+  converter.convert(part, mine.buffer, slips.chosen());
 }
 
 // from here on the picture moves by itself, for as long as the work takes
@@ -1832,6 +1870,9 @@ function heed() {
     $('#cut').hidden = !cut;
     findRoom();
   }
+  $('#goes').hidden = c.undo === null && c.redo === null;
+  slips.show(c);
+  if (own && mine?.piece && c.piece && (mode === 'play' || mode === 'home')) keepUp(c);
   if (mode !== 'fold' || wait.ends === wait.at) return;
   if (c.problem !== told.problem) {
     told.problem = c.problem;
@@ -1846,7 +1887,7 @@ function heed() {
     told.piece = c.piece;
     if (c.piece) return void unfold(c.piece);
   }
-  ask();
+  begin();
   if (!converter.getState().working) {
     // it was stopped, or another song is just being read
     if (!asked && c.file === mine.file) go('pick');
@@ -1918,12 +1959,17 @@ async function unfold(piece) {
   if (inTool() && player.context.state === 'running') play();
 }
 
-// what the converter made, in the form this page plays and draws: all its songs share one drawing
+// what the converter made, in the form this page plays and draws: all its songs share one drawing. Its code is the text
+// on the sheet, with everything that was typed into it
 function prepare(piece) {
   piece.look ??= { ...look(piece.drawn), id: piece.id };
   const all = { id: piece.id, title: mine.name, by: '', look: piece.look };
   piece.heard = { ...piece.heard, ...all };
   if (piece.written) piece.written = { ...piece.written, ...all };
+  const { code } = converter.getState();
+  if (piece.code !== code) penned = null; // the editor has another text, if it has one of this song at all
+  piece.code = code;
+  piece.wrong = null;
   mine.piece = piece;
   a = piece.part.start;
   len = piece.part.end - a;
@@ -1936,22 +1982,33 @@ const endless = (s, t) => {
   return t < s.length ? t : half + ((t - half) % half);
 };
 
+// beats a minute, as the code says it now. If it does not say it in a plain number, Strudel has read it
+const tempoNow = ({ code, written, drawn }) => tempoOf(code) ?? (written ?? drawn).bpm;
+
+const tellTempo = (piece) => {
+  $('#bpm').textContent = Math.round(10 * tempoNow(piece)) / 10;
+};
+
 // puts the converted song on the workbench
 function bring() {
   const { piece } = mine,
     w = piece.written,
     dance =
       original || !w ? song(piece.heard, { rounds: lasting(piece.heard) }) : song(w, { ...mods, rounds: lasting(w) });
-  piece.text = w
+  // the places of the notes in a text that has just changed are not known yet
+  piece.text = known(piece)
     ? song(w, { ...mods, rounds: 1 })
     : { id: piece.id, title: mine.name, code: piece.code, spots: [], list: [] };
-  const bars = w?.bars ?? piece.drawn.bars;
-  put(
-    dance,
-    piece.text,
-    `${Math.round((w ?? piece.drawn).bpm)} beats a minute, ${bars} ${bars === 1 ? 'bar' : 'bars'}${piece.ready ? ', converted before' : ''}`,
-  );
+  const { bars } = w ?? piece.drawn;
+  put(dance, piece.text, `${bars} ${bars === 1 ? 'bar' : 'bars'}${piece.ready ? ', converted before' : ''}`);
+  tellTempo(piece);
   if (live || coding) sounds(shown, piece.text);
+}
+
+function writeItself() {
+  sheet.classList.remove('fresh');
+  void sheet.offsetWidth;
+  sheet.classList.add('fresh');
 }
 
 function show(fresh) {
@@ -1960,11 +2017,10 @@ function show(fresh) {
   if (fresh) {
     inBloom = shown.look;
     bloom = 1;
-    sheet.classList.remove('fresh');
-    void sheet.offsetWidth;
-    sheet.classList.add('fresh');
+    writeItself();
   }
   go('play');
+  ask.begin();
   flower?.setPlan(form.plan);
   starter = $$('[data-play]').find(seenNow) ?? $('[data-play]');
 }
@@ -2057,11 +2113,13 @@ async function goOn() {
     return;
   }
   tidy();
-  own = original = true;
-  if (mine.piece !== c.piece) prepare(c.piece);
+  own = true;
+  // whoever has changed the code wants to hear that, and not the recording
+  original = c.undo === null;
+  if (mine.piece !== c.piece || c.piece.code !== c.code) prepare(c.piece);
   told.piece = c.piece;
   show(false);
-  if (pen && !mine.piece.written && (await pen.load(player.ready())) && mine?.piece === c.piece) await readCode();
+  if (pen && !known(c.piece) && (await pen.load(player.ready())) && mine?.piece === c.piece) await readCode();
 }
 
 $('#forget').addEventListener('click', async () => {
@@ -2123,14 +2181,20 @@ const rack = pen
         own && mine.piece ? { title: mine.name, code: mine.piece.code } : { title: shown.title, code: pre.textContent },
       opens() {
         stop();
+        news.clear();
         penned = own ? mine.piece : null;
+        pen.hold(own && converter.getState().changing);
       },
-      closed(text) {
-        if (!own || !mine.piece || text === null) return;
-        if (text !== mine.piece.code) {
-          mine.piece.code = text;
-          readCode();
-        }
+      // the line for words stands at the foot of the window then
+      stands(box, foot) {
+        box.classList.toggle('asks', own);
+        if (own) ask.standIn(box, foot);
+      },
+      closed(there) {
+        news.clear();
+        ask.standIn(null);
+        if (!own || !mine.piece || !there) return;
+        if (!known(mine.piece)) readCode();
         stand();
       },
     })
@@ -2161,18 +2225,30 @@ async function readCode(patience = 0) {
   }
   piece.wrong = pen.trouble(got) ?? (notes ? null : 'This code plays nothing.');
   if (notes) piece.written = { ...notes, id: piece.id, title: mine.name, by: '', look: piece.look };
-  if (own && mode !== 'fold' && mode !== 'pick') {
+  if (onSheet(piece)) {
     if (notes) bring();
     else blame();
   }
 }
 
+// Are these notes those of the code as it stands there now?
+const known = ({ written, code }) => written?.code === code,
+  onSheet = (piece) => own && mine?.piece === piece && (mode === 'play' || mode === 'home');
+
+// Reads the code that has just changed. False: Strudel is not to be had, or somebody has gone on in the meantime
+async function readAgain(piece) {
+  if (!pen || !(await pen.load(player.ready())) || mine?.piece !== piece) return false;
+  await readCode();
+  return onSheet(piece);
+}
+
 // Strudel's editor starts and stops with keys of its own, and one can type in it
 pen?.listen(() => {
   rack.show();
-  if (rack.open || !own || !mine?.piece || penned !== mine.piece) return;
-  const { piece } = mine,
-    runs = pen.playing();
+  if (!own || !mine?.piece || penned !== mine.piece) return;
+  if (pen.codeNow() !== mine.piece.code) typed(pen.codeNow());
+  if (rack.open) return;
+  const runs = pen.playing();
   if (runs && !coding) {
     stop();
     ending = last = null;
@@ -2181,16 +2257,193 @@ pen?.listen(() => {
     sings = true;
     begun = inTool() ? 0 : sPos;
     bring();
-    sounds(shown, piece.text);
+    sounds(shown, mine.piece.text);
   } else if (!runs && sings) stop();
-  if (pen.codeNow() !== piece.code) {
-    piece.code = pen.codeNow();
-    const n = ++edits;
-    later(700).then(() => {
-      if (n === edits && mine?.piece === piece) readCode(900);
-    });
-  }
 });
+
+// Somebody types. The text is kept at once, so that nothing takes it away, and read when nobody has typed for a moment
+function typed(code) {
+  const { piece } = mine,
+    n = ++edits;
+  piece.code = code;
+  news.clear();
+  ask.say(null);
+  converter.type(code);
+  if (rack.open) return; // that window reads by itself
+  later(700).then(() => {
+    if (n === edits && mine?.piece === piece) readCode(900);
+  });
+}
+
+// ---------------------------------------------------------------- the code is changed: in words, by another tempo,
+// or by a step back
+// What lies on the sheet, the converter says: heed() asks after every news
+function keepUp(c) {
+  const { piece } = mine;
+  if (c.piece.job !== piece.job) return; // another part is ready, and waits until somebody goes there
+  if (c.piece !== piece) anew(c.piece);
+  else if (c.code !== piece.code) lay(c.code);
+  for (const id of ['slower', 'faster']) $(`#${id}`).disabled = c.changing;
+  pen?.hold(c.changing);
+  pre.classList.toggle('held', c.changing);
+  ask.show(c);
+}
+
+// Another text lies on the sheet. What is different in it gets a stroke of the highlighter, and is heard a moment
+// later; the music goes on
+async function lay(code) {
+  const { piece } = mine,
+    what = changesIn(piece.code, code);
+  piece.code = code;
+  edits++;
+  unmark();
+  if (penned === piece) pen.swap(code);
+  if (!pen) piece.written = retimed(piece.written, code);
+  bring();
+  ask.say(inWords(what));
+  point(what);
+  await sound(piece);
+}
+
+// The code sounds as it stands there now, and not the recording any more
+async function sound(piece) {
+  if (!pen) return hears(false);
+  if (!(await readAgain(piece))) return;
+  await pen.fetchSounds();
+  if (onSheet(piece) && original) hears(false);
+}
+
+// The same part on another beat is on another grid: its picture is another one, and its code begins anew
+async function anew(piece) {
+  const at = busy() && mode === 'play' ? Math.max(0, now() % shown.round) : null;
+  if (at !== null) {
+    stop();
+    ending = last = null;
+  }
+  prepare(piece);
+  told.piece = piece;
+  original = false;
+  if (mode === 'play') show(false);
+  else bring();
+  ask.say(`Written again, at ${Math.round(tempoNow(piece))} beats a minute.`);
+  writeItself();
+  await readAgain(piece);
+  if (at !== null && mode === 'play' && own && mine?.piece === piece && !busy()) play(at);
+}
+
+// Another tempo needs nobody else: one number in the code is different. While somebody keeps the button pressed only
+// that number runs along, and the rest follows a moment later
+let paces = 0;
+createSpeed((by) => {
+  const { piece } = mine,
+    n = ++paces,
+    code = atTempo(piece.code, stepFrom(tempoNow(piece), by));
+  if (code === piece.code || converter.getState().changing) return;
+  if (known(piece)) piece.written = retimed(piece.written, code);
+  piece.code = code;
+  if (penned === piece) pen.swap(code);
+  const cycles = cyclesOf(code);
+  if (sings && cycles) pen.pace(cycles);
+  tellTempo(piece);
+  news.clear();
+  ask.say(null);
+  converter.type(code);
+  later(240).then(() => {
+    if (n !== paces || !onSheet(piece)) return;
+    bring();
+    sound(piece);
+  });
+});
+
+// where one sees the code: in the editor, or as text
+const penHere = () => !!pen && (sheet.classList.contains('typed') || (rack.open && penned === mine?.piece));
+
+async function point({ marks, most }) {
+  news.clear();
+  if (most) return writeItself();
+  if (!marks.length) return;
+  if (penHere()) {
+    const { code } = mine.piece;
+    pen.reveal(marks[0][0], still, true);
+    await painted();
+    const places = marks.map(([from, to]) => pen.rangeOf({ from, to })).filter(Boolean);
+    if (penHere() && mine?.piece?.code === code) news.draw(pen.scrolls(), places, still);
+    return;
+  }
+  const places = marks.map(([from, to]) => rangeIn(pre, from, to)),
+    top = news.draw(pre, places, still);
+  byHand = performance.now();
+  rollTo = null;
+  if (top !== null && (top < pre.scrollTop + 8 || top > pre.scrollTop + pre.clientHeight - 34))
+    pre.scrollTop = top - pre.clientHeight * 0.36;
+}
+
+// a piece of the text in this box
+function rangeIn(box, from, to) {
+  const range = document.createRange(),
+    texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  let at = 0,
+    open = false;
+  for (let node = texts.nextNode(); node; at += node.length, node = texts.nextNode()) {
+    if (!open && from < at + node.length) {
+      range.setStart(node, from - at);
+      open = true;
+    }
+    if (open && to <= at + node.length) {
+      range.setEnd(node, to - at);
+      break;
+    }
+  }
+  return range;
+}
+
+// ---------------------------------------------------------------- a piece of the code that somebody has marked
+// The editor keeps its mark. In the plain text the browser forgets it as soon as somebody taps into a field: so it is
+// remembered here, until the next tap into the text
+const marked = () => (!own || !mine?.piece ? null : penHere() ? pen.chosen() : chosen);
+
+function unmark() {
+  chosen = null;
+  pencil.clear();
+  if (penHere()) pen.unmark();
+  else if (pre.contains(getSelection().anchorNode)) getSelection().removeAllRanges();
+}
+
+document.addEventListener('selectionchange', () => {
+  if (!own || !mine?.piece || penHere()) return;
+  const s = getSelection();
+  if (!s.isCollapsed && pre.contains(s.anchorNode) && pre.contains(s.focusNode)) {
+    const range = s.getRangeAt(0),
+      before = document.createRange();
+    before.setStart(pre, 0);
+    before.setEnd(range.startContainer, range.startOffset);
+    const from = before.toString().length,
+      text = range.toString();
+    chosen = text.trim() ? { from, to: from + text.length } : null;
+    pencil.clear();
+  } else if (chosen && !pencil.shown) pencil.draw(pre, [rangeIn(pre, chosen.from, chosen.to)], still);
+  else return;
+  ask.show();
+});
+pre.addEventListener('click', () => {
+  if (!chosen || !getSelection().isCollapsed) return;
+  unmark();
+  ask.show();
+});
+pen?.listenToMarks(() => {
+  if (own && mine?.piece) ask.show();
+});
+
+const slips = createSlips(converter, {
+  song: () => (own && mine?.piece) || null,
+  code: () => mine?.piece?.code ?? '',
+});
+const ask = createAsk(converter, { chosen: marked, unmark, typing: penHere });
+// its rows come and go, and the drawing has the room that is left
+new ResizeObserver(() => {
+  findRoom();
+  dirty = 3;
+}).observe(ask.form);
 // the code of an example, or of the sketch without a server: a small change is heard at once, at the same place in
 // the music
 $$('[data-mod]').forEach((b) =>
@@ -2258,7 +2511,7 @@ function track(t) {
   if (live) pen.light((t % shown.round) / cycle());
   if (lead && lead !== led) {
     led = lead;
-    pen.reveal(text.spots[2 * Math.min(...lead.spots)], still);
+    if (!marked()) pen.reveal(text.spots[2 * Math.min(...lead.spots)], still);
   }
 }
 
@@ -2293,7 +2546,7 @@ async function startCode(at = 0) {
     return blame();
   }
   if (gone()) return;
-  if (penned !== piece || !piece.written) await readCode();
+  if (penned !== piece || !known(piece)) await readCode();
   if (gone()) return;
   stand();
   await pen.fetchSounds();
