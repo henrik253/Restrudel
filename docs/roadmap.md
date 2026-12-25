@@ -849,9 +849,10 @@ Work packages, in dependency order:
         all notes never sound. Render those songs again before the next training.
   - [x] Measured in the browser, from the press to the code (phone size, a fake GPU
         with which a conversion takes about 20 s): today's page 25 s the first
-        time and 0.7 s from then on, the paper page 27 s and then 0.2 to 0.6 s.
-        How fast a phone draws the paper page then is not known: the test browser
-        has no graphics chip.
+        time and 0.7 s from then on, the paper page 27 s and then 0.2 to 0.6 s
+        until the code stands in the page (6 of 7 measurements; once 1.0 s, right
+        after a build). How fast a phone draws the paper page then is not known:
+        the test browser has no graphics chip.
   - [x] Proof: 209 server tests, 136 page tests, and two browser runs
         (`example`, `paper-example`): the first time through the fake GPU, the
         second time in less than a second while the GPU is broken, the same code
