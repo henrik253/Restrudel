@@ -844,10 +844,14 @@ Work packages, in dependency order:
         were silent that the labels contain. Repaired in
         `data_gen/render_offline.mjs`.
   - [ ] **To look at, for Track B:** training audio that this renderer made before
-        2026-12-25 has the same gap in every song with more than 128 events. Count
-        those songs, and render them again before the next training.
-  - [x] Measured in the browser, from the press to the code (phone size, fake GPU
-        that takes about 20 s): the first time 26 s, from then on 0.7 s.
+        2026-12-25 has the same gap in every song with more than 128 events. An
+        estimate from 1,000 songs of `generate.mjs`: 8 % of the songs, and 3 % of
+        all notes never sound. Render those songs again before the next training.
+  - [x] Measured in the browser, from the press to the code (phone size, a fake GPU
+        with which a conversion takes about 20 s): today's page 25 s the first
+        time and 0.7 s from then on, the paper page 27 s and then 0.2 to 0.6 s.
+        How fast a phone draws the paper page then is not known: the test browser
+        has no graphics chip.
   - [x] Proof: 209 server tests, 136 page tests, and two browser runs
         (`example`, `paper-example`): the first time through the fake GPU, the
         second time in less than a second while the GPU is broken, the same code
