@@ -719,8 +719,8 @@ Work packages, in dependency order:
         cannot be written, a damaged file or a full disk, the server says so in
         one log line and works from memory. `/healthz` says `disk` or `memory`.
   - [x] **What is stored, and for how long** (table in `deploy/README.md`): song,
-        name, guidance, notes and code are gone after the hour, and overwritten
-        in the file. The visitor's address is never written.
+        name, guidance, notes and code are gone after the hour, and what was in
+        the database is overwritten. The visitor's address is never written.
   - [x] **Measured:** one row for each step (`cut`, `queue`, `transcribe`,
         `convert`, `llm`, `check`) with its duration, error code, model version,
         tokens and `stop_reason`, the times of the GPU, and an estimated cost.

@@ -5,9 +5,10 @@
 //   * A conversion never fails because of this file. If it cannot be opened (an
 //     old Node, no permission, a damaged file), the server says so once and works
 //     from memory. If a write fails later, the conversion goes on all the same.
-//   * What belongs to a visitor is gone after the hour: the song and its name, the
-//     guidance, the notes, the code. "Gone" means overwritten, not only marked as
-//     free. The numbers stay longer, so they hold nothing of it.
+//   * What belongs to a visitor is gone after the hour: the name of the song, the
+//     guidance, the snippet, the notes, the code. "Gone" means overwritten, not
+//     only marked as free. (The song is a file of its own, uploads.mjs deletes
+//     it.) The numbers stay longer, so they hold nothing of it.
 //   * The visitor's network address is never written down, not even hashed.
 //   * Writes are small and happen only when something changes. They block the
 //     process: a change of status for about 0.1 ms, a snippet for 5 ms.
