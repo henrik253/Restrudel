@@ -10,7 +10,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { cutToWav, normalizeFloatWavToPcm16, probeAudio, TARGET_SAMPLE_RATE } from '../src/lib/audio.mjs';
+import { cutToWav, encodeWavPcm16, probeAudio, TARGET_SAMPLE_RATE } from '../src/lib/audio.mjs';
 import { parseWavHeader } from '../src/protocol.mjs';
 import { createApp } from '../src/server.mjs';
 import { findDataGenDir, makeTestWav, testConfig } from './helpers.mjs';
@@ -37,13 +37,6 @@ async function startApp(overrides = {}) {
     defaultCodegen: 'llm', // hermetic: no python/submodule needed
     ...overrides,
   });
-  // Each app gets its own uploads dir: UploadStore.close() removes its
-  // directory recursively, and on the shared tmp default, concurrently
-  // running test files delete each other's uploads mid-job.
-  config.uploads = {
-    ...config.uploads,
-    dir: config.uploads.dir ?? await mkdtemp(join(tmpdir(), 'restrudel-uploads-')),
-  };
   const app = createApp(config);
   await new Promise((r) => app.server.listen(0, r));
   return { app, port: app.server.address().port, config };
@@ -75,6 +68,9 @@ function makeFloatWav(seconds, amp, sampleRate = 44100) {
   }
   return buf;
 }
+
+/** The same second of tone as bare samples: what ffmpeg hands the encoder. */
+const makeFloats = (amp) => makeFloatWav(1, amp, 16000).subarray(44);
 
 /** Max |sample| of a PCM16 WAV, as int16 magnitude. */
 function pcm16Peak(wav) {
@@ -193,8 +189,7 @@ describe('audio helpers', { skip }, () => {
 // No ffmpeg needed — the normalizer is pure Node.
 describe('float→PCM16 normalization', () => {
   it('applies one linear gain and preserves the waveform shape', () => {
-    const floatWav = makeFloatWav(1, 1.4, 16000);
-    const wav = normalizeFloatWavToPcm16(floatWav);
+    const wav = encodeWavPcm16(makeFloats(1.4), 16000);
 
     const header = parseWavHeader(wav);
     assert.equal(header.sampleRate, 16000);
@@ -205,15 +200,15 @@ describe('float→PCM16 normalization', () => {
   });
 
   it('leaves digital silence alone', () => {
-    const wav = normalizeFloatWavToPcm16(makeFloatWav(1, 0, 16000));
+    const wav = encodeWavPcm16(makeFloats(0), 16000);
     assert.equal(pcm16Peak(wav), 0);
   });
 
   it('clamps out-of-range targets to the slider bounds', () => {
     // −40 dB request clamps to −24; +6 clamps to 0.
-    const low = pcm16Peak(normalizeFloatWavToPcm16(makeFloatWav(1, 1.4, 16000), -40));
+    const low = pcm16Peak(encodeWavPcm16(makeFloats(1.4), 16000, -40));
     assert.ok(Math.abs(low - Math.round(10 ** (-24 / 20) * 32767)) <= 4, `got ${low}`);
-    const high = pcm16Peak(normalizeFloatWavToPcm16(makeFloatWav(1, 1.4, 16000), 6));
+    const high = pcm16Peak(encodeWavPcm16(makeFloats(1.4), 16000, 6));
     assert.ok(Math.abs(high - 32767) <= 4, `got ${high}`);
   });
 });
@@ -272,6 +267,36 @@ describe('job from an uploaded track', { skip: skip || (dataGenDir ? false : 'da
       const second = await next((m) => m.type === 'job.result' || m.type === 'job.error', from);
       assert.equal(second.type, 'job.result');
       assert.equal(app.uploads.count, 1, 'one upload served both selections');
+    } finally {
+      ws.close();
+      app.close();
+    }
+  });
+
+  it('cuts at the level that was chosen on the page', async () => {
+    const { app, port } = await startApp();
+    const { ws, next } = await connect(port);
+    const { name, transcribe } = app.jobManager.transcriber;
+    const peaks = [];
+    app.jobManager.transcriber = {
+      name,
+      transcribe: (wav, opts) => { peaks.push(pcm16Peak(wav)); return transcribe(wav, opts); },
+    };
+    try {
+      const { body } = await upload(port, longTrack());
+      for (const peakDb of [undefined, -12]) {
+        const requestId = `level ${peakDb}`;
+        ws.send(JSON.stringify({
+          type: 'job.create', requestId, uploadId: body.uploadId, peakDb,
+          snippet: { selStartSec: 5, selEndSec: 10 },
+        }));
+        const { jobId } = await next((m) => m.type === 'job.accepted' && m.requestId === requestId);
+        await next((m) => m.type === 'job.result' && m.jobId === jobId);
+      }
+      for (const [i, db] of [-1, -12].entries()) {
+        const want = Math.round(10 ** (db / 20) * 32767);
+        assert.ok(Math.abs(peaks[i] - want) <= 2, `peak ${peaks[i]}, wanted ${want}`);
+      }
     } finally {
       ws.close();
       app.close();

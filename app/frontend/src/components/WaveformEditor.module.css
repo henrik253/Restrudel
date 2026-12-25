@@ -29,9 +29,14 @@
 
 .controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-top: 14px;
+}
+
+.controls > button {
+  flex: none;
 }
 
 .spaceHint {
@@ -43,7 +48,18 @@
   padding: 1px 6px;
 }
 
+/* a phone has no space key */
+@media (hover: none) {
+  .spaceHint {
+    display: none;
+  }
+}
+
+/* shrinks on a phone: at its full width it made the whole page scroll sideways */
 .zoom {
+  flex: 1 1 100px;
+  min-width: 0;
+  max-width: 180px;
   margin-left: auto;
   display: flex;
   align-items: center;
@@ -53,5 +69,6 @@
 }
 
 .zoom input {
-  width: 140px;
+  flex: 1;
+  min-width: 0;
 }

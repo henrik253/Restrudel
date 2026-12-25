@@ -85,53 +85,21 @@ export async function cutToWav(path, startSec, endSec, { ffmpegBin = 'ffmpeg', t
     '-ac', '1', // mono
     '-ar', String(TARGET_SAMPLE_RATE),
     '-c:a', 'pcm_f32le', // float: decoder/resample overs survive to be rescaled
-    '-f', 'wav',
+    '-f', 'f32le', // bare samples: older ffmpeg versions write another WAV header
     'pipe:1',
   ], { timeoutMs, signal, encoding: 'buffer' });
 
   if (!stdout?.length) throw new Error('ffmpeg produced no audio for this selection');
-  return normalizeFloatWavToPcm16(stdout, targetPeakDb);
+  return encodeWavPcm16(stdout, TARGET_SAMPLE_RATE, targetPeakDb);
 }
 
-/** Locate the fmt/data chunks of a float32 WAV. ffmpeg writes placeholder RIFF
- * sizes when piping, so sizes are clamped to what the buffer actually holds. */
-function parseFloatWav(buf) {
-  if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
-    throw new Error('ffmpeg did not produce a WAV');
-  }
-  let fmt = null;
-  let data = null;
-  let o = 12;
-  while (o + 8 <= buf.length) {
-    const id = buf.toString('ascii', o, o + 4);
-    const size = Math.min(buf.readUInt32LE(o + 4), buf.length - (o + 8));
-    if (id === 'fmt ' && size >= 16) {
-      fmt = {
-        audioFormat: buf.readUInt16LE(o + 8),
-        channels: buf.readUInt16LE(o + 10),
-        sampleRate: buf.readUInt32LE(o + 12),
-        bitsPerSample: buf.readUInt16LE(o + 22),
-      };
-    } else if (id === 'data') {
-      data = { offset: o + 8, bytes: size };
-    }
-    o += 8 + size + (size % 2);
-  }
-  if (!fmt || !data) throw new Error('WAV is missing its fmt or data chunk');
-  if (fmt.audioFormat !== 3 || fmt.bitsPerSample !== 32 || fmt.channels !== 1) {
-    throw new Error(`expected mono float32 WAV, got format ${fmt.audioFormat}/${fmt.bitsPerSample}-bit/${fmt.channels}ch`);
-  }
-  return { sampleRate: fmt.sampleRate, ...data };
-}
-
-/** Float32 mono WAV -> PCM16 mono WAV with the peak scaled to the target. */
-export function normalizeFloatWavToPcm16(floatWav, targetPeakDb = DEFAULT_PEAK_DB) {
-  const { sampleRate, offset, bytes } = parseFloatWav(floatWav);
-  const n = Math.floor(bytes / 4);
+/** Bare mono float32 samples -> PCM16 mono WAV with the peak scaled to the target. */
+export function encodeWavPcm16(floats, sampleRate, targetPeakDb = DEFAULT_PEAK_DB) {
+  const n = Math.floor(floats.length / 4);
 
   let peak = 0;
   for (let i = 0; i < n; i++) {
-    const a = Math.abs(floatWav.readFloatLE(offset + i * 4));
+    const a = Math.abs(floats.readFloatLE(i * 4));
     if (a > peak) peak = a;
   }
   const gain = peak > 0 ? Math.min(targetPeakFor(targetPeakDb) / peak, MAX_BOOST) : 1;
@@ -151,7 +119,7 @@ export function normalizeFloatWavToPcm16(floatWav, targetPeakDb = DEFAULT_PEAK_D
   out.write('data', 36, 'ascii');
   out.writeUInt32LE(n * 2, 40);
   for (let i = 0; i < n; i++) {
-    const s = Math.max(-1, Math.min(1, floatWav.readFloatLE(offset + i * 4) * gain));
+    const s = Math.max(-1, Math.min(1, floats.readFloatLE(i * 4) * gain));
     out.writeInt16LE(Math.round(s < 0 ? s * 0x8000 : s * 0x7fff), 44 + i * 2);
   }
   return out;
