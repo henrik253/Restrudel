@@ -4,7 +4,9 @@
 //
 // How long it pretends to work is read from <out>/gpu_polls before every
 // answer, so one run can be slow (reload during "transcribing") and the next
-// fast. Environment: OUT_DIR (default: ./out next to this file), PORT.
+// fast. What it "hears" is read from <out>/gpu_notes.json, if there is one: a
+// song of its own, see the step {notes} in drive.mjs.
+// Environment: OUT_DIR (default: ./out next to this file), PORT.
 import { createServer } from 'node:http';
 import { readFileSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -26,8 +28,8 @@ const pollsWanted = () => {
   }
 };
 
-// The note events this fake returns: four bass notes and two drums, a tidy 120 BPM.
-const OUT = {
+// The notes this fake hears without such a file: four bass notes and four drums, a tidy 120 BPM.
+const FOUR_NOTES = {
   events: [
     { onset_s: 0.0, offset_s: 0.5, pitch: 57, velocity: 96, program: 38, is_drum: false },
     { onset_s: 0.5, offset_s: 1.0, pitch: 60, velocity: 96, program: 38, is_drum: false },
@@ -43,6 +45,14 @@ const OUT = {
   downbeats_s: [0],
   model_version: 'fake-step2',
   timings: { infer_s: 0.1, device: 'none' },
+};
+
+const heard = () => {
+  try {
+    return { ...FOUR_NOTES, ...JSON.parse(readFileSync(join(OUT_PATH, 'gpu_notes.json'), 'utf8')) };
+  } catch {
+    return FOUR_NOTES;
+  }
 };
 
 /** The loudest sample of the snippet the backend sent, in dBFS. */
@@ -81,7 +91,7 @@ const server = createServer(async (req, res) => {
       return send({ status: 'IN_PROGRESS' });
     }
     log(`status ${id} #${seen}: COMPLETED`);
-    return send({ status: 'COMPLETED', output: OUT });
+    return send({ status: 'COMPLETED', output: heard() });
   }
   log(`other ${req.url}`);
   return send({ status: 'CANCELLED' });

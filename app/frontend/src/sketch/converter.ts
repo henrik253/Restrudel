@@ -1,0 +1,73 @@
+// converter.ts — what this page knows about whoever turns a song into code.
+//
+// Two can do it. server.ts asks the Restrudel server, like today's page.
+// listener.js is a small listener inside the page, for the packed sketch that
+// has no server. page.js knows neither of them, only what stands here. The
+// first module that the page's entry file loads says who it is (`use`).
+import type { Part } from '../lib/keep.ts';
+import type { Score } from './score.ts';
+
+/** A converted song. */
+export interface Piece {
+  /** A new one for every result, also when the same part was converted before. */
+  id: string;
+  /** Which part of the song it is, in seconds. */
+  part: Part;
+  /** The notes that choose the picture. */
+  drawn: Score;
+  /** The notes as they sound in the recording; the loop is as long as the part. */
+  heard: Score;
+  code: string;
+  /** The notes of the code. Null: only Strudel can say (editor.ts). */
+  written: Score | null;
+}
+
+export interface ConverterState {
+  /** False while there is no connection to the server. */
+  connected: boolean;
+  /** The song that is worked on; it also comes back here after a reload. */
+  file: File | null;
+  /** 0 to 1 while the song goes up, else null. */
+  sending: number | null;
+  working: boolean;
+  /** The part that is converted, or was the last one. */
+  part: Part | null;
+  /** 0 cutting, 1 listening, 2 writing; null while something else is awaited. */
+  step: 0 | 1 | 2 | null;
+  /** What is awaited, in words. */
+  said: string | null;
+  /** What went wrong last. A new object for every new problem. */
+  problem: { text: string } | null;
+  /** The newest result. It stays while the next one is made. */
+  piece: Piece | null;
+  /** For the browser tests: which stage and which job, like today's page. */
+  stage: string;
+  job: string;
+}
+
+export interface Converter {
+  /** Seconds a part may have. */
+  readonly shortest: number;
+  readonly longest: number;
+  getState(): ConverterState;
+  /** Calls back after every change. */
+  subscribe(listener: () => void): void;
+  /** Connect, and bring back what a reload has left behind. */
+  open(): void;
+  pick(file: File): void;
+  convert(part: Part, sound: AudioBuffer): void;
+  stop(): void;
+  /** The song leaves this page and this device. */
+  forget(): void;
+}
+
+/** Strudel's own editor, where the page may load it. */
+export type Pen = typeof import('./editor.ts');
+
+export let converter: Converter;
+export let pen: Pen | null = null;
+
+export function use(who: Converter, editor: Pen | null) {
+  converter = who;
+  pen = editor;
+}

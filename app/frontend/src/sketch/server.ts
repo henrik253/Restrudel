@@ -1,0 +1,163 @@
+// server.ts — the Restrudel server as the converter of this page. All rules
+// (what is sent, what survives a reload, whose answer counts) are those of
+// today's page: lib/conversion.ts. Here they are only put into the words and
+// the form this page works with.
+import { Conversion, type ConversionState } from '../lib/conversion.ts';
+import { sentenceFor, type Fault } from '../lib/errors.ts';
+import { isWorking } from '../lib/jobstate.ts';
+import type { Part } from '../lib/keep.ts';
+import { DEFAULT_PEAK_DB } from '../lib/wav.ts';
+import type { Converter, ConverterState, Piece } from './converter.ts';
+import { drawn, played } from './score.ts';
+
+const STEPS = { cutting: 0, transcribing: 1, generating: 2 } as const;
+const percent = (x: number) => `${Math.round(100 * x)} %`;
+
+/** On this page one marks a part, and there is no line for extra wishes. */
+const WORDS: Record<string, string> = {
+  nothing_heard: 'No clear notes in this part. Try another one.',
+  transcriber_failed: 'No clear notes in this part. Try another one.',
+  snippet_out_of_range: 'The part must be between 3 and 10 seconds long.',
+  payload_too_large: 'This part is too large to send. Mark a shorter one.',
+  invalid_wav: 'The sound of this part could not be read. Try another file.',
+  gpu_timeout: 'This part took too long. Nothing is lost: try it again.',
+  gpu_failed: 'The listener stopped at this part. Try it again, or mark another one.',
+  validation_exhausted: 'No code that plays came out of this part. Try another one.',
+  codegen_failed: 'No code that plays came out of this part. Try it again, or mark another one.',
+  request_lost: 'The connection broke off before the server had your part. Try it again.',
+  job_not_found: 'The server has forgotten this conversion. Try it again.',
+  upload_not_found: 'The server has forgotten this song. Choose the file again.',
+};
+const inWords = (fault: Fault) => WORDS[fault.code] ?? sentenceFor(fault) ?? `Something went wrong. ${fault.message}`.trim();
+
+/** What is awaited while none of the three steps is running. */
+function awaited({ job, track, repairing, preparing }: ConversionState): string | null {
+  if (repairing) return `Sending your song again, ${percent(track.progress ?? 0)}`;
+  if (preparing) return null;
+  if (job.restoring) return 'Looking for your conversion';
+  if (job.pendingRequestId) return 'Asking the server';
+  if (job.status === 'queued') return 'Waiting for a free place';
+  return null;
+}
+
+/** The server says "done" one message before it sends the result, and "failed" one before the reason. */
+function almostOver({ status, jobId, revision, result, error }: ConversionState['job']): boolean {
+  if (status === 'done') return result?.jobId !== jobId || result!.revision < revision;
+  return status === 'error' && !error;
+}
+
+export class Server implements Converter {
+  private readonly conversion: Conversion;
+  private asked: Part | null = null;
+  /** A problem from before anything was sent. */
+  private own: Fault | null = null;
+  private lastFault: Fault | null = null;
+  private problem: { text: string } | null = null;
+  private lastResult: ConversionState['job']['result'] = null;
+  private piece: Piece | null = null;
+  private listeners: (() => void)[] = [];
+
+  constructor(conversion = new Conversion()) {
+    this.conversion = conversion;
+  }
+
+  get shortest() { return this.conversion.getState().job.hello?.limits.minSnippetSec ?? 3; }
+  get longest() { return this.conversion.getState().job.hello?.limits.maxSnippetSec ?? 10; }
+
+  open = () => {
+    this.conversion.subscribe(() => this.tell());
+    this.conversion.open();
+  };
+
+  subscribe = (listener: () => void) => void this.listeners.push(listener);
+
+  pick = (file: File) => {
+    this.own = this.asked = null;
+    this.conversion.pick(file);
+  };
+
+  convert = (part: Part, sound: AudioBuffer) => {
+    this.own = null;
+    this.asked = part;
+    void this.conversion.convert({
+      selection: part,
+      codegen: 'm2s+polish',
+      model: 'auto',
+      peakDb: DEFAULT_PEAK_DB,
+      audioBuffer: sound,
+      maxWavBytes: this.conversion.getState().job.hello?.limits.maxWavBytes ?? 700_000,
+    }).then((problem) => {
+      if (!problem) return;
+      this.own = problem;
+      this.tell();
+    });
+  };
+
+  stop = () => this.conversion.cancel();
+
+  forget = () => {
+    this.own = this.asked = null;
+    this.conversion.replace();
+  };
+
+  getState = (): ConverterState => {
+    const state = this.conversion.getState();
+    const { job, track, repairing, preparing } = state;
+    const working = isWorking(job) || almostOver(job) || repairing || preparing;
+    const said = awaited(state);
+    const step = preparing ? 0 : said ? null : STEPS[job.status as keyof typeof STEPS] ?? null;
+    return {
+      connected: job.connection === 'open',
+      file: track.file,
+      sending: track.progress,
+      working,
+      part: this.asked ?? (job.jobId ? this.conversion.partOf(job.jobId) : null),
+      step: working ? step : null,
+      said,
+      problem: this.problemOf(this.own ?? (repairing ? null : job.error)),
+      piece: this.pieceOf(job.result),
+      stage: job.restoring ? 'restoring'
+        : job.pendingRequestId ? 'sending'
+          : isWorking(job) ? job.status
+            : track.progress !== null ? 'uploading'
+              : job.result ? 'result' : track.file ? 'loaded' : 'idle',
+      job: job.jobId ?? '',
+    };
+  };
+
+  private tell() {
+    for (const listener of this.listeners) listener();
+  }
+
+  /** One object for one problem: the page shows every problem once. */
+  private problemOf(fault: Fault | null) {
+    // The visitor has pressed "Stop" and knows it.
+    const shown = fault?.code === 'cancelled' ? null : fault;
+    if (shown !== this.lastFault) {
+      this.lastFault = shown;
+      this.problem = shown && { text: inWords(shown) };
+    }
+    return this.problem;
+  }
+
+  private pieceOf(result: ConversionState['job']['result']) {
+    if (result !== this.lastResult) {
+      this.lastResult = result;
+      this.piece = null;
+      if (result) {
+        const { jobId, revision, events, tempoBpm, code } = result;
+        const end = Math.max(1, ...events.map((e) => e.onset + e.duration));
+        const part = this.conversion.partOf(jobId) ?? { start: 0, end };
+        this.piece = {
+          id: `${jobId}/${revision}`,
+          part,
+          drawn: drawn(events, tempoBpm),
+          heard: played(events, part.end - part.start, tempoBpm),
+          code,
+          written: null,
+        };
+      }
+    }
+    return this.piece;
+  }
+}
