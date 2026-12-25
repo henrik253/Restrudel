@@ -102,6 +102,17 @@ test('a real error is still an error', () => {
   assert.equal(s.error?.code, 'gpu_failed');
 });
 
+test('the last word of a job we let go of stays off the screen', () => {
+  // "Replace file" cancels the conversion and resets; the server's "cancelled"
+  // must not then paint a banner over the fresh start screen.
+  let s = jobReducer(initialJobState, { kind: 'pending', requestId: 'r1' });
+  s = on(s, accepted('job-1', 'r1'));
+  s = jobReducer(s, { kind: 'reset' });
+  s = on(s, { type: 'job.error', jobId: 'job-1', code: 'cancelled', message: 'cancelled' });
+  assert.equal(s.error, null);
+  assert.equal(s.status, 'idle');
+});
+
 test('an error belonging to another request is ignored', () => {
   let s = jobReducer(initialJobState, { kind: 'pending', requestId: 'r2' });
   s = on(s, { type: 'job.error', requestId: 'r1', code: 'rate_limited', message: 'enough' });

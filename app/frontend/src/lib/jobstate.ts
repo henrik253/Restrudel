@@ -143,6 +143,9 @@ export function jobReducer(state: JobState, action: Action): JobState {
         case 'job.error': {
           if (msg.requestId && state.pendingRequestId && msg.requestId !== state.pendingRequestId) return state;
           if (msg.jobId && state.jobId && msg.jobId !== state.jobId) return state;
+          // A job we have let go of ("Replace file" cancels it): its last word
+          // is not this screen's business any more.
+          if (msg.jobId && !state.jobId && !state.pendingRequestId) return state;
           // The job a reload asked for is gone (the server keeps one for an
           // hour): that is not an error the visitor did — the song is still
           // here, so land on "ready to convert" instead of a red banner.

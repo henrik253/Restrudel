@@ -127,7 +127,13 @@ export default function App() {
   }
 
   return (
-    <main className={styles.page} data-stage={stage} data-job={job.jobId ?? ''} data-restored={track.restored ? '1' : '0'}>
+    <main
+      className={styles.page}
+      data-stage={stage}
+      data-job={job.jobId ?? ''}
+      data-upload={track.progress !== null ? track.progress.toFixed(2) : ''}
+      data-restored={track.restored ? '1' : '0'}
+    >
       <header className={styles.header}>
         <span className={styles.wordmark}>
           Restrudel <span className={styles.betaBadge}>beta</span>
