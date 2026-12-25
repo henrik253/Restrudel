@@ -921,9 +921,12 @@ Work packages, in dependency order:
         on the earlier page and opens the start page: it says "… is ready", and one
         tap shows the code. Opened with an empty cache, the page asks for nothing
         outside its own address.
-  - [ ] Without a graphics chip the first drawing takes several seconds, and the
-        buttons wait for it: about 5 s on the test machine, where the earlier page
-        answers after 1 s. Next: begin with a small drawing on such a machine.
+  - [x] Opened like a new visitor (phone size, 9 Mbit/s, two cores without a graphics
+        chip, median of five): text to be seen after 0.4 s, buttons that answer after
+        1.5 s. As the test page it took 0.9 s and 2.5 s; the earlier page takes 0.5 s
+        and 0.4 s.
+  - [ ] Next: buttons that answer before the first drawing is computed, and a small
+        drawing to begin with where there is no graphics chip.
   - [ ] Not tested here: a real phone, Safari and a graphics chip.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
