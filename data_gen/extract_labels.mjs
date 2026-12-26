@@ -10,8 +10,11 @@
 // instruments.json for what the name of a sound means.
 //
 // Usage:
-//   node extract_labels.mjs --file song.js [--cycles 8] [--out labels.json]
+//   node extract_labels.mjs --file song.js [--cycles 8] [--seconds 16] [--out labels.json]
 //   node extract_labels.mjs --code 'note("c2 e2").s("sawtooth")' --cycles 4
+//
+// --seconds is for fast songs, whose 8 cycles may be over after one second: as many
+// cycles as fill that time, but at least --cycles. The output says how many it became.
 //
 // Output JSON:
 //   { cps, cpsSource, cycles, duration_s, n_events, n_onsets, events: [
@@ -31,6 +34,7 @@ const { values: args } = parseArgs({
     file: { type: 'string' },
     out: { type: 'string' },
     cycles: { type: 'string', default: '8' },
+    seconds: { type: 'string', default: '0' }, // at least so much music
     cps: { type: 'string' }, // override the song/default tempo
   },
 });
@@ -55,13 +59,13 @@ function toMidiPitch({ note, freq }, s) {
 }
 
 const code = args.code ?? readFileSync(args.file, 'utf8');
-const cycles = Number(args.cycles);
-
-const { pattern, cps: songCps, cpsSource, voices } = await evalStrudel(code);
+// What a song loads with samples(...) does not matter here: its own sounds have no pitch that we know.
+const { pattern, cps: songCps, cpsSource, voices } = await evalStrudel(code, { samples: () => {} });
 const cps = args.cps !== undefined ? Number(args.cps) : songCps;
+const cycles = Math.max(Number(args.cycles), Math.ceil(Number(args.seconds) * cps));
 
 const events = [];
-const onsets = pattern.queryArc(0, cycles).filter((h) => h.hasOnset());
+const onsets = pattern.queryArc(0, cycles, { _cps: cps }).filter((h) => h.hasOnset());
 for (const [i, hap] of onsets.entries()) {
   const v = hap.value ?? {};
   if (typeof v !== 'object') continue; // bare numbers/strings: nothing to voice

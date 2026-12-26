@@ -180,7 +180,8 @@ const tail = Number(args.tail);
 
 // Evaluate first (shared with extract_labels.mjs): we need the song tempo to
 // size the offline context.
-const { pattern, cps: songCps, cpsSource } = await evalStrudel(code);
+const own = []; // what the song says in samples(...)
+const { pattern, cps: songCps, cpsSource } = await evalStrudel(code, { samples: (...sounds) => own.push(sounds) });
 const cps = args.cps !== undefined ? Number(args.cps) : songCps;
 const duration = cycles / cps + tail;
 
@@ -210,10 +211,17 @@ if (args.samples) {
   await samples('github:tidalcycles/uzu-drumkit'); // bd, sd, hh, ...
   await aliasBank('https://raw.githubusercontent.com/todepond/samples/main/tidal-drum-machines-alias.json'); // "TR909"
 }
+for (const sounds of own) {
+  try {
+    await samples(...sounds);
+  } catch (e) {
+    console.warn('some sounds of the song itself are gone, its notes with them will be missing:', e.message);
+  }
+}
 
 // `i` is the place of an event in the pattern. extract_labels.mjs counts in the same way.
 const events = pattern
-  .queryArc(0, cycles)
+  .queryArc(0, cycles, { _cps: cps })
   .filter((h) => h.hasOnset())
   .map((hap, i) => ({
     i,

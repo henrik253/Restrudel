@@ -90,6 +90,13 @@ describe('code that misbehaves', { skip }, () => {
 });
 
 describe('the engine in the sandbox', { skip }, () => {
+  it('follows the rules of the REPL, and has nothing that only strudel.cc adds to it', async () => {
+    const check = (code) => validateStrudel(code, { config });
+    assert.deepEqual(await check('$: s("bd")\n_$: s("sd*4")\nall(x => x.fast(2))'), { ok: true, events: 8 });
+    assert.match((await check("samples('github:a/b'); s('bd')")).error, /'samples' is not defined/);
+    assert.match((await check('note("c3")._pianoroll()')).error, /not a function/);
+  });
+
   it('counts the same events as plain Node, for our own songs', async () => {
     // Trusted code from this repo, so evaluating it here is fine.
     const { evalStrudel } = await import(pathToFileURL(join(dataGenDir, 'strudel_eval.mjs')));

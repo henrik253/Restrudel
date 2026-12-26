@@ -52,6 +52,13 @@ Node tooling that turns Strudel pattern strings into training samples.
   enhancer keeps each sketch's sound palette and tempo feel instead of emitting a
   fixed random arrangement.
 
+- **One evaluator: `strudel_eval.mjs`** — runs the code of a song for the labels, for
+  the audio, and for the server's check of generated code. It follows the rules of
+  strudel.cc: the tempo, muted voices, `S$:`, `all`, `each`. A song that a person
+  wrote for the site may also load its own sounds, draw, and use `.piano()`;
+  generated code may not. `test/strudel_eval.test.mjs` compares it with Strudel's
+  own REPL, event by event.
+
 - **Labels (Part A): `extract_labels.mjs`** — evaluate a pattern → `queryArc` →
   every event as JSON: its number `i`, time, length, sound and the pitch that
   sounds. Exact, no audio needed; also the validity gate for generated code.
@@ -59,6 +66,8 @@ Node tooling that turns Strudel pattern strings into training samples.
   ```bash
   node extract_labels.mjs --file song.js --cycles 8 --out labels.json
   ```
+  With `--seconds 16` a fast song gets more cycles, until it has that much music:
+  eight cycles of a song that counts one beat as a cycle last only two seconds.
   `instruments.json` says which sound is which drum or which General MIDI
   instrument. It is the one table for the labels and for the programs that the
   model learns (`scripts/dataset/programs.py`). A sound that is not in it, a voice

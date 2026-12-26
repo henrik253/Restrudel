@@ -1,0 +1,68 @@
+// A song has to be the same here as on strudel.cc: each of these goes to our evaluator
+// and to Strudel's own REPL.
+//   npm test
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { repl } from '@strudel/core';
+import { transpiler } from '@strudel/transpiler';
+import { evalStrudel } from '../strudel_eval.mjs';
+
+const played = (pattern, cps) =>
+  pattern
+    .queryArc(0, 4, { _cps: cps })
+    .filter((hap) => hap.hasOnset())
+    .map((hap) => [hap.whole.begin.valueOf(), hap.duration.valueOf(), hap.value]);
+
+async function here(code) {
+  const { pattern, cps } = await evalStrudel(code);
+  return { cps, notes: played(pattern, cps) };
+}
+
+async function inTheRepl(code) {
+  const { evaluate, scheduler } = repl({ defaultOutput() {}, getTime: () => 0, transpiler, setInterval() {}, clearInterval() {} });
+  const pattern = await evaluate(code, false);
+  return { cps: scheduler.cps, notes: played(pattern, scheduler.cps) };
+}
+
+const SONGS = {
+  'a tempo in cycles per minute': 'setcpm(30); note("c3 e3")',
+  'the same names with a large letter': 'setCps(0.7); setCpm(100); s("bd sd")',
+  '.cpm() without a tempo': 's("bd sd").cpm(90)',
+  '.cpm() is reckoned from the tempo': 'setcps(1); s("bd sd").cpm(90)',
+  'voices, two of them muted': '$: s("bd")\n_$: s("sd*4")\n$: s("hh*2")\nx_: s("cp")',
+  'two voices with the same name': 'a: s("bd*8")\nb: s("hh")\na: s("sd*2")',
+  'a voice that plays alone': 'S$: s("bd")\n$: s("sd*4")',
+  'a change of the whole song': '$: s("bd")\n$: s("hh*2")\nall(x => x.fast(2))\nall(x => x.rev().room(.2))',
+  'a change of every voice': '$: s("bd")\n$: s("hh*2")\neach(x => x.fast(2))',
+  'a change without any voice': 'each(x => x.fast(2))\nall(x => x.gain(.5))\ns("bd sd")',
+  'the voices before hush() are gone': '$: s("bd*4")\nall(x => x.fast(2))\neach(x => x.gain(.5))\nhush()\n$: s("cp")',
+  'loops that fill the bar': 'setcps(0.6)\n$: s("breaks").loopAt(2)\n$: s("breaks").fit()\n$: s("breaks").splice(4, "0 2")',
+};
+for (const [name, code] of Object.entries(SONGS))
+  test(name, async () => {
+    const ours = await here(code);
+    assert.ok(ours.notes.length > 0);
+    assert.deepEqual(ours, await inTheRepl(code));
+  });
+
+test('generated code gets nothing that only strudel.cc has', async () => {
+  await assert.rejects(here("samples('github:a/b'); s('bd')"), /samples is not defined/);
+  await assert.rejects(here('note("c3").piano()'), /piano is not a function/);
+  await assert.rejects(here('note("c3")._pianoroll()'), /_pianoroll is not a function/);
+});
+
+test('a song from strudel.cc may bring its own sounds, draw, and use the piano of the site', async () => {
+  const asked = [];
+  const code = `await samples('github:a/b')
+    $: note("c3 e6").piano()._pianoroll()
+    $: s("x").gain(slider(0.3, 0, 1)).scope()
+    $: note("c2").midi()`;
+  const { pattern, cps } = await evalStrudel(code, { samples: (...what) => asked.push(what) });
+  assert.deepEqual(asked, [['github:a/b']]);
+  const values = played(pattern, cps).map(([, , value]) => value);
+  const [low, high] = ['c3', 'e6'].map((name) => values.find(({ note }) => note === name));
+  assert.deepEqual([low.s, low.clip, low.release], ['piano', 1, 0.1]);
+  assert.ok(low.pan < 0.5 && high.pan > 0.6, `${low.pan} ${high.pan}`);
+  assert.equal(values.find(({ s }) => s === 'x').gain, 0.3);
+  assert.equal(values.length, 4 * 3); // two piano notes and one x in each of four cycles, nothing of the MIDI voice
+});
