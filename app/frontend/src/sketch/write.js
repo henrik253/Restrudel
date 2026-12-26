@@ -10,6 +10,8 @@
 //             beginning of the loop
 //   turns     the places in the text where "Backwards" has to put .rev()
 // parts(song) cuts the code into pieces for the page and makes the small changes "Faster", "Backwards" and "Synth".
+// A score may bring lines of its own, a hand or an instrument each: lines: [{ name, sound }], and line: for every note
+// the number of its line. They then take the place of melody, chords and bass in the text.
 //
 // Every bar is written in many ways, and the one that costs the reader least wins: every name, rest, pair of
 // brackets, @ and * is a sign to think about.
@@ -637,10 +639,13 @@ export function writeCode(score) {
   const bar = Math.round(score.beat * 100),
     count = score.bars,
     name = speller(score.notes),
-    voices = [[], [], [], []];
+    own = score.lines,
+    // the drums are the last voice
+    voices = own ? [...own.map(() => []), []] : [[], [], [], []],
+    DRUMS = voices.length - 1;
   // an unknown drum becomes a rim
   score.notes.forEach(([from, long, pitch, loud, melody, voice], i) =>
-    voices[pitch < 0 ? 3 : [0, 1, 2].includes(voice) ? voice : melody ? 0 : 1].push({
+    voices[pitch < 0 ? DRUMS : own ? score.line[i] : [0, 1, 2].includes(voice) ? voice : melody ? 0 : 1].push({
       i,
       from,
       long,
@@ -648,7 +653,7 @@ export function writeCode(score) {
       loud,
     }),
   );
-  const band = voices[3].length > 0,
+  const band = voices[DRUMS].length > 0,
     tuned = voices[0].length + voices[1].length > 0,
     price = (blocks) => sum(blocks.map((b) => b.cost + 3));
   const hits = (list) => {
@@ -679,11 +684,11 @@ export function writeCode(score) {
       );
     };
     const blocks = [],
-      drum = (list) => line(hits(list), list, 3),
-      kit = KIT.map(([p]) => voices[3].filter((x) => x.pitch === p)).filter((l) => l.length),
+      drum = (list) => line(hits(list), list, DRUMS),
+      kit = KIT.map(([p]) => voices[DRUMS].filter((x) => x.pitch === p)).filter((l) => l.length),
       drums = kit.map(drum),
       [hh, oh] = [-3, -4].map((p) => kit.findIndex((l) => l[0].pitch === p));
-    for (const v of [0, 1, 2])
+    for (let v = 0; v < DRUMS; v++)
       if (voices[v].length) {
         const ways = [1, SLACK].map((slack) => lines(voices[v], name, slack)),
           same = ways[0].length === ways[1].length && ways[0].every((l, i) => l.length === ways[1][i].length);
@@ -722,14 +727,22 @@ export function writeCode(score) {
   // TURN: here goes the .rev() of "Backwards". PIANO: "Synth" needs room for 14 signs more
   const TURN = {},
     PIANO = '.sound("piano")',
+    sounds = own?.filter((_, v) => voices[v].length).map((x) => `.sound("${x.sound}")`),
+    // the one sound of all lines stands once, at the end
+    same = !band && (!own || sounds.every((x) => x === sounds[0])),
+    all = sounds?.[0] ?? PIANO,
     pieces = [`setcpm(${digits(score.bpm)}${score.beat === 1 ? '' : `/${digits(score.beat)}`})\n`],
     wide = (list) => sum(list.map((x) => (x.text ?? (x === TURN ? '' : x)).length));
-  const label = [
-    'melody',
-    voices[1].some((x, i, l) => l[i + 1]?.from === x.from) ? 'chords' : 'middle voice',
-    'bass',
-    'drums',
-  ];
+  const label = own
+    ? [...own.map((x) => x.name), 'drums']
+    : [
+        'melody',
+        voices[1].some((x, i, l) => l[i + 1]?.from === x.from) ? 'chords' : 'middle voice',
+        'bass',
+        'drums',
+      ];
+  const sound = (v) =>
+    own ? `.sound("${own[v].sound}")` : band && tuned && v === 2 ? '.sound("gm_acoustic_bass")' : PIANO;
   const put = (list) =>
     list.forEach((b, i) => {
       const quiet = b.loud / top,
@@ -739,7 +752,7 @@ export function writeCode(score) {
         alone && late && TURN,
         alone && late && swing.text,
         quiet < 0.65 && `.gain(${digits(quiet, 1)})`,
-        b.v < 3 && (band || alone) && (band && tuned && b.v === 2 ? '.sound("gm_acoustic_bass")' : PIANO),
+        b.v < DRUMS && (!same || alone) && sound(b.v),
       ].filter(Boolean);
       if (!alone && b.v !== list[i - 1]?.v) pieces.push(`  // ${label[b.v]}${b.stiff ? ', without swing' : ''}\n`);
       let used = pad;
@@ -751,13 +764,14 @@ export function writeCode(score) {
         used = at < 0 ? used + text.length : text.length - at - 1;
       };
       const more = (list) => {
-        if (used + wide(list) + wide(end) + (list[0] === PIANO ? 14 : 0) > WIDE) add([`\n${' '.repeat(pad + 2)}`]);
+        if (used + wide(list) + wide(end) + (/^\.sound/.test(list[0]) && (own || list[0] === PIANO) ? 14 : 0) > WIDE)
+          add([`\n${' '.repeat(pad + 2)}`]);
         add(list);
       };
       pieces.push(' '.repeat(pad));
       add(
         call(
-          b.v < 3 ? 'note' : 's',
+          b.v < DRUMS ? 'note' : 's',
           b.note,
           pad,
           b.struct ? 0 : wide([...calls, ...end]),
@@ -784,7 +798,7 @@ export function writeCode(score) {
       put(stiff);
       pieces.push('\n)');
     }
-    if (!band) pieces.push(late ? '\n  ' : '', PIANO);
+    if (same) pieces.push(late ? '\n  ' : '', all);
   }
   if (!late) pieces.push(TURN);
 
@@ -832,7 +846,7 @@ export function writeCode(score) {
 
 // The code in pieces, for the page: [text, number of the spot or -1, true if a small change made it]. song: a score
 // with code, and the switches fast, back and synth of music.js.
-export function parts({ code, spots, turns = [code.length], fast, back, synth }) {
+export function parts({ code, spots, turns = [code.length], fast, back, synth, lines }) {
   const out = [],
     cuts = [];
   let at = 0;
@@ -843,8 +857,8 @@ export function parts({ code, spots, turns = [code.length], fast, back, synth })
     cuts.push([7, 7 + tempo.length, [digits(tempo * 1.5), -1, true]]);
   }
   if (synth)
-    for (const m of code.matchAll(/"piano"\)/g))
-      cuts.push([m.index, m.index + 8, ['"sawtooth"', -1, true], [')', -1], ['.lpf(1500)', -1, true]]);
+    for (const m of code.matchAll(lines ? /(?<=\.sound\()"\w+"\)/g : /"piano"\)/g))
+      cuts.push([m.index, m.index + m[0].length, ['"sawtooth"', -1, true], [')', -1], ['.lpf(1500)', -1, true]]);
   if (back)
     for (const t of turns) cuts.push([t, t, ...(t === code.length ? [['\n  ', -1]] : []), ['.rev()', -1, true]]);
   for (const [from, to, ...texts] of cuts.sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
