@@ -20,6 +20,8 @@
 import { chmodSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { MONTH_MS } from './budget.mjs';
+
 const FILE = 'restrudel.db';
 /** SQLite's own codes for a file that is broken, or none of its own. */
 const DAMAGED = [11, 26];
@@ -93,6 +95,11 @@ const SCHEMA = [
  */
 const REQUEST = ['prompt', 'codegen', 'model', 'peakDb', 'bpmHint', 'snippet', 'source', 'answerKey', 'edit'];
 
+/** What can have cost something and ended after a moment, as budget.mjs reads it. */
+const COSTS = `SELECT step, started_at AS startedAt, ms, error, usd_estimate AS usd FROM steps
+  WHERE step IN ('transcribe', 'llm') AND started_at + ms > ? ORDER BY id`;
+const aMonthAgo = () => Date.now() - MONTH_MS;
+
 const orNull = (value) => value ?? null; // `undefined` cannot be written
 const whole = (value) => (Number.isFinite(value) ? Math.round(value) : null);
 const json = (value) => (value === null || value === undefined ? null : JSON.stringify(value));
@@ -142,6 +149,7 @@ class DiskStore {
       deletePart: db.prepare('DELETE FROM job_parts WHERE job = ? AND part = ?'),
       saveUpload: db.prepare(upsert('uploads', ['id', 'file', 'filename', 'bytes', 'probe', 'last_used_at'])),
       deleteUpload: db.prepare('DELETE FROM uploads WHERE id = ?'),
+      deleteJob: db.prepare('DELETE FROM jobs WHERE id = ?'),
       keepJobs: db.prepare('DELETE FROM jobs WHERE id NOT IN (SELECT value FROM json_each(?))'),
       keepUploads: db.prepare('DELETE FROM uploads WHERE id NOT IN (SELECT value FROM json_each(?))'),
       saveAnswer: db.prepare('INSERT OR REPLACE INTO answers VALUES (?, ?, ?, ?)'),
@@ -154,7 +162,12 @@ class DiskStore {
     };
     // Read now and not later: a damaged file shows up while there is still the
     // choice to work without it.
-    this.#kept = { jobs: this.#readJobs(), uploads: this.#readUploads(), answers: this.#readAnswers() };
+    this.#kept = {
+      jobs: this.#readJobs(),
+      uploads: this.#readUploads(),
+      answers: this.#readAnswers(),
+      costs: db.prepare(COSTS).all(aMonthAgo()),
+    };
   }
 
   /** Do the writes work at the moment? For /healthz. */
@@ -193,6 +206,11 @@ class DiskStore {
       // The notes are in the result as well, but they are written only once.
       if (result) this.#sql.savePart.run(job.id, 'result', Buffer.from(json({ ...result, events: undefined })));
     });
+  }
+
+  /** This one goes before its hour is over. */
+  deleteJob(id) {
+    return this.#write(`job ${id}`, () => this.#gone(this.#sql.deleteJob.run(id)));
   }
 
   /** The snippet the browser cut for this job, until its transcription is through. */
@@ -283,7 +301,7 @@ class DiskStore {
   /**
    * What the last process has left behind. Handed out once: whoever takes it is
    * the one who forgets it after its hour.
-   * @param {'jobs'|'uploads'|'answers'} what
+   * @param {'jobs'|'uploads'|'answers'|'costs'} what
    */
   takeKept(what) {
     const kept = this.#kept[what];
@@ -383,6 +401,7 @@ export const NO_STORE = Object.freeze({
   works: false,
   uploadDir: null,
   saveJob: () => false,
+  deleteJob: () => false,
   clipOf: () => null,
   saveUpload: () => false,
   deleteUpload: () => false,
@@ -438,16 +457,20 @@ export function openStore(config, log, { sqlite = builtinSqlite() } = {}) {
   }
 }
 
-/**
- * The rows of `steps` since a moment, for the table of `npm run stats`. Reads
- * next to a running server and changes nothing.
- */
-export function readSteps(dir, since, { sqlite = builtinSqlite() } = {}) {
+/** For `npm run stats`: reads next to a running server and changes nothing. */
+function readBeside(dir, sql, ...args) {
+  const sqlite = builtinSqlite();
   if (!sqlite) throw new Error(`Node ${process.version} has no node:sqlite, 22.13 and newer do`);
   const db = new sqlite.DatabaseSync(join(dir, FILE), { readOnly: true });
   try {
-    return db.prepare('SELECT * FROM steps WHERE started_at >= ? ORDER BY id').all(since);
+    return db.prepare(sql).all(...args);
   } finally {
     db.close();
   }
 }
+
+/** The rows of `steps` since a moment. */
+export const readSteps = (dir, since) => readBeside(dir, 'SELECT * FROM steps WHERE started_at >= ? ORDER BY id', since);
+
+/** What the limits in dollars count: the costs of the last 30 days. */
+export const readCosts = (dir) => readBeside(dir, COSTS, aMonthAgo());

@@ -2,6 +2,7 @@
 // subscription hub. Sockets are ephemeral (a job keeps running when its socket
 // drops); job.subscribe reattaches after a reconnect and gets the full current
 // state resent. A page finds its job in the same way after the server was away.
+import { OUR_FAULT } from './jobs.mjs';
 import { fromThisMachine, visitorOf } from './limits.mjs';
 import { MSG, ERR, decodeBinaryJobFrame, parseWavHeader } from './protocol.mjs';
 
@@ -9,12 +10,15 @@ import { MSG, ERR, decodeBinaryJobFrame, parseWavHeader } from './protocol.mjs';
 export function createConnectionHandler({ config, jobManager, uploads, limits, log }) {
   /** @type {Map<string, Set<import('ws').WebSocket>>} jobId -> sockets, never an empty set */
   const subscribers = new Map();
+  /** What was counted for a job that is not over yet: "<job>/<revision>" -> {what, visitor} */
+  const counted = new Map();
 
   const send = (ws, msg) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(msg));
   };
 
   jobManager.on('update', (job, extra) => {
+    if (job.finishedAt) settle(job);
     const subs = subscribers.get(job.id);
     if (!subs?.size) return;
     for (const ws of subs) for (const msg of stateMessages(job, extra)) send(ws, msg);
@@ -107,13 +111,30 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
     return isPiece ? null : wrong('marked has to be a piece of the code: {from, to}');
   }
 
-  /** Refuse the request when there is no room for a job or the visitor has had enough. */
-  function refused(ws, visitor, what, ids) {
-    // An example that is converted already takes nobody's place.
-    const full = what === 'example' ? null : jobManager.full(visitor);
-    const refusal = full ?? limits.use(what, visitor);
+  /**
+   * The only way to anything that costs money. Refuse the request when there is no
+   * room for it, no money, or the visitor has had enough, and in this order: only
+   * the last question counts something, and a refusal must not use up anything.
+   * Whoever is not refused starts the job before anything else can happen.
+   * @param {string|null} visitor null: a program of our own
+   * @param {{usd: number, about: string}} [cost] not there for an example that is
+   *   converted already: it costs nothing and takes nobody's place
+   */
+  function refused(ws, visitor, what, cost, ids) {
+    const refusal = (cost ? jobManager.full(visitor, cost) : null) ?? limits.use(what, visitor);
     if (refusal) send(ws, { type: MSG.JOB_ERROR, ...ids, ...refusal });
     return refusal !== null;
+  }
+
+  /** This job was counted as a use of `what`, see refused(). */
+  const count = (job, what, visitor) => counted.set(`${job.id}/${job.revision}`, { what, visitor });
+
+  /** It is over. If it was our fault that nothing came of it, it does not count. */
+  function settle(job) {
+    const name = `${job.id}/${job.revision}`;
+    const use = counted.get(name);
+    counted.delete(name);
+    if (use && OUR_FAULT.has(job.error?.code)) limits.giveBack(use.what, use.visitor);
   }
 
   function handleConnection(ws, req) {
@@ -165,7 +186,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
       return send(ws, { type: MSG.JOB_ERROR, requestId, code: ERR.JOB_BUSY, message: 'a job is already running on this connection' });
     }
 
-    if (refused(ws, state.visitor, 'convert', { requestId })) return;
+    if (refused(ws, state.visitor, 'convert', jobManager.costOfConversion(), { requestId })) return;
 
     const job = jobManager.createJob({
       visitor: state.visitor,
@@ -177,6 +198,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
       bpmHint: Number.isFinite(header.bpmHint) ? header.bpmHint : null,
       snippet: header.snippet ?? null,
     });
+    count(job, 'convert', state.visitor);
     state.activeJobId = job.id;
     subscribe(ws, job.id);
     send(ws, { type: MSG.JOB_ACCEPTED, requestId, jobId: job.id, revision: job.revision, status: job.status });
@@ -215,8 +237,14 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
           return send(ws, { type: MSG.JOB_ERROR, requestId, code: ERR.JOB_BUSY, message: 'a job is already running on this connection' });
         }
 
+        // Who may ask for another answer than the kept one could make the server
+        // pay for it, and replace it for everybody. So only a program of our own may
+        // (prepare.mjs). It converts all the examples, which is more than one visitor
+        // may have: it is none, and only what holds for all together holds for it.
+        const own = state.local && msg.answer !== undefined;
+        const visitor = own ? null : state.visitor;
         const request = {
-          visitor: state.visitor,
+          visitor,
           source: { uploadId: upload.id, startSec, endSec },
           prompt: msg.prompt,
           codegen: msg.codegen,
@@ -230,12 +258,12 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
             sourceDurationSec: upload.durationSec,
           },
         };
-        // Who may ask for another answer than the kept one could make the server
-        // pay for it, and replace it for everybody.
-        const answer = jobManager.keptAnswer(request, state.local ? msg.answer : undefined);
-        if (refused(ws, state.visitor, answer ? 'example' : 'convert', { requestId })) return;
+        const answer = jobManager.keptAnswer(request, own ? msg.answer : undefined);
+        const what = answer ? 'example' : 'convert';
+        if (refused(ws, visitor, what, answer ? undefined : jobManager.costOfConversion(request), { requestId })) return;
 
         const job = jobManager.createJob({ ...request, answer });
+        if (!answer) count(job, what, visitor);
         state.activeJobId = job.id;
         subscribe(ws, job.id);
         send(ws, { type: MSG.JOB_ACCEPTED, requestId, jobId: job.id, revision: job.revision, status: job.status });
@@ -249,11 +277,12 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
         }
         const changeProblem = msg.code === undefined ? null : validateChange(msg);
         if (changeProblem) return send(ws, { type: MSG.JOB_ERROR, requestId, jobId, ...changeProblem });
-        if (refused(ws, state.visitor, 'regenerate', { requestId, jobId })) return;
+        if (refused(ws, state.visitor, 'regenerate', jobManager.costOfRewrite(jobId, msg), { requestId, jobId })) return;
         try {
           const job = jobManager.regenerate(jobId, {
             prompt: msg.prompt, bpmOverride: msg.bpmOverride, codegen: msg.codegen, code: msg.code, marked: msg.marked, visitor: state.visitor,
           });
+          count(job, 'regenerate', state.visitor);
           state.activeJobId = job.id;
           subscribe(ws, job.id);
           send(ws, { type: MSG.JOB_ACCEPTED, requestId, jobId: job.id, revision: job.revision, status: job.status });

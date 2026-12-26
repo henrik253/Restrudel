@@ -8,7 +8,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 
 import WebSocket from 'ws';
 
-import { RequestLimits, visitorOf } from '../src/limits.mjs';
+import { inWords, RequestLimits, visitorOf } from '../src/limits.mjs';
 import { createApp } from '../src/server.mjs';
 import { encodeJobCreate, findDataGenDir, makeTestWav, testConfig } from './helpers.mjs';
 
@@ -62,6 +62,79 @@ describe('RequestLimits', () => {
     const { limits } = start({ enabled: false });
     for (let i = 0; i < 50; i++) assert.equal(limits.use('convert', 'a'), null);
   });
+});
+
+describe('a use that is given back', () => {
+  const start = (more) => {
+    const clock = { now: 1_000_000_000 };
+    const limits = new RequestLimits({ enabled: true, conversionsPerHour: 2, conversionsPerDay: 99, uploadsPerHour: 1, ...more }, { now: () => clock.now });
+    /** How many conversions this visitor gets now, one after the other. */
+    const free = (visitor) => {
+      let n = 0;
+      while (n < 50 && !limits.use('convert', visitor)) n += 1;
+      return n;
+    };
+    return { clock, limits, free };
+  };
+
+  it('is there for the same visitor again', () => {
+    const { limits, free } = start();
+    assert.equal(free('a'), 2);
+    limits.giveBack('convert', 'a');
+    assert.equal(free('b'), 2);
+    assert.equal(free('a'), 1);
+  });
+
+  it('and for the day of all visitors', () => {
+    const { limits, free } = start({ conversionsPerHour: 9, conversionsPerDay: 3 });
+    assert.equal(free('a'), 3);
+    limits.giveBack('convert', 'a');
+    assert.equal(free('b'), 1);
+    assert.equal(free('c'), 0);
+  });
+
+  it('no more often than the limit allows, or it would be none when everything fails', () => {
+    const { clock, limits } = start();
+    const failing = () => {
+      let n = 0;
+      for (; n < 50 && !limits.use('convert', 'a'); n += 1) limits.giveBack('convert', 'a');
+      return n;
+    };
+    assert.equal(failing(), 4, 'the two of this hour, and each of them once more');
+    clock.now += HOUR;
+    assert.equal(failing(), 4, 'and so in every hour');
+  });
+
+  it('is never more than there was', () => {
+    const { limits, free } = start();
+    limits.giveBack('convert', 'a');
+    assert.equal(free('a'), 2);
+  });
+
+  it('by a program of our own counts for the day only, as its use does', () => {
+    const { limits, free } = start({ conversionsPerHour: 1, conversionsPerDay: 5 });
+    assert.equal(free(null), 5, 'it is no visitor');
+    assert.match(limits.use('convert', 'a').message, /^This demo has used its conversions for today/);
+    limits.giveBack('convert', null);
+    assert.equal(free('a'), 1);
+    assert.equal(limits.use('upload', null), null);
+  });
+
+  it('is nothing when there are no limits', () => {
+    const { limits, free } = start({ enabled: false });
+    limits.giveBack('convert', 'a');
+    assert.equal(free('a'), 50);
+  });
+});
+
+it('a wait is said in minutes, hours or days, and never too short', () => {
+  const minutes = (n) => n * 60;
+  const hours = (n) => n * 3600;
+  const days = (n) => n * 24 * 3600;
+  for (const [seconds, words] of [
+    [1, 'a minute'], [60, 'a minute'], [61, '2 minutes'], [minutes(90), '90 minutes'], [minutes(90) + 1, '2 hours'],
+    [hours(23) + 1, '24 hours'], [hours(48), '48 hours'], [hours(48) + 1, '3 days'], [days(29) + 1, '30 days'],
+  ]) assert.equal(inWords(seconds), words);
 });
 
 describe('visitorOf', () => {

@@ -72,6 +72,7 @@ export const ERR = {
   JOB_BUSY: 'job_busy',
   FORBIDDEN_ORIGIN: 'forbidden_origin', // another website tried to use us (HTTP only)
   RATE_LIMITED: 'rate_limited', // too often: this visitor, or everybody together
+  BUDGET_USED: 'budget_used', // no money for it: this visitor's share of the day, or all of the day or month (budget.mjs)
   SERVER_BUSY: 'server_busy', // too much at once
   // Kept for older pages: a 0.9.0-beta client knows this one and not the three
   // below. New code names the fault instead of the layer that noticed it.

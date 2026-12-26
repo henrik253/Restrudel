@@ -14,7 +14,8 @@ export function createLocalTranscriber(config) {
   const script = join(config.repoRoot, 'scripts', 'yourmt3_transcribe.py');
   return {
     name: 'local',
-    async transcribe(wavBuffer, { onProgress, signal } = {}) {
+    async transcribe(wavBuffer, { onProgress, signal, onNumbers } = {}) {
+      onNumbers?.({ usd: 0 });
       const dir = await mkdtemp(join(tmpdir(), 'restrudel-'));
       const wavPath = join(dir, 'in.wav');
       const midPath = join(dir, 'out.mid');

@@ -21,7 +21,7 @@ export const measuredLlm = (llm, measure) => ({
     row.tokensIn = res.usage?.input_tokens;
     row.tokensOut = res.usage?.output_tokens;
     row.stopReason = res.stopReason;
-    row.usd = tokenCost(res.ran, res.usage);
+    row.usd = res.source === 'fake' ? 0 : tokenCost(res.ran, res.usage);
     return res;
   }),
 });

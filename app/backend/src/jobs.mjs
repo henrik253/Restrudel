@@ -12,6 +12,7 @@
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { Budget, HOLD } from './budget.mjs';
 import { changeCode } from './codegen/edit.mjs';
 import { generateCode, normalizeMode } from './codegen/index.mjs';
 import { NO_EXAMPLES } from './examples.mjs';
@@ -20,7 +21,7 @@ import { measurer } from './lib/measure.mjs';
 import { SERVER_STOPS } from './lib/stop.mjs';
 import { estimateBpm } from './lib/tempo.mjs';
 import { measuredLlm } from './llm/client.mjs';
-import { DEFAULT_MODEL_CHOICE, ERR, MODEL_CHOICES } from './protocol.mjs';
+import { CODEGEN, DEFAULT_MODEL_CHOICE, ERR, MODEL_CHOICES } from './protocol.mjs';
 import { NO_STORE } from './store.mjs';
 
 const normalizeModel = (m) => (MODEL_CHOICES.includes(m) ? m : DEFAULT_MODEL_CHOICE);
@@ -33,13 +34,33 @@ const writingOf = ({ codegen: mode, rawCode, tempoBpm, describeText, meta } = {}
 /** A job that was running every time the server died may well be the reason. */
 const MAX_CRASHES = 2;
 
+/** When a job ends with one of these, nothing was wrong with what the visitor wanted: something of ours did not work. */
+export const OUR_FAULT = new Set([
+  ERR.TRANSCRIBER_FAILED, ERR.TRANSCRIBER_UNAVAILABLE, ERR.GPU_TIMEOUT, ERR.GPU_FAILED, ERR.LLM_FAILED,
+  ERR.CODEGEN_FAILED, ERR.CODEGEN_UNAVAILABLE, ERR.UPLOAD_NOT_FOUND, ERR.INTERRUPTED, ERR.INTERNAL,
+]);
+
+/** One revision of a job, as the budget knows it. */
+const nameOf = ({ id, revision }) => `${id}/${revision}`;
+
+/** What this revision of a job can cost, in US dollars, before any of it is known. */
+function mayCost({ revision, codegen, edit }) {
+  if (edit) return HOLD.change(edit.code);
+  if (revision === 1) return HOLD.conversion;
+  return codegen === CODEGEN.M2S ? 0 : HOLD.rewrite; // without the language model it is our own work
+}
+
 export class JobManager extends EventEmitter {
   /** Resolves when the transcription before is over. */
   #queue = Promise.resolve();
   /** Everything that is being worked on, so that close() can wait for it. */
   #atWork = new Set();
+  /** Of the last conversions that ended: was it our fault that nothing came of them? */
+  #lastFailed = [];
 
-  constructor({ config, transcriber, llm, uploads, examples = NO_EXAMPLES, store = NO_STORE, log }) {
+  constructor({
+    config, transcriber, llm, uploads, examples = NO_EXAMPLES, store = NO_STORE, budget = new Budget({ enabled: false }), log,
+  }) {
     super();
     this.config = config;
     this.transcriber = transcriber;
@@ -47,6 +68,7 @@ export class JobManager extends EventEmitter {
     this.uploads = uploads;
     this.examples = examples;
     this.store = store;
+    this.budget = budget;
     this.log = log;
     this.jobs = new Map();
     this.sweeper = setInterval(() => this.sweep(), 60_000);
@@ -57,25 +79,48 @@ export class JobManager extends EventEmitter {
     return [...this.jobs.values()].filter((j) => !TERMINAL.has(j.status)).length;
   }
 
+  /** The last three conversions came to nothing, and each time it was our fault. For /healthz. */
+  get failing() {
+    return this.#lastFailed.length === 3 && this.#lastFailed.every(Boolean);
+  }
+
   get(jobId) {
     return this.jobs.get(jobId);
   }
 
   /**
-   * Is there room for one more job of this visitor?
-   * @returns {null | {code: 'server_busy'|'job_busy', message: string}} the refusal
+   * What a conversion can cost, and what it is, for full().
+   * @param {object} [request] as for createJob(); needed only when it can be an example
    */
-  full(visitor) {
+  costOfConversion(request = {}) {
+    const isExample = this.examples.keyOf(this.#wishes(request)) !== null;
+    return { usd: mayCost({ revision: 1 }), about: isExample ? 'example' : 'conversion' };
+  }
+
+  /** The same for a rewrite. @param {object} request as for regenerate() */
+  costOfRewrite(jobId, { codegen = this.jobs.get(jobId)?.codegen, code }) {
+    const edit = code === undefined ? null : { code };
+    return { usd: mayCost({ revision: 2, codegen: normalizeMode(codegen), edit }), about: 'code' };
+  }
+
+  /**
+   * Is there room, and money, for one more job of this visitor? Asking changes
+   * nothing. Who gets null has to start the job at once: that holds the money.
+   * @param {string|null} visitor null: a program of our own
+   * @param {{usd: number, about: string}} cost from costOfConversion() or costOfRewrite()
+   * @returns {null | {code: string, message: string, retryAfterSec?: number}} the refusal
+   */
+  full(visitor, { usd, about }) {
     const { enabled, runningJobs, runningJobsPerVisitor } = this.config.limits;
     if (!enabled) return null;
     const running = [...this.jobs.values()].filter((j) => !TERMINAL.has(j.status));
     if (running.length >= runningJobs) {
       return { code: 'server_busy', message: 'Many conversions are running right now. Try again in a minute.' };
     }
-    if (running.filter((j) => j.visitor === visitor).length >= runningJobsPerVisitor) {
+    if (visitor !== null && running.filter((j) => j.visitor === visitor).length >= runningJobsPerVisitor) {
       return { code: 'job_busy', message: `only ${runningJobsPerVisitor} conversions at a time` };
     }
-    return null;
+    return this.budget.refusal(visitor, usd, about);
   }
 
   /** What a request asks for, with the defaults in it. */
@@ -153,14 +198,33 @@ export class JobManager extends EventEmitter {
     job.timings = { ...timings }; // a rewrite notes its own time in it
     job.result = { ...result, events, madeAt };
     this.#finish(job, { notes: { events, transcriberMeta, timings }, result: job.result }, 'example');
+    this.#makeRoom();
   }
 
-  /** Work on a job from the next tick on, so that the caller can subscribe before `queued` fires. */
+  /** An opened example takes some room for its hour. When there are too many, the oldest go that nobody has worked on. */
+  #makeRoom() {
+    const opened = [...this.jobs.values()].filter((job) => job.revision === 1 && job.result?.madeAt);
+    for (const { id } of opened.slice(0, Math.max(0, opened.length - this.config.limits.openedExamples))) {
+      this.jobs.delete(id);
+      this.store.deleteJob(id);
+    }
+  }
+
+  /**
+   * Work on a job from the next tick on, so that the caller can subscribe before
+   * `queued` fires. Its money is held from now on, until nothing works on it any
+   * more: of a job that was cancelled, the snippet can still be on its way.
+   */
   #start(job, work) {
+    const name = nameOf(job);
+    this.budget.hold(name, job.visitor, mayCost(job));
     const atWork = new Promise((resolve) => { setImmediate(resolve); })
       .then(work)
       .catch((e) => this.#fail(job, e))
-      .finally(() => this.#atWork.delete(atWork));
+      .finally(() => {
+        this.budget.release(name);
+        this.#atWork.delete(atWork);
+      });
     this.#atWork.add(atWork);
   }
 
@@ -397,6 +461,9 @@ export class JobManager extends EventEmitter {
   /** Over, well or not: write it down, with one row for the time the visitor has waited. */
   #finish(job, parts, step = job.revision === 1 ? 'conversion' : job.edit ? 'change' : 'rewrite') {
     job.finishedAt = Date.now();
+    if (step === 'conversion' && job.error?.code !== ERR.CANCELLED) {
+      this.#lastFailed = [...this.#lastFailed, OUR_FAULT.has(job.error?.code)].slice(-3);
+    }
     this.store.saveJob(job, parts);
     this.store.addStep({
       job: job.id,
@@ -409,12 +476,14 @@ export class JobManager extends EventEmitter {
     this.emit('update', job, {});
   }
 
-  /** The stopwatch for the steps of a job (lib/measure.mjs). */
+  /** The stopwatch for the steps of a job (lib/measure.mjs). What a step has cost goes to the budget. */
   #measure(job) {
-    const { id, revision, abort } = job;
+    const { id, revision, visitor, abort } = job;
+    const name = nameOf(job);
     return measurer((row) => {
       // Whatever the broken-off work threw: the reason is that it was to stop.
       if (row.error && abort.signal.aborted) row.error = abort.signal.reason === SERVER_STOPS ? SERVER_STOPS.code : ERR.CANCELLED;
+      this.budget.spend(name, visitor, row);
       this.store.addStep({ job: id, revision, ...row });
     });
   }
@@ -438,6 +507,7 @@ export class JobManager extends EventEmitter {
     for (const [id, job] of this.jobs) {
       if (job.finishedAt && now - job.finishedAt > this.config.jobTtlMs) this.jobs.delete(id);
     }
+    this.budget.sweep();
     this.store.sweep({
       jobs: [...this.jobs.keys()],
       answers: this.examples.kept,

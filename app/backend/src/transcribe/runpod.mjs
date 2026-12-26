@@ -196,6 +196,7 @@ export function createRunpodTranscriber(config) {
     close: () => Promise.all(onTheirWay),
 
     async transcribe(wavBuffer, { onProgress, signal, model, gpuJob, onSubmitted, onNumbers } = {}) {
+      onNumbers?.({ usd: 0 }); // no GPU has worked for it yet
       if (!apiKey || !endpointId) {
         throw unavailable('RunPod transcriber is not configured (RUNPOD_API_KEY / RUNPOD_ENDPOINT_ID)');
       }
@@ -233,6 +234,7 @@ export function createRunpodTranscriber(config) {
         }
         onSubmitted?.(jobId);
       }
+      onNumbers?.({ usd: null }); // from here on it costs something, and RunPod says how much at the end
 
       const startedAt = Date.now();
       let { status } = payload; // unknown for a job from before a restart
@@ -294,7 +296,8 @@ export function createRunpodTranscriber(config) {
           }
         }
 
-        onNumbers?.(numbersOf(payload, usdPerHour));
+        const numbers = numbersOf(payload, usdPerHour);
+        onNumbers?.(numbers);
         if (gpuJob && status === 'COMPLETED' && !payload.output) throw gone(`RunPod job ${jobId} has no output any more`);
         if (status !== 'COMPLETED') {
           const detail = payload.error ?? payload.output?.error ?? status;
@@ -310,7 +313,16 @@ export function createRunpodTranscriber(config) {
           routes = false;
           log.warn('the GPU worker is older than the genre router: from now on every snippet goes to the '
             + 'fine-tuned model. Roll out the new worker image (app/gpu-worker/README.md), then restart.');
-          return adapter.transcribe(wavBuffer, { onProgress, signal, model, onSubmitted, onNumbers });
+          return adapter.transcribe(wavBuffer, {
+            onProgress,
+            signal,
+            model,
+            onSubmitted,
+            // The run that found no router is on the bill as well.
+            onNumbers: (second) => onNumbers?.({
+              ...second, usd: second.usd === null || numbers.usd === null ? null : numbers.usd + second.usd,
+            }),
+          });
         }
         if (output.error) {
           throw gpuFailed(`GPU worker error (${output.error_type ?? 'worker'}): ${output.error}`);
