@@ -3,7 +3,7 @@
 
     python3 library/fetch.py WORK
 
-reads WORK/rows.jsonl (choose.py) and writes WORK/mid/, WORK/mxl/ and WORK/metadata.jsonl.
+reads WORK/rows.jsonl (choose.py) and writes WORK/mid/, WORK/mxl/ and WORK/sources.jsonl.
 What is there already is not fetched again; it needs a quarter of an hour.
 """
 from __future__ import annotations
@@ -41,16 +41,19 @@ def files(work: Path, name: str, wanted: set[str]) -> None:
         print(f"{name}: {len(wanted)} files are not in the archive")
 
 
-def metadata(work: Path, wanted: set[str]) -> None:
-    out = work / "metadata.jsonl"
-    known = {json.loads(line)["file"] for line in out.open(encoding="utf-8")} if out.exists() else set()
-    wanted -= known
+def sources(work: Path, wanted: dict[str, str]) -> None:
+    """Who uploaded a piece, for the link to it, and what this person wrote about it: there it says when the version is
+    by somebody else."""
+    out = work / "sources.jsonl"
+    known = {json.loads(line)["id"] for line in out.open(encoding="utf-8")} if out.exists() else set()
+    wanted = {path: number for path, number in wanted.items() if number not in known}
     print(f"metadata: {len(wanted)} files are missing", flush=True)
     with out.open("a", encoding="utf-8") as f:
         for path, data in members("metadata") if wanted else ():
             if path in wanted:
-                f.write(json.dumps({"file": path, **json.loads(data.read())}, ensure_ascii=False) + "\n")
-                wanted.discard(path)
+                score = (json.loads(data.read()).get("data") or {}).get("score") or {}
+                f.write(json.dumps({"id": wanted.pop(path), "user": (score.get("user") or {}).get("id"),
+                                    "text": score.get("body") or score.get("description") or ""}) + "\n")
                 if not wanted:
                     break
 
@@ -58,7 +61,7 @@ def metadata(work: Path, wanted: set[str]) -> None:
 def main(folder: str) -> None:
     work = Path(folder)
     rows = [json.loads(line) for line in (work / "rows.jsonl").open(encoding="utf-8")]
-    metadata(work, {r["metadata"] for r in rows})
+    sources(work, {r["metadata"]: r["id"] for r in rows})
     files(work, "mid", {f"mid/{r['file']}.mid" for r in rows})
     files(work, "mxl", {f"mxl/{r['file']}.mxl" for r in rows})
 

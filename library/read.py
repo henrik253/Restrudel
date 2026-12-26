@@ -61,14 +61,12 @@ def score_of(row: dict, work: Path, hand: dict[str, str]) -> dict:
         for composer, words, steps in [] if start else FAMOUS:
             if row["composer"].endswith(composer) and words.search(plain(title) + " "):
                 start = start or find_theme(piece, steps)
-        o = opening(piece, start, title, int(hand.get("bars") or 0))
+        o = opening(piece, start, title, int(hand.get("bars") or 0), int(hand.get("bpm") or 0))
     except ValueError as e:
         return {"why": str(e)}
     except (KeyError, IndexError, StopIteration, OSError, SyntaxError) as e:  # a broken file; ParseError is a SyntaxError
         return {"why": f"the file cannot be read ({type(e).__name__})"}
     exact, agree = played.agreement(o.pop("chosen"))
-    if hand.get("bpm"):
-        o["bpm"] = int(hand["bpm"])
     if agree < AGREE or exact < EXACT:
         return {"why": f"only {min(agree, exact):.1%} of the notes are in both files"}
     return {**o, "agree": round(exact, 4), "octaves": octaves,

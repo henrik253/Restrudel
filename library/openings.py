@@ -404,10 +404,10 @@ def find_theme(piece: Piece, steps: list[int]) -> str:
     return f"{i + 1 - offset}:{beat:g}" if beat > 1 else str(i + 1 - offset)
 
 
-def opening(piece: Piece, start: str = "", title: str = "", bars: int = 0) -> dict:
+def opening(piece: Piece, start: str = "", title: str = "", bars: int = 0, bpm: int = 0) -> dict:
     """The score, and what one may want to know about it. start: the number of a bar, counted from 1, the upbeat not
-    counted; "4:3.5" begins in bar 4 on beat three and a half, and what comes before is not played. bars: how many,
-    if somebody has decided it."""
+    counted; "4:3.5" begins in bar 4 on beat three and a half, and what comes before is not played. bars and bpm: how
+    many and how fast, if somebody has decided it."""
     if not piece.notes:
         raise ValueError("no notes")
     offset = 1 if piece.bars[0].long < piece.bars[0].full * 0.98 and len(piece.bars) > 1 else 0
@@ -421,7 +421,7 @@ def opening(piece: Piece, start: str = "", title: str = "", bars: int = 0) -> di
 
     def quarters(i: int, j: int) -> float:
         bar = piece.bars[i]
-        return tempo(piece, bar.at, piece.bars[j - 1].at + 1, title) * (bar.full / beat_of(bar)) / QUARTER
+        return (bpm or tempo(piece, bar.at, piece.bars[j - 1].at + 1, title)) * (bar.full / beat_of(bar)) / QUARTER
 
     for tried in range(12):
         try:
@@ -460,7 +460,7 @@ def opening(piece: Piece, start: str = "", title: str = "", bars: int = 0) -> di
     out.sort(key=lambda n: (n[0], n[2], n[4]))
     fifths, mode = main.fifths, main.mode
     return {
-        "bars": count, "beat": beat, "bpm": tempo(piece, main.at, piece.bars[b - 1].at + 1, title),
+        "bars": count, "beat": beat, "bpm": bpm or tempo(piece, main.at, piece.bars[b - 1].at + 1, title),
         "meter": f"{main.over}/{main.under}", "fifths": fifths, "mode": mode, "from": a + 1 - offset, "of": len(piece.bars),
         "upbeat": bool(upbeat or skip), "lines": [{"name": x.name, "sound": x.sound} for x in lines], "notes": out,
         "chosen": notes,

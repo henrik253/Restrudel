@@ -1,6 +1,6 @@
 id	title	from	bars	bpm	strike
 5522509	Toccata and Fugue in D minor, BWV 565				
-1913	Lacrimosa (Requiem in D minor, K. 626)	3		44	
+1913	Lacrimosa (Requiem in D minor, K. 626)	3	4	44	
 48072	Goldberg Variations, BWV 988: Aria				
 5033471	Nocturne No. 20 in C-sharp minor, B. 49	5			
 296446	Symphony No. 7 in A major, Op. 92: Allegretto				
@@ -18,7 +18,7 @@ id	title	from	bars	bpm	strike
 1460071	Waltz of the Flowers (The Nutcracker)	38		165	
 5549919	Violin Sonata No. 1 in G minor, BWV 1001: Adagio				
 1800506	Polonaise in A-flat major, Op. 53 ("Heroic")	17		88	
-218111	Lacrimosa (Requiem in D minor, K. 626)	3		44	
+218111	Lacrimosa (Requiem in D minor, K. 626)	3	4	44	
 114435	The Blue Danube, Op. 314	45		160	
 586456	Là ci darem la mano (Don Giovanni)				
 29514	Doctor Gradus ad Parnassum (Children's Corner)				
@@ -28,7 +28,7 @@ id	title	from	bars	bpm	strike
 970761	Ballade No. 4 in F minor, Op. 52				
 1976341	Ständchen (Serenade), D. 957 No. 4	5		60	
 3632791	Rondo alla turca (Turkish March), K. 331			120	
-192793	Ode to Joy (Symphony No. 9, Op. 125)	241		116	
+192793	Ode to Joy (Symphony No. 9, Op. 125)	241	16	116	
 2180726	The Swan (The Carnival of the Animals)				
 131273	Goldberg Variations, BWV 988: Aria da capo				
 5889290	Summer (The Four Seasons), RV 315: Presto				the version of a pianist of today
@@ -37,7 +37,7 @@ id	title	from	bars	bpm	strike
 635941	Canon in D major				
 418656	Piano Concerto No. 5 ("Emperor"), Op. 73: Adagio				
 22781	Gaudeamus igitur				a students' song, not by Brahms
-5333841	October: Autumn Song (The Seasons, Op. 37a)			56	
+5333841	October: Autumn Song (The Seasons, Op. 37a)		8	56	
 4778176	Scenes from Childhood, Op. 15: Of Foreign Lands and Peoples				
 1132591	Violin Concerto in D major, Op. 35 (excerpt)				
 5173331	Violin Concerto in E minor, Op. 64: Allegro				
@@ -110,11 +110,11 @@ id	title	from	bars	bpm	strike
 1226626	Polonaise, K. 487				
 909136	Romeo and Juliet (fantasy overture)				
 70903	Gaudeamus igitur				a students' song, not by Brahms
-4233286	Nearer, My God, to Thee				
+4233286	Nearer, My God, to Thee				from the music of a film of 1997
 1050521	Rondo alla turca (Turkish March), K. 331			120	
 142451	Sonata in F minor, TWV 41:f1: Triste				
 2541341	Carol of the Bells (Shchedryk)			180	
-5863192	Silent Night				
+5863192	Silent Night				the version of a pianist of today
 1563661	Ode to Joy (Symphony No. 9, Op. 125)			112	
 5262237	Can-can (Orpheus in the Underworld)				
 705011	Fantasia and Fugue in G minor, BWV 542: Fugue				
@@ -213,3 +213,45 @@ id	title	from	bars	bpm	strike
 5893493	Jingle Bells				a jazz version of today
 5377550	Chaconne in F minor, P. 43				
 2927196	The Barber of Seville: Overture			132	
+143035					from a printed collection by James Curnow
+5384219					made from another person's arrangement
+4159766					the version of a duo of today
+5828744					by Johan Halvorsen (died 1935), after Handel
+3104756					taken down from a recording of a later arrangement
+4827386					the version of William Zinn
+4920576					the version of Watson Forbes
+2428411					a new piece on a theme by Rossini
+5896176					the version of Larry Clark
+5938893					the version of Larry Clark
+5914916					the version of Larry Clark
+5950010					the version of Larry Clark
+5903585					the version of Larry Clark
+5669430					made from another person's arrangement
+5817955					made from another person's arrangement
+5976504					the version of a rock band
+5871190					a bossa nova of today
+173280					the source of the arrangement is not known
+264891					a rock version of today
+5856885					a jazz version of today
+5959174					from the music of a film of 1971
+153273					taken down from a video of another person's version
+308786					by Remo Giazotto (died 1998), not by Albinoni
+5972034					by Remo Giazotto (died 1998), not by Albinoni
+5900251					by Remo Giazotto (died 1998), not by Albinoni
+4844076					a jazz version of today
+5001692					the version of Virgil Fox (died 1980)
+5966560					a version of today
+6382157					by Leopold Godowsky (died 1938), after Rameau
+6387080					by Leopold Godowsky (died 1938), after Rameau
+6129676					made from another person's arrangement
+6329419					partly by Sergei Rachmaninoff (died 1943)
+5745835					a joke
+5785668					by Edward Elgar (died 1934)
+196656					with a piano part by T. Tertius Noble (died 1953)
+5971774					a joke
+94830					the title is an insult
+5758068					written for minstrel shows, in words that insult
+5786836					written for minstrel shows, in words that insult
+264531	Canon in B-flat major, K. 231				
+2246571	Canon in B-flat major, K. 231				
+5370562	Canon in B-flat major, K. 231				

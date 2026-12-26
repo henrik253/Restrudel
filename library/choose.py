@@ -24,6 +24,10 @@ LEAST_VIEWS = 10  # what fewer people have opened, nobody has checked
 # a free score of an old piece may be somebody's own version of it
 ARRANGED = re.compile(r"\b(arr|arrg|arranged|arrangement|arranger|version|cover|remix|medley|adapted|adapt\w*|transcri\w*)\b")
 
+# and some rows are no pieces at all, or jokes and dances of today made from one
+NO_PIECE = re.compile(r"\b(jazz|swing|bossa|meme|remake|impossible|analysis|accompaniment|accomp|assignment|audition|practice|"
+                      r"untitled|harmonic exercises|progressions|cadences|subject|persianized|yikes)\b")
+
 # UTF-8 that somebody has read as Latin-1: "DvoÅ\x99ák"
 BROKEN = re.compile("[\u00c2-\u00df][\u0080-\u00bf]|[\u00e0-\u00ef][\u0080-\u00bf]{2}")
 
@@ -70,7 +74,7 @@ def main(table: str, work: str) -> None:
             if r["subset:deduplicated"] != "True" or r["mid"] in ("", "NA") or r["mxl"] in ("", "NA"):
                 continue
             title, subtitle = repaired(r["title"]), repaired(r["subtitle"])
-            if ARRANGED.search(plain(f"{title} {subtitle} {repaired(r['composer_name'])}")):
+            if ARRANGED.search(plain(f"{title} {subtitle} {repaired(r['composer_name'])}")) or NO_PIECE.search(plain(title)):
                 continue
             views, ratings = int(number(r["n_views"])), int(number(r["n_ratings"]))
             if views < LEAST_VIEWS and not ratings:
