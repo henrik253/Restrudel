@@ -1,4 +1,4 @@
-// library.ts — the pieces a visitor can look for: about 3,350 openings of free scores, as notes (../../public/library/).
+// library.ts — the pieces a visitor can look for: about 3,850 openings of free scores, as notes (../../public/library/).
 // Where they come from and how the files are made: library/README.md at the top of the repository.
 //
 //   find(text)   the works that fit to what somebody has typed, best first
@@ -7,7 +7,7 @@
 //   tips(day)    eight pieces for a day, the same for everybody
 //   size()       how many pieces there are
 //
-// Pure: no DOM. The index has 125 KB on its way to the page and loads when find or more is called for the first time, also
+// Pure: no DOM. The index has 140 KB on its way to the page and loads when find or more is called for the first time, also
 // with an empty text: find('') makes everything ready before the first letter. The tips have a file of their own, and a
 // piece that is one of them opens without the index.
 import type { Score, ScoreNote } from './score.ts';

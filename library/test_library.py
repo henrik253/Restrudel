@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import musicxml  # noqa: E402
 import openings  # noqa: E402
+from choose import arranged  # noqa: E402
 from read import CHOIRS, claimed, mixed_up  # noqa: E402
 
 
@@ -201,6 +202,20 @@ class Choosing(unittest.TestCase):
         three = "".join(note("C5", 2) for _ in range(3))
         o = openings.opening(read(("Flute", 74, [tempo_text("", 72) + three] + [three] * 9), meter="3/8"))
         self.assertEqual((o["beat"], o["bpm"]), (1.5, 72))
+
+
+class Arrangers(unittest.TestCase):
+    def test_in_any_language_and_glued_to_a_name(self):
+        for text in ("Canon in D Brass Quintet Pachelbelarr. Will Fisher", "Gymnopedie Composed by: Erik SatieArranged by: A. B.",
+                     "Gnossienne Arranjo para Violão Solo", "Pavane Arreglo para cuarteto", "Elias 4-stimmig bearbeitet von A. B.",
+                     "Prelude Johann Sebastian BachTranscribed by A. B.", "The Blue Bird Stanford (1852-1924)ed. A. B.",
+                     "Ave Maria String Quartet Rearranged", "Lamentaciones No.9versión de"):
+            self.assertTrue(arranged(text), text)
+
+    def test_other_words(self):
+        for text in ("Edward MacDowell: To a Wild Rose", "Requiem Choralbearbeitung WoO 46", "I Lombardi: Preludio ed Introduzione",
+                     "The Marriage of Figaro Overture", "Bach's chorale harmonisations", "Barrios", "Carl Friedrich Abel"):
+            self.assertFalse(arranged(text), text)
 
 
 class Rights(unittest.TestCase):

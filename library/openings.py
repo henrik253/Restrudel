@@ -460,8 +460,9 @@ def opening(piece: Piece, start: str = "", title: str = "", bars: int = 0, bpm: 
     end = begin + count * main.full
     real = min(end, piece.bars[b - 1].at + piece.bars[b - 1].long)
     notes = [n for n in piece.notes if begin + skip <= n.at < real and n.at >= piece.bars[a].at]
-    if len(notes) < 8:
-        raise ValueError(f"only {len(notes)} notes")
+    tuned = sum(not n.drum for n in notes)
+    if tuned < 8:
+        raise ValueError(f"only {tuned} notes")
     lines = lines_of(piece, notes)
     out, taken = [], {}
     for k, line in enumerate(lines):

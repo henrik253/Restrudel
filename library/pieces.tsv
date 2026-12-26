@@ -8,7 +8,6 @@ id	title	by	from	bars	bpm	tip	strike
 53267	Concerto in D minor, BWV 974: Adagio		3	5	36	yes	
 4836471	In the Hall of the Mountain King (Peer Gynt)				126	yes	
 5964065	Swan Lake, Op. 20: Scene					yes	
-5290059	Ave Maria, on a prelude by Bach					yes	
 4199371	Violin Concerto in A minor, RV 356: Allegro					yes	
 4041	Bourrée in E minor, BWV 996					yes	
 90702	Danse macabre, Op. 40				190		arranged by Louis Trimaille, whose years are not known
@@ -27,7 +26,7 @@ id	title	by	from	bars	bpm	tip	strike
 1640691	Cello Suite No. 1 in G major, BWV 1007: Prelude					yes	
 970761	Ballade No. 4 in F minor, Op. 52						
 1976341	Ständchen (Serenade), D. 957 No. 4		5		60	yes	
-3632791	Rondo alla turca (Turkish March), K. 331				120	yes	an arrangement by somebody else than the uploader
+3632791	Rondo alla turca (Turkish March), K. 331				120		an arrangement by somebody else than the uploader
 192793	Ode to Joy (Symphony No. 9, Op. 125)		240	16	116	yes	
 2180726	The Swan (The Carnival of the Animals)						
 131273	Goldberg Variations, BWV 988: Aria da capo						
@@ -76,7 +75,6 @@ id	title	by	from	bars	bpm	tip	strike
 1386646	Hungarian Dance No. 1 in G minor						
 185857	Piano Trio No. 2 in E-flat major, D. 929: Andante con moto						
 872331	Ballade No. 1 in G minor, Op. 23 (excerpts)					yes	
-5395623	Prelude in C major, BWV 846						
 3291171	Symphony No. 40 in G minor, K. 550: Molto allegro					yes	
 949476	Prelude in C major, BWV 846				72	yes	
 147487	Songs My Mother Taught Me, Op. 55 No. 4						after an arrangement printed in 1932
@@ -210,13 +208,11 @@ id	title	by	from	bars	bpm	tip	strike
 1041461	Aria (Notebook for Anna Magdalena Bach)						
 144446	Étude No. 1, Op. 176						
 5868256	Spring (The Four Seasons), RV 269: Allegro					yes	
-5893493	Jingle Bells						a jazz version of today
 5377550	Chaconne in F minor, P. 43						
 2927196	The Barber of Seville: Overture				132		
 143035							from a printed collection by James Curnow
 5384219							made from another person's arrangement
 4159766							the version of a duo of today
-5828744							by Johan Halvorsen (died 1935), after Handel
 3104756							taken down from a recording of a later arrangement
 4827386							the version of William Zinn
 4920576							the version of Watson Forbes
@@ -228,11 +224,8 @@ id	title	by	from	bars	bpm	tip	strike
 5903585							the version of Larry Clark
 5669430							made from another person's arrangement
 5817955							made from another person's arrangement
-5976504							the version of a rock band
-5871190							a bossa nova of today
 173280							the source of the arrangement is not known
 264891							a rock version of today
-5856885							a jazz version of today
 5959174							from the music of a film of 1971
 153273							taken down from a video of another person's version
 308786							by Remo Giazotto (died 1998), not by Albinoni
@@ -245,10 +238,8 @@ id	title	by	from	bars	bpm	tip	strike
 6387080							by Leopold Godowsky (died 1938), after Rameau
 6129676							made from another person's arrangement
 6329419							partly by Sergei Rachmaninoff (died 1943)
-5745835							a joke
 5785668							by Edward Elgar (died 1934)
 196656							with a piano part by T. Tertius Noble (died 1953)
-5971774							a joke
 94830							the title is an insult
 5758068							written for minstrel shows, in words that insult
 5786836							written for minstrel shows, in words that insult
@@ -276,7 +267,6 @@ id	title	by	from	bars	bpm	tip	strike
 6071115	Flight of the Bumblebee					yes	
 65113	Symphony No. 5 in C minor, Op. 67: Allegro con brio						
 6322749	Nessun dorma (Turandot)						
-5866840	Jingle Bells (string quartet)					yes	
 1509871	Largo (Symphony No. 9, "From the New World"), Op. 95					yes	
 3862631	Wedding March (A Midsummer Night's Dream)						
 5595942	Arietta (Lyric Pieces), Op. 12 No. 1						
@@ -293,7 +283,6 @@ id	title	by	from	bars	bpm	tip	strike
 6225893	La Campanella (Grandes études de Paganini No. 3)					yes	
 5721751	Dido's Lament (When I am laid in earth)						
 951686	Ride of the Valkyries (with voices)						
-4272096	Ave Maria, D. 839 (string quartet)					yes	
 3232771	Für Elise, WoO 59					yes	
 2002091	Ombra mai fu (Largo from Xerxes), HWV 40						
 82957	Twinkle, Twinkle, Little Star (Ah! vous dirai-je, maman), K. 265					yes	
@@ -306,7 +295,7 @@ id	title	by	from	bars	bpm	tip	strike
 6262328	Trumpet Concerto in E-flat major: Finale					yes	
 5126660	Symphony No. 8 ("Unfinished"), D. 759: Allegro moderato		1	16	100		
 5945055	Ode to Joy (Ode an die Freude)						
-5642661	Flower Duet (Lakmé)		23			yes	
+5642661	Flower Duet (Lakmé)		23				
 146953	Wachet auf, ruft uns die Stimme (Sleepers Wake), BWV 645					yes	
 1140631	Va, pensiero (Nabucco)					yes	
 188368	The Elephant (The Carnival of the Animals)					yes	
@@ -317,7 +306,6 @@ id	title	by	from	bars	bpm	tip	strike
 6325171	Étude in D-sharp minor, Op. 8 No. 12						
 6218623	Little Prelude in C major, BWV 924						
 5925319	Piano Concerto No. 21, K. 467: Andante						
-5973346	Csárdás (two clarinets)						
 4232701	Flower Duet (Lakmé)					yes	
 1634641	Brandenburg Concerto No. 2 in F major, BWV 1047					yes	
 3312976	Symphony No. 40 in G minor, K. 550: Menuetto						
@@ -330,12 +318,10 @@ id	title	by	from	bars	bpm	tip	strike
 3311716	Symphony No. 40 in G minor, K. 550: Andante						
 5966939	The Entertainer (guitar)						
 1214846	Libiamo ne' lieti calici (La traviata), choir parts						
-5951904	Csárdás (violin and ensemble)		5	5		yes	
 5848442	Twelve Variations on Ah! vous dirai-je, maman, K. 265						
 131303	Little Prelude in C major, BWV 933						
 5206349	Oh! Susanna					yes	
 2341091	Symphony No. 6 ("Pastoral"), Op. 68: Allegro						
-5862983	Gavotte (Orchestral Suite No. 3, BWV 1068)						
 4272056	The Nutcracker: Miniature Overture						
 6175237	Summer (The Four Seasons), RV 315: Allegro non molto						
 2744781	Wedding March (A Midsummer Night's Dream)						
@@ -370,7 +356,6 @@ id	title	by	from	bars	bpm	tip	strike
 191217	Surprise Symphony (No. 94): Andante					yes	
 949716	Symphony No. 7 in A major, Op. 92: Allegretto (string quintet)						
 5905496	Summer (The Four Seasons), RV 315: Presto (trio)			16	140		
-108610	Ave Maria, D. 839 (two saxophones)						
 6067369	Intermezzo in A major, Op. 118 No. 2					yes	
 2733076	Kyrie (Requiem in D minor, K. 626)						
 1398776	Habanera (Carmen)					yes	
@@ -382,7 +367,6 @@ id	title	by	from	bars	bpm	tip	strike
 1972546	Locus iste					yes	
 5721755	Thy hand, Belinda (Dido and Aeneas)						
 6110403	Étude in F major, Op. 10 No. 8						
-5677874	Funiculì, funiculà (two violins)					yes	
 283091	Piano Sonata No. 2 in B-flat minor, Op. 35						
 74466	Ode to Joy (Himno a la Alegría)						
 4112996	Song without Words, Op. 109					yes	
@@ -412,7 +396,7 @@ id	title	by	from	bars	bpm	tip	strike
 88960	Barcarolle (The Tales of Hoffmann)			8	46	yes	
 4794865	Prelude (Suite bergamasque)						
 3884596	Étude in C minor, Op. 25 No. 12 ("Ocean")						
-5783438	Panis angelicus					yes	
+5783438	Panis angelicus						
 4123246	Dank sei dir, Herr (Arioso)						
 34280	Fugue in C minor, BWV 847						
 5912041	Polovtsian Dance (Prince Igor)					yes	
@@ -443,7 +427,6 @@ id	title	by	from	bars	bpm	tip	strike
 695381	Trumpet Concerto in E major: Allegro						
 6040694	Étude in C major, Op. 10 No. 1 ("Waterfall")					yes	
 1108986	Lute Concerto in D major, RV 93: Largo					yes	
-504041	Dance of the Reed Flutes (The Nutcracker)					yes	
 130041	Brandenburg Concerto No. 3 in G major, BWV 1048					yes	
 6318699	Der Tod und das Mädchen (Death and the Maiden), D. 531						
 5910718	Violin Concerto in D major, Op. 35: Canzonetta						
@@ -487,14 +470,11 @@ id	title	by	from	bars	bpm	tip	strike
 1071146	Flute Sonata in E-flat major, BWV 1031						
 1674336	Piano Sonata No. 8 ("Pathétique"), Op. 13: Adagio cantabile						
 5911434	Prelude in D-flat major, Op. 28 No. 15 ("Raindrop")					yes	
-5857455	Moonlight Sonata (easier arrangement)						
 5918329	Für Elise, WoO 59 (another version)						
 518461							by Federico Mompou (died 1987), variations on a prelude of Chopin
 4837981							after a version of the 1970s, not the hymn of Parry
 5868939							not by Chopin: the song is of the 20th century
 6003192							a private joke as the title, nobody finds it
-6003203							a private joke as the title, nobody finds it
-6003198							a private joke as the title, nobody finds it
 6075329							a joke with a few notes of Beethoven
 4349971							a new piece after Für Elise, not by Beethoven
 5901137							a joke with the Little Fugue, the notes are changed
@@ -515,7 +495,6 @@ id	title	by	from	bars	bpm	tip	strike
 5985035	The Hut on Hen's Legs (Pictures at an Exhibition), brass						partly after the orchestra of Ravel (died 1937)
 1251626	Carmen: Overture						
 6353276	Mélodie (Souvenir d'un lieu cher, Op. 42 No. 3)						
-5470809	Fantasia in C minor, BWV 906						
 54670	Komm, lieber Mai (Sehnsucht nach dem Frühling), K. 596						
 148528	Sextet (Lucia di Lammermoor)						
 5335663	Piano Sonata No. 16 in C major, K. 545: Andante						
@@ -539,10 +518,8 @@ id	title	by	from	bars	bpm	tip	strike
 5768561	Glory to God (melody of the Bridal Chorus, Lohengrin)						a hymn to the tune of the Bridal Chorus, nobody says by whom
 5553614	Impromptu in E-flat major, Op. 90 No. 2 (a part)						
 4473121							as it is sung in a film of 2002
-5924039							a simplified arrangement by a musician of today
 5296701							a version for electric guitars of today
 6223907							major and minor were exchanged in 2020
-4571125							arranged by a musician of today
 5869124							arranged by G. E. Holmes (died 1945)
 5328193							arranged by Miguel Llobet (died 1938)
 5914397							arranged by Walter Barnes (died 1952)
@@ -591,11 +568,7 @@ id	title	by	from	bars	bpm	tip	strike
 5875318	Harpsichord Concerto No. 4 in A major, BWV 1055: Allegro						
 4919687	Mrs. Judge						
 4705508	Planxty Burke						
-453	Habanera (Carmen)						
-155	Canon in D major (guitar)						
-178	William Tell: Overture (Finale)						
 4320621	When I am laid in earth (Dido and Aeneas)						
-5832249							the music of a video game, not by Beethoven
 5678491							the music of a video game, not by Beethoven
 191830							the music of a video game, not by Chopin
 5975262							not by Bach
@@ -606,7 +579,6 @@ id	title	by	from	bars	bpm	tip	strike
 4978612							a part of it was added by a guitarist of today
 703846							has parts of an arrangement of today
 5653975							after an arrangement of today
-5772821							after an arrangement of today
 5866486							a mixture of several pieces, made today
 5870406							a mixture of several pieces, made today
 5892493							a joke, mixed with a Christmas song
@@ -614,9 +586,6 @@ id	title	by	from	bars	bpm	tip	strike
 1665676							an exercise after the left hand of Op. 9 No. 2
 3098386							a piece by Mozart under the name of Beethoven
 5803352							nobody can tell which piece it is
-5140177							an edition by Carl Flesch (died 1944)
-5204056							after an edition of today
-5027235							a piano version by Otto Singer (died 1931)
 5509768							a version by Max Seiffert (died 1948)
 6113879							first printed in 1968
 6370396							first printed in 1968
@@ -645,10 +614,8 @@ id	title	by	from	bars	bpm	tip	strike
 3285361	Canon in D major (quintet)						
 79840	Symphony No. 40 in G minor, K. 550						
 1660721	Winter (The Four Seasons): Largo						
-225871	Für Elise, WoO 59						
 43902	In the Hall of the Mountain King						
 5903378	Astro del ciel (Silent Night)						an arrangement by Luigi Picchi (died 1970)
-5923120	La donna è mobile (Rigoletto)						
 5955058	Dido's Lament (Dido and Aeneas)						
 5728126	Jesu, Joy of Man's Desiring, BWV 147						the source of the arrangement is not known
 5728024	Silent Night						
@@ -660,7 +627,6 @@ id	title	by	from	bars	bpm	tip	strike
 5551642	Waltz in A minor, B. 150						
 158397	Te Deum: Prelude (the Eurovision melody)						
 6443010	Concerto for Strings in G minor, RV 157						
-139164	Pavane, Op. 50						
 130054	Brandenburg Concerto No. 6 in B-flat major, BWV 1051						
 6434477	Arioso (violin and piano)						
 6089066	Vive le vent (Jingle Bells)						
@@ -681,7 +647,6 @@ id	title	by	from	bars	bpm	tip	strike
 5581664	Partita No. 3 in A minor, BWV 827: Fantasia						
 5592036	Partita No. 3 in A minor, BWV 827: Gigue						
 5920311	Fantasia in D minor, K. 397						
-5606552	Casta diva (Bellini)						
 5841493	March in D major, BWV Anh. 122						
 5862239	Symphony No. 3 ("Eroica"), Op. 55: horns						
 5367203	Symphony No. 3 ("Eroica"), Op. 55: Scherzo, the three horns						
@@ -716,7 +681,6 @@ id	title	by	from	bars	bpm	tip	strike
 4903926	O Jesu Christ, meins Lebens Licht, BWV 118						
 5779777	Adeste Fideles (Hai mari berhimpun)						
 4198061	With drooping wings (Dido and Aeneas)						
-448141	See, the conqu'ring hero comes (Judas Maccabaeus; wind orchestra)						
 391521	See, the conqu'ring hero comes (Judas Maccabaeus)						
 5733821	Poet and Peasant: Overture (woodwind quintet)						
 457396	Wachet auf, ruft uns die Stimme, BWV 140: Chorale						
@@ -730,10 +694,8 @@ id	title	by	from	bars	bpm	tip	strike
 5217161	Concerto in G major, BWV 980 (after Vivaldi)						
 5746592	O Isis und Osiris (The Magic Flute)						
 5913021	The Nutcracker Suite: Miniature Overture						
-5963366	March (The Nutcracker; small band)		9	16			
 1322951	Study, Op. 35 No. 16						
 5975220	Sleepers Awake (Wachet auf), BWV 140						
-5900370	Canon in D major ("Christmas melody")						
 5956699	Minuet in E major (String Quintet, Op. 11 No. 5)						
 6286567	Gnomenreigen (Dance of the Gnomes)						
 165019	Bagatelle						
@@ -775,7 +737,6 @@ id	title	by	from	bars	bpm	tip	strike
 339836							converted from an edition of today
 5971700							converted from an edition of today
 6096925							after an edition of today
-5986221							after the typesetting of somebody else
 5457770							the version of Nancy and Randall Faber
 5967281							after an arrangement of today
 158763							copied from another website
@@ -844,4 +805,293 @@ id	title	by	from	bars	bpm	tip	strike
 5747423	Largo (Symphony No. 9, "From the New World"), Op. 95, alto saxophone						
 5814230	Largo (Symphony No. 9, "From the New World"), Op. 95, two strings						
 4707606	Funeral March (Piano Sonata No. 2, Op. 35), in A minor						
-5965386	Gymnopédie No. 1 (duet)						
+5837796							an edition of a publisher, who claims rights
+158306							after an arrangement by Pedro Traversari, who died in 1956
+158411							written down from a recording of 2008
+167516							a piece of today
+4409191							a ragtime version of today
+1351051							from a fake book
+5966241							copied from an edition of another site
+5954262							written down from a recording of 2020
+5907817							written down from a recording of today
+5337119							arranged by Carl Schreiber, whose years are not known
+5925706							by Vladimir Vavilov, who died in 1973
+5961418							an arrangement by somebody else than the uploader
+5971269							after an arrangement of the ensemble Altacapella
+5883496							after a show of 2009
+5608909							after an edition of Henle and Breitkopf
+2361736							a paraphrase of today
+5942657							a lesson of today
+6187592							a version for practising
+6187659							a version for practising
+5984578							not finished
+5880996							by Astor Piazzolla, who died in 1992
+5867476							by Pedro I of Brazil, not by this composer
+5834901							the second violin alone
+5814147							the composer of the tune is not known
+5767203							the composer of the tune is not known
+5797714							the composer of the tune is not known
+5787146							the composer of the tune is not known
+6031203							rules with examples, no piece
+6267262							examples of a textbook, no piece
+6270628							examples of a textbook, no piece
+6274608							examples of a textbook, no piece
+6270234							examples of a textbook, no piece
+4955850	O Canada					yes	
+4460386	Amazing Grace					yes	
+5292192	Caprice on Schubert's Erlkönig, Op. 26						
+99318	Hino Nacional Brasileiro (Brazilian anthem)						
+2578901	Hino Nacional Brasileiro (Brazilian anthem)						
+1013896	Hino Nacional Brasileiro (Brazilian anthem)						
+572	Het Wilhelmus (Dutch anthem)						
+153800	Radetzky March, Op. 228					yes	
+5962167	Radetzky March, Op. 228						
+5924516	Radetzky March, Op. 228						
+30515	Cantate Domino (Judas Maccabaeus)	George Frideric Handel					
+5859663		Franz Schubert					
+1494891	Canzon a una flautin overo corneto						
+43189	Tourdion					yes	
+1140681	Tourdion						
+139233	O Canada						
+1156606	Niel Gow's Lament for the Death of his Second Wife						
+4888577	Niel Gow's Lament for the Death of his Second Wife						
+5125430	Niel Gow's Lament for the Death of his Second Wife						
+872771	El Choclo			9	120	yes	
+5885692	El Choclo						
+2412256	A Portuguesa (Portuguese anthem)						
+2380891	A Portuguesa (Portuguese anthem)						
+3163681	Bist du bei mir						
+1669456	Burlesque in G major						
+91042	Rosa das rosas (Cantiga de Santa Maria No. 10)						
+5211514	Rosa das rosas (Cantiga de Santa Maria No. 10)						
+1018391	Amarilli, mia bella						
+4816894	La Paloma		4:4	9		yes	
+2325696	Exultate Deo						
+157717	Hyfrydol (Alleluia, Sing to Jesus)						
+171870	Shche ne vmerla Ukraina (Ukrainian anthem)						
+3695536	Shche ne vmerla Ukraina (Ukrainian anthem)						
+612946	Sinfonietta: Fanfare						
+2863151	Simple Gifts (round for two)						
+504526	Simple Gifts						
+4935208	Simple Gifts						
+48404	Lijepa naša domovino (Croatian anthem)						
+2869266	Ombra fedele anch'io (Idaspe)						
+37412	Galliard No. 10						
+60622	Galliard No. 3						
+5974093	Amar, Nocturne						
+342316	De profundis clamavi						
+5881723	La Cinquantaine					yes	
+2025496	O Canada						
+6092209	O Canada						
+5863487	O Canada						
+5962919	O Canada						
+5625453	O Canada Waltz						
+1847861	La suave melodia						
+5145193	Il Canto degli Italiani (Italian anthem)						
+6292950	Il Canto degli Italiani (Italian anthem)						
+5897736	Il Canto degli Italiani (Italian anthem)						
+6305143	Preparatory Exercises in All Keys						
+1153096	Your Shining Eyes						
+4811909	Flor amorosa						
+6231265	Étude in A minor, Op. 50 No. 2						
+2302551	Ah Robin, Gentle Robin						
+2318241	Le ray au soleyl (canon)						
+185758	Étude, Op. 45 No. 6						
+1811981	Duet, Op. 23 No. 4: Allegro						
+6024301	Vocalise No. 1, Op. 9						
+5240137	Sonata No. 24 in D minor						
+5516968	Toccata in G minor						
+74325	Veni Jesu						
+356281	Crescendo						
+39883	Duo, Op. 61 (flute and guitar)						
+1353821	Rex tremendae (Requiem, Op. 5)						
+14891	Une jeune fillette						
+2228236	Kimigayo (Japanese anthem)						
+729261	Lorena						
+5473398	Schenkt man sich Rosen in Tirol (Der Vogelhändler)						
+883316	Lofsöngur (Icelandic anthem)						
+5449027	Lofsöngur (Icelandic anthem)						
+153814	St Helen (Lord, Enthroned in Heavenly Splendour)						
+5527913	Weep, O Mine Eyes						
+2085181	Weep, O Mine Eyes						
+6184182	Weep, O Mine Eyes						
+5886417	Concertino for alto saxophone and piano						
+2310566	La Marguerite (mazurka)						
+696241	Plaisir d'amour						
+5983933	Plaisir d'amour						
+5904106	Plaisir d'amour (cello)						
+5904111	Plaisir d'amour (two cellos)						
+6389276	Sonata in G major for recorder and piano						
+2573456	Chi la gagliarda						
+5528079	Chi la gagliarda						
+4674593	Over the Waves (Sobre las olas)						
+3646336	Bacco, Bacco						
+5308771	Le Api (The Bees)						
+5593559	Étude No. 1						
+4115876	Aire vasco						
+5861107	Silent Night (easy piano)						
+5771625	Silent Night						
+5803070	Silent Night						
+5960450	Silent Night	Franz Xaver Gruber					
+1961231	Love's Old Sweet Song (Just a Song at Twilight)						
+1717781	Ja nus hons pris						
+6032651	Alte Kameraden (Old Comrades)						
+5879563	Andante and Rondo, Op. 25						
+4891301	Ave Maria, Op. 41 (four cellos)						
+1941676	M-O-T-H-E-R						
+5121604	Daisy Bell (Bicycle Built for Two)		41	16	160		
+4610264	Daisy Bell (Bicycle Built for Two)		44	16	160		
+4867204	Daisy Bell (Bicycle Built for Two)						
+2370201	La Marseillaise						
+6180412	Minuet in G major, BWV Anh. 114						
+5907053	Minuet in G minor, BWV Anh. 115						
+6382600	Minuet in G minor, BWV Anh. 115						
+5945627	Minuet in G minor, BWV Anh. 115						
+5499366	Gottschalk Waltz						
+5948327	The Star-Spangled Banner						
+4871264	Längtan till landet (Vintern rasat)						
+4918456	The Banks of Green Willow						
+4421646	The Banks of Green Willow						
+3896781	Der er et yndigt land (Danish anthem)						
+6126830	Der er et yndigt land (Danish anthem)						
+5887104	Shedd el hizam						
+5911596	Florentiner March, Op. 214						
+5917222	Berceuse (Jocelyn)						
+5780435	Melody in F, Op. 3 No. 1					yes	
+4912142	American Patrol			9	192		
+4943629	Annie Laurie						
+5012509	Annie Laurie						
+4831430	Annie Laurie						
+4703254	Annie Laurie						
+4824073	Annie Laurie						
+4587577	Annie Laurie						
+4668758	Annie Laurie Schottische						
+5730128	Ihr Kinderlein, kommet (O Come, Little Children)						
+5824713	Les Filles d'azur: Introduction et Chœur						
+5824714	Les Filles d'azur: Duetto, Ballet des Esprits de l'air						
+5824716	Les Filles d'azur: Ballet des Esprits de la terre						
+5824717	Les Filles d'azur: Scène et Duetto						
+5824719	Les Filles d'azur: Allegro						
+5824721	Les Filles d'azur: Prière						
+5824722	Les Filles d'azur: Scène						
+5824724	Les Filles d'azur: Romance						
+5824725	Les Filles d'azur: Finale						
+6388696	Concerto No. 5 in D minor (after D. Scarlatti)						
+6309568	Étude No. 8 (tenor saxophone)						
+3506976	Nocturne, Op. 8						
+5093302	Berceuse, Op. 11 No. 1						
+3777426	Prelude, Op. 6 No. 1						
+5327706	Prelude, Op. 6 No. 6						
+5072469	Chant d'automne, Op. 26						
+4719083	A Division on a Ground						
+6357279	Quod chorus vatum						
+6035110	Partita in A minor: Capriccio						
+5238788	When I Was One-and-Twenty (A Shropshire Lad)						
+5188092	Loveliest of Trees (A Shropshire Lad)						
+5895882	Loveliest of Trees (A Shropshire Lad)						
+5510710	Messe de Requiem: Introit						
+6120398	Passacaille (Livre de guitare dédié au Roy)						
+6058556	Prélude (Livre de guitare dédié au Roy)						
+6149140	Bourrée (Livre de guitare dédié au Roy)						
+5880389	Rondeau in A major						
+6306758	Phantasia in A minor						
+5686973	Flute Sonata No. 5 in G minor						
+5422427	Due fughe dissimili in una						
+5438553	Quam pulchra es						
+2093826	Se for svulmende sejl						
+6107663	Tant que vivray (vihuela)						
+6352441	Love's Farewell						
+6352432	Love's Farewell						
+6351863	Love's Farewell						
+6352413	Love's Farewell						
+6350015	Love's Farewell						
+6097346	The Old Humor						
+6295084	Trumpet Voluntary						
+6388685	Concerto grosso No. 6 (after D. Scarlatti)						
+5267408	Missa pro defunctis: Introitus						
+5268133	Missa pro defunctis: Kyrie						
+5268957	Missa pro defunctis: Graduale						
+5271057	Missa pro defunctis: Offertorium						
+5273971	Missa pro defunctis: Sanctus						
+5303345	Missa pro defunctis: Agnus Dei						
+5449036	Requiem for Josquin: Introitus						
+5469211	Requiem for Josquin: Kyrie						
+5473429	Requiem for Josquin: Sanctus						
+5474685	Requiem for Josquin: Agnus Dei						
+2084821	Dormi Jesu dulcissime						
+4690446							the violin part alone
+5953109							one part of a duet
+5953115	Étude No. 17						
+1347426	Ihr Kinderlein, kommet (O Come, Little Children)						
+6164138	Piece for flute and piano, Op. 371 No. 2						
+5961634	Nocturne for violin and piano						
+2934481	Piano Sonata, Op. 10: I						
+6373192	Chorale Prelude on Lobe den Herren						
+3138171	Quadruple Fugue (Credo for eight voices)						
+5834207	Guitar Sonata, Op. 22 No. 2						
+5834194	Guitar Sonata, Op. 22 No. 2 (tablature)						
+5960244	Prélude (Suite in D minor)						
+5948737	Allemande (Suite in D minor)						
+5949997	Courante (Suite in D minor)						
+5951126	Second Courante (Suite in D minor)						
+5951987	Sarabande (Suite in D minor)						
+5953288	Gigue (Suite in D minor)						
+5954695	Chaconne L'Inconstante (Suite in D minor)						
+5943073	Sarabande (Suite in A minor)						
+5940285	Menuet in G minor						
+5937460	Chi vuol comprar la bella calandrina						
+5903857	Flute Sonata No. 2: Affettuoso						
+5903858	Flute Sonata No. 2: Moderato						
+6262664	Flute Sonata, Op. 1 No. 8: Poco allegro						
+5879573	Mein Vater, schau, wie ich mich quäle (Brockes Passion)						
+5984520	Foundation Studies for Violin, No. 1						
+5984550	Foundation Studies for Violin, No. 2						
+5984572	Foundation Studies for Violin, No. 3						
+5984657	Foundation Studies for Violin, No. 7						
+5984680	Foundation Studies for Violin, No. 8						
+6354676	Voluntary No. 7						
+5838971	Flute Quintet No. 1 in E minor, Op. 41						
+6215006	Cotillon: Castilian						
+6249580	Cotillon: Francis						
+4683283	Courant on Harte diefje waerom zoo stil						
+5942482	Johannespassion: Jesum von Nazareth						
+5888129	Canon in C						
+5730181	Tallis's Ordinal (The Heavenly Child in Stature Grows)						
+6393871	Trio Sonata in A minor, Op. 5 No. 1						
+5820582	Brightest and Best						
+5934461	Choral bass No. 10						
+5934510	Choral bass No. 17						
+6309081	Iste confessor						
+6138063	Velkommen, Enge med Morgenluft						
+4662803	Faine would I wed a faire yong man						
+4601350	My love hath vowd hee will forsake mee						
+5785997	Freuen wir uns						
+5789948	Christus, der uns selig macht						
+5852135	Olaf Trygvason						
+5814971	Hear Thy Children, Gentle Jesus						
+5935155	La Damnation de Faust: Plaines de Hongrie						
+5284743	Suite No. 2 in A major for solo violin						
+5303001	Suite No. 3 in B-flat major for solo violin						
+5312988	Suite No. 4 in C major for solo violin						
+5322179	Suite No. 5 in D minor for solo violin						
+6027853	Branle de Champagne IX (Danceries, Book 6)						
+4958289	Branle de Champagne						
+5409537	Duetto in F minor for bassoon and keyboard						
+4171691	Sinfonia funebre in F minor						
+6084145	Concerto No. 3: Adagio						
+6260434	Toy Symphony (Kindersinfonie)						
+5702737	A Hornepype						
+5751678	Tombeau de Monsieur de Lenclos						
+5974267	Étude, Op. 45 No. 6						
+1941986	The Sidewalks of New York						
+131816	The Last Rose of Summer						
+5855706	Soir sur la plaine						
+5973046	Bist du bei mir	Gottfried Heinrich Stölzel					
+5895115	Bist du bei mir (cello and piano)	Gottfried Heinrich Stölzel					
+5881904						yes	
+5936071						yes	
+5799631						yes	
+5916116	Prelude in C major, BWV 846						
+6390770	Psaume 38						
+5983575	Softly the Spirit Flew, Op. 47 No. 2						
+5982217	In Church (Album for the Young), Op. 39 No. 24						

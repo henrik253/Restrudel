@@ -21,8 +21,13 @@ HERE = Path(__file__).parent
 LATEST_DEATH = 1930
 LEAST_VIEWS = 10  # what fewer people have opened, nobody has checked
 
-# a free score of an old piece may be somebody's own version of it
-ARRANGED = re.compile(r"\b(arr|arrg|arranged|arrangement|arranger|version|cover|remix|medley|adapted|adapt\w*|transcri\w*)\b")
+# a free score of an old piece may be somebody's own version of it, said in any language
+ARRANGED = re.compile(r"\b(arr|arrg|version|cover|remix|medley|edited|rearr\w*|adapt\w*|orchestrated|semplificat\w*)\b"
+                      r"|arrang|arranj|arregl|(?<!choral)bearb|transcri|trascri|transkri")
+# arrangements that are nearly as old as the pieces: by Liszt, Tarrega, MacDowell, Erk, Dressler, Loew, and one from an
+# old print ("fuer Pianoforte arrangirt")
+OLD_ARRANGEMENTS = {"5695419", "4907089", "5468186", "5796970", "4251691", "5687969", "6293498", "5859663", "5962774",
+                    "6025473", "6318699"}
 
 # and some rows are no pieces at all, or jokes and dances of today made from one
 NO_PIECE = re.compile(r"\b(jazz|swing|bossa|meme|remake|impossible|analysis|accompaniment|accomp|assignment|audition|practice|"
@@ -42,6 +47,12 @@ def plain(text: str) -> str:
     """Small letters without accents, for comparing."""
     flat = "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
     return re.sub(r"[^a-z0-9]+", " ", flat.lower()).strip()
+
+
+def arranged(text: str) -> bool:
+    """Does the text name an arranger or editor? Often he is glued to the name: "PachelbelArr.by", "Mozartarr. E"."""
+    apart = re.sub(r"(?<=[a-z\d])(?=[A-Z])|(?<=\d)(?=[a-z])|(?<=[a-z])(?=arr[.:])", " ", text)
+    return bool(ARRANGED.search(plain(re.sub(r"\b[Ee]d\.", "edited ", apart))))
 
 
 def composers() -> dict[str, tuple[str, int, int]]:
@@ -74,7 +85,9 @@ def main(table: str, work: str) -> None:
             if r["subset:deduplicated"] != "True" or r["mid"] in ("", "NA") or r["mxl"] in ("", "NA"):
                 continue
             title, subtitle = repaired(r["title"]), repaired(r["subtitle"])
-            if ARRANGED.search(plain(f"{title} {subtitle} {repaired(r['composer_name'])}")) or NO_PIECE.search(plain(title)):
+            number_ = Path(r["metadata"]).stem
+            if NO_PIECE.search(plain(title)) or (
+                    number_ not in OLD_ARRANGEMENTS and arranged(f"{title} {subtitle} {repaired(r['composer_name'])}")):
                 continue
             views, ratings = int(number(r["n_views"])), int(number(r["n_ratings"]))
             if views < LEAST_VIEWS and not ratings:

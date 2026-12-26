@@ -118,7 +118,7 @@ describe('a piece', () => {
   it('is the figure that its notes draw', async () => {
     // when this fails, look.js has changed: node library/build.mjs makes the index again
     for (const at of places(0, 0.001, 0.01, 0.1, 0.3, 0.6, 0.99)) {
-      const s = await lib.open(index.id[at]), { found } = await lib.find(s?.title ?? '', 99),
+      const s = await lib.open(index.id[at]), { found } = await lib.find(`${s?.title} ${s?.by}`, 99),
         piece = found.flatMap((x) => x.versions).find((x) => x.id === index.id[at]);
       assert.ok(s && piece, `${index.id[at]} finds itself`);
       const real = look(s), { kind, p, q, e, d, hues } = piece.figure;
