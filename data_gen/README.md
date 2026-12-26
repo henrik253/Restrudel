@@ -25,7 +25,8 @@ Node tooling that turns Strudel pattern strings into training samples.
   A sketch asks only for **sounds that strudel.cc has** when it opens
   (`sounds.json`, written by `sound_names.mjs`): a name from somebody's own sample
   folder would be silence. With `--timbre-coverage` a drum voice gets one of 71 drum
-  machines, and always one that has all of its sounds.
+  machines, and always one that has all of its sounds. Step numbers (`n`) of a melody
+  always come with a scale: without one a synthesizer plays the same C again and again.
 
   `--yaml` writes `generator`, `params`, `count`, and `songs: [{id, seed, voices,
   code}]`, where each `code` is a YAML literal block scalar (`|`) — real newlines,

@@ -119,7 +119,8 @@ const fmtNum = (v) => Number.isInteger(v) ? String(v) : String(+v.toFixed(4)).re
 // and what strudel.cc does not have when it opens (sounds.json) is left out. perc has
 // no class in the model's vocabulary, so it is no loss either.
 const { kit, machines, others } = read('sounds.json');
-const SOUNDS = new Set([...kit.split(' '), ...others.split(' '), ...Object.keys(read('instruments.json').synths), 'white', 'pink', 'brown']);
+const { synths, recorded } = read('instruments.json');
+const SOUNDS = new Set([...kit.split(' '), ...others.split(' '), ...Object.keys(synths), 'white', 'pink', 'brown']);
 const MEANS = { kick: 'bd', snare: 'sd', sn: 'sd', hat: 'hh', hats: 'hh', cymbal: 'cr', crash: 'cr', cowbell: 'cb', rect: 'square' };
 const isRest = (token) => token.startsWith('~');
 
@@ -130,7 +131,15 @@ function soundToken(token) {
   return isRest(token) ? token : SOUNDS.has(sound) ? sound + rest : null;
 }
 const noteToken = (token) => (/^(~|-?[\d.]+|[a-g][#bsf]*-?\d*)(?![\w#])/i.test(token) ? token : null);
-const CLEAN = { s: soundToken, sound: soundToken, note: noteToken };
+const numberToken = (token) => (/^(~|-?[\d.]+(?![\w#]))/.test(token) ? token : null);
+const CLEAN = { s: soundToken, sound: soundToken, note: noteToken, n: numberToken };
+
+/** n counts the steps of a scale. A synthesizer without a scale takes it for the number of its overtones, and the melody is one C again and again. */
+function fitScale(rng, chain) {
+  const names = chain.find((c) => SAMPLE_ASSIGN.has(c.fn))?.content.match(/[a-z]\w*/gi) ?? [];
+  const melody = names.every((name) => name in synths || name in recorded);
+  if (melody && chain.some((c) => c.fn === 'n') && !chain.some((c) => c.fn === 'scale')) chain.push({ fn: 'scale', content: sampleContent(rng, 'scale') });
+}
 
 const MACHINES = Object.entries(machines).map(([name, drums]) => [JSON.stringify(name), new Set(drums.split(' '))]);
 
@@ -314,6 +323,7 @@ export function generateSong(seed) {
       chain.push({ fn: 's', content: JSON.stringify(wf === 'fm' ? 'sine' : wf) });
       for (const fn of wf === 'fm' ? ['fm', 'fmh'] : []) if (!fns.has(fn)) chain.push({ fn, content: coverageValue(rng, fn) });
     }
+    fitScale(rng, chain);
     // S3: a drum voice with no bank → rotate the drum machine.
     fitBank(rng, chain, TIMBRE_COVERAGE && !hasPitch && DRUM_RE.test(sound?.content));
     lines.push('$: ' + chain.map(({ fn, content }) => `${fn}(${content})`).join('.'));

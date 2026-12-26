@@ -46,6 +46,17 @@ for (const more of [['--timbre-coverage'], []]) {
   });
 }
 
+test('a melody of step numbers has a scale: without one a synthesizer plays the same C again and again', () => {
+  const { synths, recorded } = read('instruments.json');
+  const voices = sketches(300).flatMap((code) => code.split('\n').filter((line) => /\bn\(/.test(line)));
+  assert.ok(voices.length > 30, `${voices.length} voices with step numbers`);
+  for (const line of voices) {
+    const names = line.match(/\b(?:s|sound)\("([^"]*)"\)/)?.[1].match(/[a-z]\w*/gi) ?? [];
+    assert.ok(line.includes('.scale(') || !names.every((name) => name in synths || name in recorded), line);
+    assert.doesNotMatch(line, /\bn\("[^"]*\b[a-g][#bs]?\d/i, 'a step number, not the name of a note');
+  }
+});
+
 test('the same seed gives the same sketches', () => {
   assert.deepEqual(sketches(5, '--timbre-coverage'), sketches(5, '--timbre-coverage'));
 });
