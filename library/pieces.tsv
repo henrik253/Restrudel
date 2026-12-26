@@ -48,7 +48,7 @@ id	title	by	from	bars	bpm	tip	strike
 4219206	Cello Suite No. 1, BWV 1007: Prelude						
 4338241	Nocturne in E-flat major, Op. 9 No. 2					yes	
 5045054	Minuet in G major, WoO 10 No. 2						
-5958295	Symphony No. 5 in C minor, Op. 67 (easy)					yes	
+5958295	Symphony No. 5 in C minor, Op. 67: Allegro con brio (easy)					yes	
 154217	Tannhäuser: Overture						
 1799266	Cello Suite No. 1, BWV 1007: Prelude			8	68		
 147716	Anitra's Dance (Peer Gynt)					yes	
@@ -522,7 +522,7 @@ id	title	by	from	bars	bpm	tip	strike
 3587201	Great Mass in C minor, K. 427: Kyrie						
 22010	Großer Gott, wir loben dich (Holy God, We Praise Thy Name)						
 5919707	Flower Duet (Lakmé)						
-4907089	Symphony No. 5 in C minor, Op. 67 (piano: Liszt)						
+4907089	Symphony No. 5 in C minor, Op. 67: Allegro con brio (piano: Liszt)						
 5843286	Carol of the Bells (piano, four hands)						
 5845493	Carol of the Bells (piano)						
 5845553	Carol of the Bells (piano)						
@@ -819,7 +819,7 @@ id	title	by	from	bars	bpm	tip	strike
 5898847	Csárdás (organ)						
 4694901	The Blue Danube, Op. 314: Waltz 2						
 5829062	Solveig's Song (Peer Gynt)						
-5899596	Solveig's Song (Peer Gynt), saxophone and piano						
+5899596	Solveig's Song (Peer Gynt)						
 5836164	Sarabande in D minor, HWV 437 (violin and cello)						
 2220086	Lo, How a Rose E'er Blooming (Det hev ei rose sprunge)						
 1155841	Lo, How a Rose E'er Blooming (Det hev ei rose sprunge)						
@@ -844,3 +844,4 @@ id	title	by	from	bars	bpm	tip	strike
 5747423	Largo (Symphony No. 9, "From the New World"), Op. 95, alto saxophone						
 5814230	Largo (Symphony No. 9, "From the New World"), Op. 95, two strings						
 4707606	Funeral March (Piano Sonata No. 2, Op. 35), in A minor						
+5965386	Gymnopédie No. 1 (duet)						

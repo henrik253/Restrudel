@@ -3,7 +3,7 @@ Beethoven	moonlight|op 27 no 2	2	Moonlight Sonata Mondscheinsonate Claro de luna
 Beethoven	fur elise|woo 59	2	Für Elise For Elise Para Elisa Pour Elise Bagatelle
 Beethoven	ode (to|an)|hymne? to joy|alegria|joyful joyful	2	Ode to Joy Ode an die Freude Hymn to Joy Himno a la alegría Hymne à la joie Freude schöner Götterfunken European anthem Europahymne Symphony 9
 Beethoven	op 67 (easy|allegro con brio)|beethoven s fifth|fifth symphony|symphony no 5$	2	Fifth Symphony Fate Schicksalssinfonie Quinta sinfonía
-Beethoven	pathetique|op 13( |$)	1	Pathétique Pathetic Sonata
+Beethoven	pathetique|op 13( |$)	2	Pathétique Pathetic Sonata
 Beethoven	emperor|op 73	1	Emperor Concerto Kaiserkonzert
 Beethoven	eroica|op 55	1	Eroica Heroic Symphony
 Beethoven	pastoral|op 68	1	Pastoral Symphony Pastorale
@@ -258,5 +258,5 @@ Arbeau	branle des chevaux|branle de l official|official	0	Ding Dong Merrily on H
 Praetorius	es ist ein ros|lo how a rose	1	Es ist ein Ros entsprungen Lo How a Rose Christmas
 Luther	feste burg	1	A Mighty Fortress Is Our God Ein feste Burg
 Kuhlau	op 20 no 1	0	Sonatina
-Petzold	anh 114	2	Minuet in G Menuett Anna Magdalena Notebook Notenbüchlein Johann Sebastian Bach A Lover's Concerto
-Petzold	anh 115	1	Minuet in G minor Menuett Anna Magdalena Notebook Notenbüchlein Johann Sebastian Bach
+Petzold	anh 114	2	Minuet in G Menuett Anna Magdalena Notebook Notenbüchlein A Lover's Concerto
+Petzold	anh 115	1	Minuet in G minor Menuett Anna Magdalena Notebook Notenbüchlein

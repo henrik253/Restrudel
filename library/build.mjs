@@ -155,7 +155,7 @@ const NOTES = [];
     size = 0;
   for (const [i, p] of pieces.entries()) {
     const { fifths, lines } = p.score,
-      text = JSON.stringify({ user: user.get(p.id) ?? 0, fifths, lines: lines.map((l) => [l.name, l.sound]), more: more[i], notes: packed(p.score) });
+      text = JSON.stringify({ id: +p.id, user: user.get(p.id) ?? 0, fifths, lines: lines.map((l) => [l.name, l.sound]), more: more[i], notes: packed(p.score) });
     const now = gzipSync(text).length * 0.8; // together they pack better
     if (list.length && size + now > FILE) {
       NOTES.push(list);
@@ -187,6 +187,7 @@ const SPELLED = {
   'Mikhail Glinka': 'Michail',
   'Claude Joseph Rouget de Lisle': 'National anthem',
   'Johann Strauss II': 'Jr junior Sohn',
+  'Christian Petzold': 'Johann Sebastian Bach', // everybody looks for his minuets under this name
 };
 /** What the page knows of these pieces before it has their notes. Read by app/frontend/src/sketch/library.ts. */
 function columns(some) {
@@ -231,7 +232,7 @@ const index = {
 };
 // the recommendations have a small file of their own, so that the page need not wait for the index
 const stands = NOTES.flatMap((l, file) => l.map((_, i) => [file, i])),
-  hands = { about: ABOUT, ...columns(tips.flat().map((i) => pieces[i])), at: tips.flat().map((i) => stands[i]) };
+  hands = { about: ABOUT, size: pieces.length, ...columns(tips.flat().map((i) => pieces[i])), at: tips.flat().map((i) => stands[i]) };
 const text = JSON.stringify(index),
   kb = (n) => `${(n / 1024).toFixed(0)} KB`;
 if (process.argv[1]?.endsWith('build.mjs')) {

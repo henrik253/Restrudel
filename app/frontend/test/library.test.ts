@@ -142,7 +142,7 @@ describe('a piece', () => {
     const one = { composers: [['Somebody', 1700, 1750]], meters: ['3/4'], whom: ['piano'], kinds: ['star'], home: Array(12).fill(10),
       ranges: { star: Array(12).fill([1, 1]) }, id: [7], title: ['Untitled'], by: [0], work: [0], meter: [0], bars: [2], bpm: [90],
       for: [0], key: [5], rounds: [2], kind: [0], figure: [''], petals: [5], hue: [30], files: [1], also: [''], liked: [10] };
-    const notes = [{ user: 3, fifths: -1, lines: score.lines.map((l) => [l.name, l.sound]), more: [], notes: packed(score) }];
+    const notes = [{ id: 7, user: 3, fifths: -1, lines: score.lines.map((l) => [l.name, l.sound]), more: [], notes: packed(score) }];
     const s = await library(async (name) => (name === 'index.json' ? one : notes)).open(7);
     assert.ok(s);
     assert.deepEqual(s.notes.map((n) => n.slice(0, 6)), score.notes);
@@ -183,6 +183,43 @@ describe('eight for a day', () => {
     const lame = library(async (name) => { if (n++ === 0) throw new Error('no network'); return fromDisk(name); });
     await assert.rejects(lame.tips(), /no network/);
     assert.equal((await lame.tips()).length, 8);
+  });
+
+  it('know how many pieces there are', async () => assert.equal(await lib.size(), index.id.length));
+});
+
+describe('when the library is built again while the page is open', () => {
+  /** The files as they were before: with other pieces in front, so that everything stood in another place. */
+  const before = async (name: string) => {
+    if (name !== 'index.json') return fromDisk(name);
+    const old = structuredClone(index);
+    for (const list of Object.values(old)) if (Array.isArray(list) && list.length === index.id.length) list.reverse();
+    return old;
+  };
+
+  it('a piece still opens with its own notes, and everything is loaded anew only once', async () => {
+    const asked: string[] = [];
+    let get = before;
+    const page = library((name) => (asked.push(name), get(name)));
+    const { found: [{ piece }] } = await page.find('mountain king');
+    get = fromDisk;
+    const s = await page.open(piece.id), real = await lib.open(piece.id);
+    assert.deepEqual([s?.title, s?.code], [real?.title, real?.code]);
+    assert.equal(asked.filter((name) => name === 'index.json').length, 2);
+    assert.deepEqual((await page.more(piece.id)).map((p) => p.id), (await lib.more(piece.id)).map((p) => p.id));
+    assert.equal(asked.filter((name) => name === 'index.json').length, 2);
+  });
+
+  it('it says so when that does not help, and a lost connection throws nothing away', async () => {
+    const id = index.id[0], asked: string[] = [];
+    await assert.rejects(library(before).open(id), /not where they should be/);
+    let how = async (name: string): Promise<unknown> => { throw new Error(`no network for ${name}`); };
+    const page = library((name) => (asked.push(name), name === 'index.json' ? fromDisk(name) : how(name)));
+    await assert.rejects(page.open(id), /no network/);
+    // the server sends its start page for a file that is gone
+    how = async () => JSON.parse('<!doctype html>');
+    await assert.rejects(page.open(id), /not where they should be/);
+    assert.equal(asked.filter((name) => name === 'index.json').length, 2);
   });
 });
 

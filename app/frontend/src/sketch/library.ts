@@ -1,13 +1,15 @@
-// library.ts — the pieces a visitor can look for: about 5,100 openings of free scores, as notes (../../public/library/).
+// library.ts — the pieces a visitor can look for: about 3,350 openings of free scores, as notes (../../public/library/).
 // Where they come from and how the files are made: library/README.md at the top of the repository.
 //
 //   find(text)   the works that fit to what somebody has typed, best first
 //   open(id)     a piece as a score of this page, with its code
 //   more(id)     six pieces that are like it
 //   tips(day)    eight pieces for a day, the same for everybody
+//   size()       how many pieces there are
 //
-// Pure: no DOM. The index has 180 KB and loads when find or more is called for the first time. The tips have a file of
-// their own, and a piece that is one of them opens without the index.
+// Pure: no DOM. The index has 125 KB on its way to the page and loads when find or more is called for the first time, also
+// with an empty text: find('') makes everything ready before the first letter. The tips have a file of their own, and a
+// piece that is one of them opens without the index.
 import type { Score, ScoreNote } from './score.ts';
 import { writeCode } from './write.js';
 
@@ -103,8 +105,11 @@ interface Index extends Columns {
 interface Tips extends Columns {
   /** The file of notes and the place in it. */
   at: [number, number][];
+  /** How many pieces the whole library has. */
+  size: number;
 }
 interface Notes {
+  id: number;
   user: number;
   fifths: number;
   lines: [string, string][];
@@ -405,8 +410,9 @@ function search(shelf: Shelf, text: string): number[][] {
 
 // ---------------------------------------------------------------- the library
 
+// no-cache: the browser asks each time whether its copy is still the right one. The files belong together.
 const fetched = async (name: string): Promise<unknown> => {
-  const resp = await fetch(`/library/${name}`);
+  const resp = await fetch(`/library/${name}`, { cache: 'no-cache' });
   if (!resp.ok) throw new Error(`${name}: HTTP ${resp.status}`);
   return resp.json();
 };
@@ -446,7 +452,27 @@ export function library(get: (name: string) => Promise<unknown> = fetched) {
     return { piece: pieceOf(index, i), file, at };
   }
 
-  const notesOf = async ({ file, at }: { file: number; at: number }) => (await load<Notes[]>(`${file}.json`))[at];
+  /**
+   * A piece and its notes. When there are other notes than the index says, the library was built again while this page
+   * was open. Then everything is loaded anew, once.
+   */
+  async function withNotes(id: number): Promise<{ piece: Piece; notes: Notes } | null> {
+    for (let anew = false; ; anew = true) {
+      const found = await place(id);
+      if (!found) return null;
+      const list = await load<Notes[]>(`${found.file}.json`).catch((error) => {
+        // for a file that is gone the server sends its start page. By the name: Strudel puts a SyntaxError of its own in
+        // the place of the one that everybody has
+        if (error?.name === 'SyntaxError') return [];
+        throw error;
+      });
+      const notes = list[found.at];
+      if (notes?.id === id) return { piece: found.piece, notes };
+      if (anew) throw new Error(`the notes of ${id} are not where they should be`);
+      kept.clear();
+      shelf = null;
+    }
+  }
 
   return {
     /**
@@ -465,14 +491,15 @@ export function library(get: (name: string) => Promise<unknown> = fetched) {
 
     /** The piece as a score with its code. null: there is none with this number. */
     async open(id: number): Promise<Opened | null> {
-      const found = await place(id);
-      return found && scoreOf(found.piece, await notesOf(found));
+      const found = await withNotes(id);
+      return found && scoreOf(found.piece, found.notes);
     },
 
     /** Six pieces that sound like this one. */
     async more(id: number): Promise<Piece[]> {
-      const [found, { index }] = await Promise.all([place(id), shelved()]);
-      return found ? (await notesOf(found)).more.map((k) => pieceOf(index, k)) : [];
+      const found = await withNotes(id),
+        { index } = await shelved();
+      return found ? found.notes.more.map((k) => pieceOf(index, k)) : [];
     },
 
     /** Eight pieces for a day. */
@@ -482,7 +509,10 @@ export function library(get: (name: string) => Promise<unknown> = fetched) {
         hand = ((day % days) + days) % days;
       return Array.from({ length: DAY }, (_, k) => pieceOf(list, hand * DAY + k));
     },
+
+    /** How many pieces there are. The small file of the tips knows it. */
+    size: async (): Promise<number> => (await load<Tips>('tips.json')).size,
   };
 }
 
-export const { find, open, more, tips } = library();
+export const { find, open, more, tips, size } = library();
