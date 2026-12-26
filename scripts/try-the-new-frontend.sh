@@ -49,8 +49,8 @@ done
 echo
 echo "  Open this:  http://localhost:$port/"
 echo
-echo "  Choose a song of your own, mark a part and turn it into code, or play an example."
-echo "  Here a small listener in the page writes the code, and it misses many notes."
+echo "  Look for a piece and play it, or choose a song of your own and mark a part."
+echo "  Here a small listener in the page writes the code of your song, and it misses many notes."
 echo "  The real model does it on the website."
 echo
 
