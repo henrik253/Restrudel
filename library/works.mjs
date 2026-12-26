@@ -11,7 +11,8 @@ export function catalogue(...texts) {
   for (const text of texts) {
     const t = ` ${plain(text ?? '')} `;
     for (const [name, pattern] of [
-      ['bwv', / bwv (?:anh )?(\d+)[a-z]? /],
+      ['bwv anh', / bwv anh (\d+)[a-z]? /],
+      ['bwv', / bwv (\d+)[a-z]? /],
       ['k', / k(?:v)? ?(\d{1,3})[a-z]? /],
       ['rv', / rv ?(\d+)[a-z]? /],
       ['hwv', / hwv ?(\d+)[a-z]? /],
@@ -36,7 +37,8 @@ const apart = (a, b) =>
 
 // words that say what kind of piece it is, but not which one
 const KINDS = new Set(
-  `sonata sonate sonatina prelude praeludium preludio prelude fugue fuga fuge minuet menuet menuett minuetto waltz valse
+  `sonata sonate sonatina prelude praeludium praludium praeambulum preambulum preludio preludium fugue fuga fuge minuet
+  menuet menuett minuetto minuett waltz valse
   walzer etude study studio estudio caprice nocturne mazurka polonaise chorale choral concerto konzert symphony sinfonia
   sinfonie symphonie invention inventio allegro andante adagio largo presto vivace moderato allegretto rondo gavotte
   bourree gigue jig giga sarabande sarabanda allemande courante corrente aria air duet duett duo trio quartet quintet
@@ -49,15 +51,31 @@ const KINDS = new Set(
 );
 const said = (title) => plain(title).split(' ').filter((w) => !KINDS.has(w) && !/^\d+$/.test(w) && w.length > 2);
 
+// words that say nothing about the piece, only about this version of it
+const VERSION = new Set(
+  `a an and arr arranged arrangement by easy excerpt excerpts for from full in of on original score short simple simplified
+  solo the theme to version with piano violin viola cello flute guitar organ clarinet saxophone trumpet strings duet trio
+  quartet orchestra choir voice voices satb major minor maj min dur moll flat sharp c d e f g h b no nr op bwv k rv hwv
+  woo`.split(/\s+/),
+);
+/** "Canon in D major" and "Canon in D (string quartet)" say the same; "Minuet" alone says nothing. */
+function sayings(title, by, number) {
+  const words = plain(title).split(' ').filter((w) => !VERSION.has(w)),
+    own = said(title).length || (/Pachelbel/.test(by) && words.includes('canon'));
+  return number || own ? [...new Set(words)].sort().join(' ') : '';
+}
+
 /** The steps of the upper edge of every line, cut into pieces of six: they stay the same in every key. */
-function tunes({ notes, lines }) {
+function tunes({ notes, lines, line }) {
   const out = new Set();
   lines.forEach((_, k) => {
     const top = new Map();
-    for (const [at, , p, , line] of notes) if (line === k && p >= 0 && !(top.get(at) >= p)) top.set(at, p);
-    const line = [...top.entries()].sort((a, b) => a[0] - b[0]).map((x) => x[1]);
+    notes.forEach(([at, , p], i) => {
+      if (line[i] === k && p >= 0 && !(top.get(at) >= p)) top.set(at, p);
+    });
+    const upper = [...top.entries()].sort((a, b) => a[0] - b[0]).map((x) => x[1]);
     // a repeated tone may be a tie in another version
-    const tones = line.filter((p, i) => p !== line[i - 1]),
+    const tones = upper.filter((p, i) => p !== upper[i - 1]),
       steps = tones.slice(1).map((p, i) => p - tones[i]);
     for (let i = 0; i + 6 <= steps.length && i < 40; i++) {
       const six = steps.slice(i, i + 6);
@@ -74,11 +92,24 @@ export function sameWorks(pieces) {
   const tune = pieces.map((p) => tunes(p.score)),
     number = pieces.map((p) => catalogue(p.title, p.work)),
     words = pieces.map((p) => said(p.title).sort().join(' ')),
-    byComposer = Map.groupBy(
-      pieces.map((_, i) => i),
-      (i) => pieces[i].by,
-    );
+    title = pieces.map((p, i) => sayings(p.title, p.by, number[i])),
+    known = [...number]; // the number of a whole work: two pieces with different numbers never meet over a third one
+  const join = (a, b, sure = false) => {
+    const [x, y] = [find(a), find(b)];
+    if (x === y || (apart(known[x], known[y]) && !sure)) return;
+    root[x] = y;
+    known[y] ??= known[x];
+    if (known[x]?.part && !known[y].part) known[y] = known[x];
+  };
+  const byComposer = Map.groupBy(
+    pieces.map((_, i) => i),
+    (i) => pieces[i].by,
+  );
   for (const group of byComposer.values()) {
+    const called = new Map();
+    for (const i of group)
+      if (title[i] && !called.has(title[i])) called.set(title[i], i);
+      else if (title[i]) join(i, called.get(title[i]));
     const where = new Map();
     for (const i of group) for (const t of tune[i]) where.set(t, [...(where.get(t) ?? []), i]);
     const shared = new Map();
@@ -95,7 +126,7 @@ export function sameWorks(pieces) {
         part = n / Math.min(tune[a].size, tune[b].size);
       const same = words[a] && words[a] === words[b];
       if (apart(number[a], number[b]) && !(same && part > 0.8)) continue;
-      if ((n >= 4 && part >= 0.45) || (n >= 2 && part >= 0.15 && same)) root[find(a)] = find(b);
+      if ((n >= 4 && part >= 0.45) || (n >= 2 && part >= 0.15 && same)) join(a, b, same && part > 0.8);
     }
   }
   return pieces.map((_, i) => find(i));
@@ -174,10 +205,11 @@ export function similar(pieces, how = 6) {
     if (!seen.has(p.work) && pool.length < 2400) pool.push(i);
     seen.add(p.work);
   });
-  const most = Math.max(...pieces.map((p) => p.liked));
+  const most = Math.max(...pieces.map((p) => p.liked)),
+    called = pieces.map((p) => plain(p.title));
   return pieces.map((p, i) => {
     const near = pool
-      .filter((j) => j !== i && pieces[j].work !== p.work && plain(pieces[j].title) !== plain(p.title))
+      .filter((j) => j !== i && pieces[j].work !== p.work && called[j] !== called[i])
       .map((j) => {
         const q = pieces[j],
           far = sum(FEELS.map((k) => (p.feel[k] - q.feel[k]) ** 2)) + (p.feel.whom === q.feel.whom ? 0 : 0.35);
@@ -190,9 +222,9 @@ export function similar(pieces, how = 6) {
     for (const [, j] of near) {
       const q = pieces[j],
         n = by.get(q.by) ?? 0;
-      if (n > 1 || titles.has(plain(q.title))) continue;
+      if (n > 1 || titles.has(called[j])) continue;
       by.set(q.by, n + 1);
-      titles.add(plain(q.title));
+      titles.add(called[j]);
       out.push(j);
       if (out.length === how) break;
     }
