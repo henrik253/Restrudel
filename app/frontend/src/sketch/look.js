@@ -62,8 +62,9 @@ const RECIPE = {
     };
   },
   frill(t, n) {
-    // leaps give points, steps give round lobes
-    const c = t.leaps > 0.24 ? gold(0.55, 0.9, up(t.leaps, 0.24, 0.62)) : -gold(0.5, 0.96, 1 - up(t.leaps, 0, 0.24));
+    // leaps give points, steps give round lobes. A green fan is always round: with points it is the leaf of a plant
+    const c =
+      t.leaps > 0.24 && !n.leaf ? gold(0.55, 0.9, up(t.leaps, 0.24, 0.62)) : -gold(0.5, 0.96, 1 - up(t.leaps, 0, 0.24));
     return {
       q: [c / (n.p - 1), gold(6, 2.618, n.long), gold(0.2, 0.42, n.loud), gold(1.618, 2.95, n.even)],
       e: [n.high > 0.5 ? PHI ** -5 : 0, pick([2, 3, 5], n.wide), gold(0.034, 0.13, n.fast), 0],
@@ -161,8 +162,15 @@ export function look(score) {
   for (let x = 0; x < 12; x++)
     if (!far.includes(x))
       pair[x] = pair[[1, 11, 2, 10, 3, 9].map((d) => (x + d) % 12).find((y) => far.includes(y)) ?? t.key];
+  // from the colour of the home key an arc of the circle, towards the warm or the cold side
+  const from = HOME[t.key],
+    arc = 360 * gold(0.19, 0.382, up(t.tones.length, 5, 10)) + 40 * t.foreign,
+    off = (h, x) => Math.abs(((((h - x) % 360) + 540) % 360) - 180),
+    warm = t.minor ? 255 : 60,
+    to = off(from + arc / 2, warm) < off(from - arc / 2, warm) ? from + arc : from - arc;
   const n = {
     p,
+    leaf: p < 17 && off(from + (to - from) / 5, 135) < 45, // the petals near the top are green
     loud: up(t.loud, 0.42, 0.86),
     fast: up(t.rate, 1, 9),
     wide: up(t.range, 14, 60),
@@ -205,11 +213,6 @@ export function look(score) {
     b.q = [a.q[0] * PHI ** -0.75, a.q[1] * PHI ** 0.5, a.q[2], a.q[3] * PHI];
     measure(b);
   }
-  const from = HOME[t.key],
-    arc = 360 * gold(0.19, 0.382, up(t.tones.length, 5, 10)) + 40 * t.foreign,
-    off = (h, x) => Math.abs(((((h - x) % 360) + 540) % 360) - 180),
-    warm = t.minor ? 255 : 60,
-    to = off(from + arc / 2, warm) < off(from - arc / 2, warm) ? from + arc : from - arc;
   const rays = p * near(mix(38, 74, n.fast) / p, [3, 5, 7, 11, 13]),
     circles = pick([11, 13, 17, 19], n.wide),
     hue = pair.map((x) => x / Math.max(1, pairs - 1));
