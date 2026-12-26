@@ -12,7 +12,7 @@ import { library, spotted } from '../src/sketch/library.ts';
 import { look } from '../src/sketch/look.js';
 import { pieces } from '../src/sketch/pieces.js';
 import { engrave } from '../src/sketch/small.js';
-import { howMany, lastName, shortName, together, years } from '../src/sketch/words.ts';
+import { howMany, lastName, shorter, shortName, together, years } from '../src/sketch/words.ts';
 
 const FILES = new URL('../public/library/', import.meta.url);
 const fromDisk = async (name: string) => JSON.parse(readFileSync(new URL(name, FILES), 'utf8'));
@@ -91,6 +91,29 @@ describe('the name under a small figure', () => {
     }
   });
 
+  it('becomes shorter, but never nothing, where two lines have no room for it', () => {
+    for (const [name, ...less] of [
+      ['Violin Concerto in E minor', 'Violin Concerto'],
+      ['Trumpet Concerto in E-flat major', 'Trumpet Concerto'],
+      ['Toccata and Fugue in D minor', 'Toccata and Fugue'],
+      ['Brandenburg Concerto No. 2', 'Brandenburg Concerto'],
+      ['The School of Velocity - No. 1', 'The School of Velocity', 'School of Velocity'],
+      ['Goldberg Variations: Aria', 'Goldberg Variations'],
+      ['Twinkle, Twinkle, Little Star', 'Twinkle, Twinkle'],
+      ['Wachet auf, ruft uns die Stimme', 'Wachet auf'],
+      ['The Cold Song, King Arthur', 'The Cold Song', 'Cold Song'],
+      ['The Girl with the Flaxen Hair', 'Girl with the Flaxen Hair'],
+      ['In the Hall of the Mountain King', 'Hall of the Mountain King', 'Mountain King'],
+      ['The Arrival of the Queen of Sheba', 'Arrival of the Queen of Sheba', 'Queen of Sheba'],
+      ['Dance of the Sugar Plum Fairy', 'Sugar Plum Fairy'],
+      ['Waltz of the Flowers'],
+      ['Va, pensiero'],
+    ])
+      assert.deepEqual(shorter(name), less, name);
+    for (const title of index.title)
+      for (const name of shorter(shortName(title))) assert.ok(name.length > 4, `${title}: "${name}"`);
+  });
+
   it('names the composer as people do', () => {
     const BY: [string, string][] = [
       ['Ludwig van Beethoven', 'Beethoven'],
@@ -106,12 +129,13 @@ describe('the name under a small figure', () => {
     for (const [by] of index.composers) assert.ok(lastName(by).length > 1, by);
   });
 
-  it('keeps a number in one line with its sign', () => {
+  it('keeps a number in one line with its sign, and the words of a key', () => {
     const NBSP = '\u00a0';
     for (const [title, one] of [
-      ['Nocturne in D-flat major, Op. 27 No. 2', 'Nocturne in D-flat major, Op._27 No._2'],
-      ['Cello Suite No. 1 in G major, BWV 1007: Prelude', 'Cello Suite No._1 in G major, BWV_1007: Prelude'],
-      ['Requiem in D minor, K. 626: III. Lacrimosa', 'Requiem in D minor, K._626: III. Lacrimosa'],
+      ['Nocturne in D-flat major, Op. 27 No. 2', 'Nocturne in D-flat_major, Op._27 No._2'],
+      ['Cello Suite No. 1 in G major, BWV 1007: Prelude', 'Cello Suite No._1 in G_major, BWV_1007: Prelude'],
+      ['Requiem in D minor, K. 626: III. Lacrimosa', 'Requiem in D_minor, K._626: III. Lacrimosa'],
+      ['Prelude and Fugue in F♯ minor', 'Prelude and Fugue in F♯_minor'],
       ['Piano Sonata, Hob. XVI:37', 'Piano Sonata, Hob._XVI:37'],
       ['Swan Lake, Act II No. 14', 'Swan Lake, Act_II No._14'],
       ['12 Variations', '12 Variations'],

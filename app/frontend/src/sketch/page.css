@@ -747,7 +747,8 @@ footer p {
   opacity: 1;
 }
 
-#words::-webkit-search-cancel-button {
+#words::-webkit-search-cancel-button,
+#words::-webkit-search-decoration {
   display: none;
 }
 
@@ -2553,6 +2554,20 @@ mark {
   #tips,
   #likes {
     min-height: 100px;
+  }
+}
+
+/* a tablet held across: eight in a row have less room there, their names get a third line */
+@media (min-width: 1000px) and (max-width: 1239px) and (min-height: 640px) {
+  #tips .tile {
+    height: 130px;
+    padding: 0;
+  }
+  #tips {
+    min-height: 130px;
+  }
+  #tips b {
+    -webkit-line-clamp: 3;
   }
 }
 

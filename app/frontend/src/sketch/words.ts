@@ -10,7 +10,7 @@ const NUMBER =
 // How fast something is played is no name
 const PACE =
   /^(?:(?:molto|poco|un poco|assai|tempo|con|alla|più|quasi|sempre|non|ma|in)\s+)*(?:allegr|andant|adagi|larg|prest|grave|gravement|moderat|vivac|vivo|lent|maestos|sostenut|affettuos|animat|brisk|slow|fast|\d)/i;
-const KEY = /,?\s+in\s+[A-H](?:[-\s]?(?:flat|sharp)|♭|♯)?(?:\s+(?:major|minor))?(?![\p{L}])/iu;
+const KEY = /,?\s+in\s+[A-H](?:[-\s]?(?:flat|sharp)|♭|♯)?(?:[\s-]+(?:major|minor))?(?![\p{L}])/iu;
 
 /** The name under a small figure, as short as people say it. */
 export function shortName(title: string): string {
@@ -37,11 +37,31 @@ export function shortName(title: string): string {
   return !part || PACE.test(part) || both.length > SHORT ? name : both;
 }
 
+/**
+ * The same name again and again, each time shorter: what people leave out first when there is no room for all of it. The
+ * page takes the first one that fits on its two lines.
+ */
+export function shorter(name: string): string[] {
+  const names = [name];
+  for (const [part, kept] of [
+    [KEY, ''], // Violin Concerto in E minor → Violin Concerto
+    [/[:,]\s[^:,]+$/u, ''], // Wachet auf, ruft uns die Stimme → Wachet auf
+    [/\sNo\.\s*\d+$/u, ''], // Brandenburg Concerto No. 2 → Brandenburg Concerto
+    [/^(?:The|In the)\s+/u, ''], // The Girl with the Flaxen Hair → Girl with the Flaxen Hair
+    [/^.+?\sof the\s(?=\p{Lu}\S*\s)/u, ''], // Dance of the Sugar Plum Fairy → Sugar Plum Fairy
+  ] as const) {
+    const last = names[names.length - 1],
+      next = tidy(last.replace(part, kept));
+    if (next !== last && next.length > 4) names.push(next); // Va, pensiero stays as it is
+  }
+  return names.slice(1);
+}
+
 const tidy = (text: string) =>
   text
     .replace(/\s+/gu, ' ')
     .replace(/\s*,\s*(?=,|$)/gu, '')
-    .replace(/^[\s,:]+|[\s,:]+$/gu, '');
+    .replace(/^[\s,:]+|[\s,:-]+$/gu, '');
 
 // Those who are not called by their last word
 const CALLED: Record<string, string> = {
@@ -71,12 +91,17 @@ export function lastName(by: string): string {
   return [...first.map((name) => `${name[0]}.`), last].join(' ');
 }
 
-/** A number stays in the same line as its sign: "Op. 27 No. 2" never ends with a line for the 2. As long as before. */
+/**
+ * A number stays in the same line as its sign, "Op. 27 No. 2" never ends with a line for the 2, and so do the two words of
+ * a key, "D minor". As long as before.
+ */
 export const together = (text: string): string =>
-  text.replace(
-    /(?<![\p{L}\d])((?:No|Nos|Op|Anh|Hob|Act|Part|Book|KV?|[BDSRHW]W?V?|BWV|WoO)\.?) (?=[\dIVX])/gu,
-    '$1\u00a0',
-  );
+  text
+    .replace(
+      /(?<![\p{L}\d])((?:No|Nos|Op|Anh|Hob|Act|Part|Book|KV?|[BDSRHW]W?V?|BWV|WoO)\.?) (?=[\dIVX])/gu,
+      '$1\u00a0',
+    )
+    .replace(/(?<![\p{L}\d])([A-H](?:-flat|-sharp|♭|♯)?) (?=(?:major|minor)(?!\p{L}))/gu, '$1\u00a0');
 
 export const years = ({ born, died }: { born: number; died: number }) => `${born}–${died}`;
 

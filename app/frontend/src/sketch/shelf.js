@@ -11,7 +11,7 @@ import { addressOf, nameOf } from './address.ts';
 import { spotted, today } from './library.ts';
 import { pieces } from './pieces.js';
 import { figureOn } from './small.js';
-import { howMany, lastName, shortName, together } from './words.ts';
+import { howMany, lastName, shorter, shortName, together } from './words.ts';
 
 const $ = (s) => document.querySelector(s),
   SHARP = Math.min(2, window.devicePixelRatio || 1),
@@ -208,7 +208,19 @@ export function createShelf({ choose, says }) {
     });
     return make('li', '', e);
   }
-  const tiles = (list, some) => list.replaceChildren(...some.map(tile));
+  function tiles(list, some) {
+    list.replaceChildren(...some.map(tile));
+    // a name has two lines. Their letters come with the page, but a moment after its words
+    (document.fonts?.ready ?? Promise.resolve()).then(() => {
+      for (const name of list.querySelectorAll('b')) {
+        const less = shorter(name.textContent.replaceAll('\u00a0', ' '));
+        while (less.length && name.scrollHeight > name.clientHeight + 3) name.textContent = together(less.shift());
+        const wide = name.scrollWidth / name.clientWidth; // Scheherazade on a tablet
+        if (wide > 1)
+          name.style.fontSize = `${Math.floor((parseFloat(getComputedStyle(name).fontSize) / wide) * 10) / 10}px`;
+      }
+    });
+  }
 
   async function tips(which = today()) {
     const [some, size] = await Promise.all([library.tips(which), library.size()]);

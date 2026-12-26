@@ -38,7 +38,7 @@
  {"read":"more like this","save":"paper-piece-2-more.jpg"},
  {"tap":"#likes li:nth-child(5) a"},
  {"until":"location.search===window.name && paper.step()==='play' && /setcpm/.test(paper.code()) && !paper.open().startsWith('Moonlight') && scrollY===0","timeout":60000,"label":"the next piece is open, from its top"},
- {"until":"paper.names('#likes').length===6 && paper.names('#likes').length === new Set(paper.names('#likes')).size","label":"it has six of its own"},
+ {"until":"paper.names('#likes').length===6 && new Set([...document.querySelectorAll('#likes a')].map((a) => a.search)).size===6","label":"it has six of its own"},
  {"read":"the next piece"},
  {"run":"history.back()"},
  {"until":"location.search==='?piece=5300478' && paper.open().startsWith('Moonlight Sonata') && paper.code().startsWith('setcpm(54/4)')","timeout":60000,"label":"Back leads to the piece before"},
