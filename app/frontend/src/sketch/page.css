@@ -1085,7 +1085,7 @@ p.many b {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 5px 0;
-  margin: 0 -10px; /* a small sheet has its pencil frame there */
+  margin: 0 -9px; /* a small sheet has its pencil frame there */
   padding: 0;
   list-style: none;
 }
@@ -1100,7 +1100,6 @@ p.many b {
   flex-direction: column;
   align-items: center;
   height: 114px;
-  padding: 0 1px;
   color: var(--ink);
   text-align: center;
   text-decoration: none;
@@ -2567,7 +2566,6 @@ mark {
 @media (min-width: 1000px) and (max-width: 1239px) and (min-height: 640px) {
   #tips .tile {
     height: 130px;
-    padding: 0;
   }
   #tips {
     min-height: 130px;
