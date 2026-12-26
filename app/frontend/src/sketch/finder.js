@@ -50,7 +50,7 @@ export function createFinder({ choose, moved }) {
 
   // Something is typed: the list lies where the rest was (lists). On a small screen, and wherever a keyboard comes up from
   // below, the field goes to the top as soon as somebody touches it, and what has nothing to do with it goes away (atop)
-  function look() {
+  function look(slides = true) {
     const home = bench.dataset.step === 'home',
       lists = typed(),
       atop = home && (lists || here) && (small.matches || finger.matches),
@@ -65,18 +65,18 @@ export function createFinder({ choose, moved }) {
     if (bench.className !== before) {
       if (atop) scrollTo(0, 0);
       moved();
-      if (home) glides(was - line.getBoundingClientRect().top);
+      if (home && slides) glides(was);
     }
     room();
   }
 
-  // the line does not jump to its other place, it slides
-  function glides(way) {
+  // The line does not jump to its other place, it slides there from where it was. By its top and not by a transform: on
+  // a slow machine Chrome leaves a line that is moved by a transform where it began
+  function glides(was) {
+    for (const before of line.getAnimations?.() ?? []) before.cancel();
+    const way = was - line.getBoundingClientRect().top;
     if (Math.abs(way) < 9 || document.documentElement.classList.contains('still')) return;
-    line.animate?.([{ transform: `translateY(${way}px)` }, { transform: 'none' }], {
-      duration: 233,
-      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
-    });
+    line.animate?.([{ top: `${way}px` }, { top: 0 }], { duration: 233, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
   }
 
   // so much of the sheet is to be seen: down to the keyboard, or to the lower end of the paper
@@ -88,7 +88,7 @@ export function createFinder({ choose, moved }) {
     found.style.setProperty('--free', `${Math.max(120, Math.round(end - found.getBoundingClientRect().top))}px`);
   }
   for (const k of ['resize', 'scroll']) view?.addEventListener(k, room);
-  addEventListener('resize', look);
+  addEventListener('resize', () => look(false));
 
   // ---------------------------------------------------------------- looking
   async function ask() {
@@ -156,6 +156,8 @@ export function createFinder({ choose, moved }) {
       clear();
       field.focus({ preventScroll: true });
     } else {
+      // a tap on a button does not close the keyboard of every phone
+      field.blur();
       here = false;
       look();
     }

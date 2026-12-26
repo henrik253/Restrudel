@@ -158,7 +158,7 @@ describe('the page can draw and write them', async () => {
   (globalThis as { document?: unknown }).document = new EventTarget();
   const { song, dance } = await import('../src/sketch/music.js');
   const { look } = await import('../src/sketch/look.js');
-  const { parts, poem } = await import('../src/sketch/write.js');
+  const { parts, poem } = await import('../src/sketch/verse.js');
   const { SONGS } = await import('../src/sketch/examples.js');
   type Piece = [text: string, note: number, changed?: boolean];
   const linesOf = (s: object): string[] => poem(s).map((line: Piece[]) => line.map(([text]) => text).join(''));

@@ -100,6 +100,7 @@ button {
   outline: 2.5px solid var(--red);
   outline-offset: 6px;
   border-radius: 2px;
+  scroll-margin: 13px;
 }
 
 :is(h1, h2):focus,
@@ -953,7 +954,7 @@ p.many b {
 #none > p:first-child {
   max-width: 377px;
   margin: 8px auto 0;
-  font-size: 18px;
+  font-size: 17px;
   line-height: 1.35;
   text-wrap: balance;
   overflow-wrap: anywhere;
@@ -961,6 +962,12 @@ p.many b {
 
 #none b {
   font-weight: 400;
+}
+
+/* each sentence in a line of its own */
+#none > p span {
+  display: block;
+  text-wrap: balance;
 }
 
 #none .also {
@@ -1704,7 +1711,22 @@ mark {
   }
 }
 
-.still .fresh {
+/* a piece of the library: its paper was there before the notes, so only the code is written */
+#bench:not(.mine) .fresh {
+  -webkit-mask: none;
+  mask: none;
+}
+
+#bench:not(.mine) .fresh pre {
+  -webkit-mask-image: linear-gradient(#000 calc(100% - 34px), transparent);
+  mask-image: linear-gradient(#000 calc(100% - 34px), transparent);
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  animation: write 2.6s linear both;
+}
+
+.still .fresh,
+.still #bench:not(.mine) .fresh pre {
   animation: none;
   -webkit-mask: none;
   mask: none;

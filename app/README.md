@@ -147,9 +147,12 @@ progress UI.
   reload, whose answer counts. `index.html` is the start page, plain JavaScript on
   a sheet of paper: [src/sketch/](frontend/src/sketch/README.md). `classic.html` is
   the earlier page in React; how it does things is described here.
-- `public/library/` holds free scores as notes, for visitors who want to look for a
-  piece instead of uploading one. The page does not use them yet. Where they are from
-  and how the files are made: [library/](../library/README.md).
+- `public/library/` holds free scores as notes, for visitors who look for a piece
+  instead of uploading one. The start page looks for them and writes their code all by
+  itself; the server only sends the files. Where they are from and how the files are
+  made: [library/](../library/README.md).
+- Every piece has an address, `/?piece=5300478`. The server answers it with the start
+  page like any other address, so a deploy needs nothing for it.
 - The song is decoded in the browser (wavesurfer) for the waveform and the
   preview, and uploaded once, so every further selection is only a time range.
   The backend cuts it and deletes the song after an hour. While the upload is

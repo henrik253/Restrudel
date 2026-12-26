@@ -7,7 +7,7 @@ import { look, move } from './look.js';
 import { createMarks } from './marks.js';
 import { createForms } from './forms.js';
 import { scribbles, bowl } from './scribble.js';
-import { parts, poem } from './write.js';
+import { parts, poem } from './verse.js';
 import { EXAMPLE_SONGS, fetchExample, uploadIdOf } from '../examples.ts';
 import { converter, pen } from './converter.ts';
 import { written as readNotes } from './score.ts';
@@ -214,9 +214,13 @@ window.visualViewport?.addEventListener('resize', () => {
   if (keys && !open) scrollTo(0, 0);
   keys = open;
 });
-document.addEventListener('focusin', () => {
-  if (writes() && matchMedia('(pointer: coarse)').matches) soon = performance.now() + 1200;
-});
+document.addEventListener(
+  'focusin',
+  () => {
+    if (writes() && matchMedia('(pointer: coarse)').matches) soon = performance.now() + 1200;
+  },
+  true, // before the page follows the focus (below)
+);
 
 function position() {
   // below the last scene the drawing leaves with the page
@@ -261,6 +265,10 @@ $('main').addEventListener('focusin', (e) => {
   if (calm) return;
   const i = scenes.indexOf(e.target.closest('[data-scene]'));
   if (i >= 0 && Math.abs(position() - i) > 0.15) goTo(i);
+  // Chrome does not scroll to what gets the focus in something that stands still (.pin), although the workbench may be
+  // higher than the screen
+  if (!i && over && performance.now() > soon && e.target.matches(':focus-visible'))
+    e.target.scrollIntoView({ block: 'nearest' });
 });
 
 // ---------------------------------------------------------------- the picture of each scene
@@ -927,7 +935,7 @@ function frame(now) {
 }
 
 // ---------------------------------------------------------------- the code that sounds
-// Writes the code into a box, one element per note. verse: as a poem, line by line, see write.js.
+// Writes the code into a box, one element per note. verse: as a poem, line by line, see verse.js.
 function write(box, s, verse) {
   const v = { box, verse, id: s, tokens: [], rows: [], rowOf: [], on: new Set(), row: -1 };
   for (const pieces of verse ? poem(s) : [parts(s)]) {

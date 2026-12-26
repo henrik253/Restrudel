@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { pitchOf } from '../src/sketch/score.ts';
-import { parts, writeCode } from '../src/sketch/write.js';
+import { parts } from '../src/sketch/verse.js';
+import { writeCode } from '../src/sketch/write.js';
 import { strudel } from './strudel.ts';
 
 interface Written { code: string; bars: number; beat: number; notes: number[][]; lines?: { name: string; sound: string }[] }

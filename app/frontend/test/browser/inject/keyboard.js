@@ -22,19 +22,13 @@ window.matchMedia = (query) =>
 const keys = document.createElement('div');
 keys.id = 'keys';
 keys.style.cssText = `position:fixed;z-index:99;inset:auto 0 0;height:${KEYS}px;background:#c9ccd2;pointer-events:none;display:none`;
-const show = (on) => {
-  covered = on ? KEYS : 0;
-  keys.style.display = on ? 'block' : 'none';
+const settle = () => {
+  const now = document.activeElement.matches('input:not([type="file"]):not([type="range"])') ? KEYS : 0;
+  if (now === covered) return;
+  covered = now;
+  keys.style.display = covered ? 'block' : 'none';
   view.dispatchEvent(new Event('resize'));
 };
 addEventListener('DOMContentLoaded', () => document.body.append(keys));
-addEventListener(
-  'focusin',
-  ({ target }) => target.matches('input:not([type="file"]):not([type="range"])') && setTimeout(show, 150, true),
-);
-addEventListener('focusout', () => setTimeout(() => document.activeElement.matches('input') || show(false), 50));
-/** Is this whole thing to be seen above the keys? */
-window.above = (selector) => {
-  const box = document.querySelector(selector).getBoundingClientRect();
-  return box.height > 0 && box.top >= 0 && box.bottom <= view.height + 1;
-};
+addEventListener('focusin', () => setTimeout(settle, 150));
+addEventListener('focusout', () => setTimeout(settle, 50));

@@ -20,6 +20,31 @@ window.paper = {
   undo: () => (document.querySelector('#undo').hidden ? null : document.querySelector('#undo').textContent),
   redo: () => (document.querySelector('#redo').hidden ? null : document.querySelector('#redo').textContent),
   wish: () => document.querySelector('#wish').value,
+  /** Is all of this on the screen now, without scrolling, and above the keys of a phone? */
+  seen: (...selectors) =>
+    selectors.every((selector) => {
+      const box = document.querySelector(selector).getBoundingClientRect();
+      return box.height > 0 && box.top >= 0 && box.bottom <= visualViewport.height + 1;
+    }),
+  /** The rows below the search line: title | composer. */
+  rows: () =>
+    [...document.querySelectorAll('#rows .row')].map((row) =>
+      [...row.querySelectorAll('b, small')].map((e) => e.textContent.replaceAll('\u00a0', ' ')).join(' | '),
+    ),
+  /** What the arrow keys have marked. */
+  marked: () => {
+    const id = document.querySelector('#words').getAttribute('aria-activedescendant');
+    const [one, ...more] = document.querySelectorAll('#rows [aria-selected="true"]');
+    return one?.id === id && !more.length ? one.textContent.replaceAll('\u00a0', ' ') : null;
+  },
+  /** The names below the small figures of a list, and whether all of them are drawn. */
+  names: (list) => [...document.querySelectorAll(`${list} .tile b`)].map((e) => e.textContent.replaceAll('\u00a0', ' ')),
+  drawn: (list) => [...document.querySelectorAll(`${list} canvas`)].every((e) => e.classList.contains('drawn')),
+  /** What the head of the sheet says about the piece that is open. */
+  open: () =>
+    ['#title', '#meter', '#credit']
+      .map((s) => document.querySelector(s).innerText.replaceAll('\u00a0', ' ').trim())
+      .join(' | '),
   /** Marks a piece of the code, from these words to the end of those, as one does it with the mouse. */
   mark: (from, to) => {
     const texts = document.createTreeWalker(paper.sheet(), NodeFilter.SHOW_TEXT);

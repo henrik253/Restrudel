@@ -6,6 +6,7 @@
 //   {size:[w,h,dpr], mobile, url, wait}   open / resize
 //   {net:{upload:bytesPerSec}}            throttle the uplink (slow upload)
 //   {net:{offline:true}}                  pull the network
+//   {media:{"prefers-reduced-motion":"reduce"}}  what the visitor's system asks for
 //   {hide:true}                           lock the phone: the page is hidden
 //                                         and frozen, its timers stop
 //   {show:true, wait}                     unlock it again
@@ -201,6 +202,11 @@ try {
         downloadThroughput: step.net.download ?? -1, uploadThroughput: step.net.upload ?? -1,
       });
       report.steps.push(`network: ${step.net.offline ? 'OFFLINE' : 'online'}, upload ${step.net.upload ?? 'free'} B/s`);
+    }
+    if (step.media) {
+      const features = Object.entries(step.media).map(([name, value]) => ({ name, value }));
+      await S('Emulation.setEmulatedMedia', { features });
+      report.steps.push(`the system says ${features.map((f) => `${f.name}: ${f.value}`).join(', ')}`);
     }
     if (first || step.url) {
       await S('Page.navigate', { url: pageUrl(step.url) });

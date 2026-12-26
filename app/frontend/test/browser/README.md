@@ -43,7 +43,8 @@ BASE_URL=http://localhost:4173/ app/frontend/test/browser/run.sh locked-phone 4
 own socket died while the page was frozen and reloads the page by itself; the
 conversion comes back either way, but through the reload, not through the
 page's own recovery. The built files have no dev client, which is what the live
-site looks like.
+site looks like. On a slow machine take them for every run: there the dev server
+needs up to three minutes for Strudel's editor, once after each start.
 
 `node` must be 23.6 or newer (the same version the unit tests need). Chrome is
 taken from `CHROME_BIN` (default `google-chrome`); everything a run writes goes
@@ -92,6 +93,13 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-words` | change the code in words while it plays: a wish, *Undo* and *Redo*, a marked piece, an answer that goes beyond it, a language model that breaks off, *Cancel*; the same in the editor, into which nobody can type meanwhile |
 | `paper-typed` | type into the code and reload at once; *Undo*, the tempo by a tap and by holding, the big window of a phone; "Delete my song" takes what was typed with it |
 | `paper-more` | what is behind *More* and *Details*: words, model and level for the first version, the code before the AI, and writing it again on half the beat |
+| `paper-find` | look for a piece on a phone, above its keyboard: from the first letter on, by its name, by its composer, with letters that are wrong, its other versions; nothing found; nothing of what was typed is sent or stored |
+| `paper-piece` | open a piece: name, code, address, the way to the original; the first tap plays; *Faster*, Strudel's editor, *More like this*; Back leads to the piece before, and then to the same words in the search line |
+| `paper-address` | somebody comes with the address of a piece, and reloads it; a piece that is written by hand; a number that no piece has |
+| `paper-lost` | the index does not arrive, then the notes of a piece, then the network is pulled: each time the page says so, *Try again* works, and what is loaded already still opens and plays |
+| `paper-keys` | on a wide screen, with the keys alone: to the search line, up and down, unfold the versions, open, back to the list |
+| `paper-still` | a system that asks for less motion: nothing slides, and the code is there without being written |
+| `paper-both` | a song of one's own and a piece of the library: the song is still kept and its code is as it was |
 
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
 never inherits the previous one's song. The two runs of the examples also start
@@ -104,7 +112,8 @@ What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
 `run.sh` prints how many jobs the backend created: one per run, two in
 `replace-at-once`, `second-selection`, `level`, `paper-second` and
-`paper-example`, three in `paper-part` and `example`, four in `paper-faults`.
+`paper-example`, three in `paper-part` and `example`, four in `paper-faults`, and none
+in the runs of the library, which needs no server (`paper-both` also converts a song).
 The server writes with every job which song and which part it is. `run.sh` also
 prints how many snippets went to the GPU, which is what costs money. An example
 that opens at once is no created job: the server writes "opened" for it, and no
@@ -116,7 +125,7 @@ lived through it and only its socket had to come back.
 
 ## Steps the driver understands
 
-`{size}` `{url}` `{inject}` `{net}` `{hide}` `{show}` `{signal}` `{fresh}`
+`{size}` `{url}` `{inject}` `{net}` `{media}` `{hide}` `{show}` `{signal}` `{fresh}`
 `{tap}` `{file}` `{type}` `{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}`
 `{polls}` `{hears}` `{breaks}` `{llm}` `{asked}` `{reload}` `{save}` `{wait}` — the list with its
 arguments is at the top of `drive.mjs`. `signal` ends the backend that
@@ -128,7 +137,9 @@ that a slow line needs a while for it.
 how long, or with which error; `asked` checks what it was asked last. (Asked to write
 code, it always writes the same four voices.) `inject` puts a small script from `inject/` in front of
 the page's own, for what a fast machine never shows: answers that take a second,
-a server that has lost the upload. `hide` brings a second tab to the front and then freezes the page
+a server that has lost the upload, a library that does not arrive, a keyboard that lies
+over the lower part of the page. `media` says what the visitor's system asks for, for
+example less motion. `hide` brings a second tab to the front and then freezes the page
 (`Page.setWebLifecycleState`), which is as close to a locked phone as a desktop
 browser gets: `document.visibilityState` is `hidden`, the page's timers stop,
 and its socket dies without an `onclose` the page can act on. `show` wakes it
@@ -136,7 +147,8 @@ again, and the page then has to notice on its own that it is talking to nobody.
 
 ## What these runs cannot show
 
-A real phone, Safari, and the sound. Chrome's freeze is not an iOS lock screen,
+A real phone, Safari, and the sound. Chrome's freeze is not an iOS lock screen, the
+keyboard in `inject/keyboard.js` is a grey box that behaves as Apple describes it,
 and the audio in the result is never played here: nothing in this harness can
 hear. And no real language model: the runs show what the page and the server do with
 an answer, not how good the answers are.

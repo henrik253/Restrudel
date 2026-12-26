@@ -26,6 +26,14 @@ While a song plays, every step of about two seconds leaves a ring that grows
 outwards. **The same notes always draw the same picture** — nothing is random.
 Two parts of one song can look different.
 
+Nobody needs a song of their own to begin. The search line knows
+[3,848 old pieces](../../../../library/README.md): somebody types "moonlight" or
+"beeth 5", or takes one of the eight small figures below. A piece opens at once,
+without a converter. Its figure grows, its code writes itself, and below stand six
+pieces that are like it. It has an address that one can keep and send to somebody,
+`/?piece=5300478`. What somebody types is looked up in the browser, and nothing of it
+is sent or stored. A song of one's own that is still kept stays where it is meanwhile.
+
 A song of your own goes through four steps: `home` (choose it), `pick` (mark a
 part), `fold` (the converter works, and the sheet folds) and `play` (the code
 stands on the sheet, in Strudel's own editor when there is room for it). The
@@ -51,6 +59,18 @@ behind the words *More* and *Details*.
 Without a server there is no language model: the line for words is not there, and
 nothing on the page speaks of it.
 
+### When the library is loaded
+
+The page does not wait for it. The search line itself is part of the page
+(`finder.js`). What it needs comes right after the page (`shelf.js`), together with
+the eight pieces to start with (`tips.json`, 11 KB). The index (142 KB) comes when
+somebody touches the search line, or when nobody has done anything for two seconds,
+and the notes come when a piece is opened (one file of at most 29 KB). The index
+knows the figure of every piece, so the drawing begins before the notes are here.
+
+If one of these does not arrive, the page says what is missing, offers "Try again",
+and everything else works.
+
 ## The modules, in the order they may use each other
 
 | file | what it holds |
@@ -58,7 +78,7 @@ nothing on the page speaks of it.
 | `shapes.js` | the formulas of the seven figures, as maths and as GLSL |
 | `traits.js` | which figure and which numbers a song gets |
 | `look.js` | shape, colours and movement of one song |
-| `examples.js` | the five songs a visitor can try (code written by hand) |
+| `examples.js` | five songs whose code was written by hand: the story shows them, and the search line finds four of them |
 | `lace.js` | the rings, strands and pearls around the figure |
 | `music.js` | a score becomes a list of notes with times; the player |
 | `rose.js` | the drawing itself (WebGL, with a 2D fallback) |
@@ -66,10 +86,16 @@ nothing on the page speaks of it.
 | `marks.js` | pencil, ink and water colour |
 | `scribble.js` | the sketched lines |
 | `forms.js` | the shapes of the waiting animation |
-| `write.js`, `write.d.ts` | notes become Strudel code, with the place of every note in it |
+| `verse.js` | a finished code as the page shows it, note by note, and what "Faster", "Backwards" and "Synth" change in it |
+| `write.js`, `write.d.ts` | notes become Strudel code, with the place of every note in it. Loaded with the library |
 | `lead.ts` | which tones are the melody |
 | `score.ts` | the converter's result as a song this page can draw and follow |
-| `library.ts` | finds one of the free scores in `../../public/library/`, opens it, and says what is like it. Not on the page yet |
+| `library.ts` | finds one of the free scores in `../../public/library/`, opens it, and says what is like it |
+| `hand.js` | the four works that are there twice, as a score of the library and in `examples.js` |
+| `pieces.js` | the library as the page uses it: `library.ts`, and of these four works the one by hand first |
+| `address.ts` | the address of a piece, and what stands on the tab of the browser |
+| `words.ts` | names as short as people say them ("Winter Wind Étude"), and how many pieces fit |
+| `small.js` | the small figure of a piece, drawn by the processor with the formulas of `shapes.js` |
 | `tempo.ts` | the tempo line of a code: read it, change it, put one in |
 | `changes.ts` | which words of a code are different from the one before |
 | `details.ts` | how a code came about, in words |
@@ -82,11 +108,12 @@ nothing on the page speaks of it.
 | `converter.ts` | what the page knows about whoever turns a song into code |
 | `server.ts` | the Restrudel server as the converter, through `../lib/conversion.ts` |
 | `hear.js`, `listener.js` | the small listener as the converter, without a server |
+| `shelf.js` | the rows below the search line, "Good to start with" and "More like this". Loaded after the page |
+| `finder.js` | the search line: what somebody does there, and when the library is loaded |
 | `page.js` | the page: scenes, the tool, the player, the scrolling |
 | `page.css` | how the page looks: colours, spaces, the paper, every size of screen |
-| `songs.js` | builds the row of examples (runs before `page.js`) |
 | `with-server.ts` or `alone.js` | says which converter and which editor `page.js` gets |
-| `main.js` | the start: `songs.js`, `with-server.ts`, `page.js`, in that order |
+| `main.js` | the start: `with-server.ts`, then `page.js` |
 
 ### What a score is
 
@@ -114,8 +141,8 @@ The modules hand a song to each other as a *score*:
 - `pitch` is the MIDI number (60 is middle C). Drums are negative: -1 bass drum,
   -2 snare, -3 closed hi-hat, -4 open hi-hat, -5 clap, -6 rim, -7 tom, -8 cymbal.
 - `loudness` goes from 1 to 100. `melody` is 1 for the line one would sing, else 0.
-- `voice`: 0 melody, 1 chords and middle voices, 2 bass, 3 drums. In the classical
-  examples, whose code was written by hand, it is always 0.
+- `voice`: 0 melody, 1 chords and middle voices, 2 bass, 3 drums. In the four classical
+  songs whose code was written by hand it is always 0.
 - `spots` says which parts of the code belong to a note: numbers of the pairs in
   the `spots` of the whole score.
 - With `lines` the code has one line of music for every hand or instrument instead of
@@ -124,7 +151,7 @@ The modules hand a song to each other as a *score*:
 
 The only library is `@strudel/repl`, a separate chunk that is loaded when a song
 is being converted or the "Strudel editor" button is pressed. The tests are in
-`../../test/`: `score`, `write`, `library`, `tempo`, `changes`, `details` and
+`../../test/`: `score`, `write`, `library`, `finder`, `tempo`, `changes`, `details` and
 `paper_server` for these modules, `versions`, `keep` and `conversion` for the rules,
 and the runs `paper-*` in `browser/` for the whole page.
 
@@ -135,14 +162,15 @@ and the runs `paper-*` in `browser/` for the whole page.
   SIL Open Font License 1.1. They are part of the site (`fonts.css`, packages
   `@fontsource/gidole` and `@fontsource/share-tech-mono`), so opening the page asks
   no other server for anything.
-- The code of the four classical examples was written by hand and compared note
+- The code of four classical pieces was written by hand and compared note
   by note with these editions of the **Mutopia Project**. All four are marked
   "Public Domain" there (looked up on 2026-12-24):
   - Für Elise: [no. 931](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=931), typeset by Stelios Samelis from Breitkopf & Härtel, 1888
   - In the Hall of the Mountain King: [no. 1888](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=1888), typeset by Coyau from The University Society, 1918
   - Rondo alla Turca: [no. 108](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108), typeset by Rune Zedeler and Chris Sawer
   - Gymnopédie No. 1: [no. 37](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37), typeset by Evin Robertson from the Dover edition
-- *Open Window* is our own. The sound of the examples is made in the browser.
+- *Open Window*, the fifth song in `examples.js`, is our own. The sound of all pieces
+  is made in the browser.
 - The scores in `../../public/library/` are from
   [PDMX](https://zenodo.org/records/15571083) (Long, Novack, Berg-Kirkpatrick,
   McAuley), CC BY 4.0. Which ones, and why those:
@@ -151,7 +179,6 @@ and the runs `paper-*` in `browser/` for the whole page.
   [`public/examples`](../../public/examples/README.md) says where they come from.
   Without them (a page that may not load anything) the browser makes one itself.
 - `@strudel/repl` — Strudel, AGPL-3.0, already a dependency of this app.
-- `../../public/sketch/thumbs.webp` is made by this page's own drawing code.
 
 ## Changing it
 
@@ -164,8 +191,9 @@ the other way round.
   before and after it.
   The figures of the library stand in its index, so build that again as well
   (`library/build.mjs`); the test `library` fails until then.
-- `../../public/sketch/thumbs.webp` holds the small figures of the examples.
-  Make it again when the figures change.
+- The small figures (`small.js`) are drawn on the spot, with the formulas of
+  `shapes.js` but without `rose.js`. After a change of one of these look at both: a
+  small figure and the large one of the same piece should be one and the same.
 - `../../public/card.jpg` is what others see when somebody sends the address: this
   page at 1200 x 630 while Für Elise plays on the whole sheet, with a slip of paper
   for the name. `icon.svg`, and `icon.png` for the home screen of a phone, are a
