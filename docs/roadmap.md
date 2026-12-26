@@ -854,8 +854,9 @@ Work packages, in dependency order:
         |---|---|---|
         | sample name not in the banks | 9.6 % | 16.3 % |
         | `supersaw`, `pulse`, effects | 2.0 % | 6.8 % |
-        | more than 128 events (repaired) | at most 0.9 % | about 6.5 % |
-        | together | about 12 %, in 37 % of the songs | about 30 %, in half of the songs |
+        | more than 128 events (repaired here) | at most 0.9 % | 8.7 % |
+        | the song itself sets the volume to 0 (found in B9) | 0.1 % | 11.1 % |
+        | together, each note counted once | about 12 %, in 37 % of the songs | 42.9 %, in half of the songs |
 
         What follows: both models heard the same test audio, so the comparison
         0.21 → 0.46 stands, but both values are probably too low.
@@ -1106,6 +1107,35 @@ re-splitting would bake the leak in again).
             feed this).
       - [ ] Program confusion matrix, drums-excluded multi_f, per-class event
             counts.
+- [x] **B9 — Training audio in which every labelled note can be heard** (built
+      2026-12-26, branch `training-audio`). How it was before, in numbers:
+      [scripts/dataset/README.md](../scripts/dataset/README.md).
+  - [x] **What the player leaves out it names** (`render_offline.mjs --report`, exit
+        code 3), and `preprocess_strudel.py` drops these labels and counts them.
+  - [x] **It plays what was missing.** `supersaw`, `pulse` and the effects are
+        AudioWorklets. node-web-audio-api could run them all the time, it only
+        refuses the `data:` address in which superdough hands them over. And the
+        banks are now those that strudel.cc has loaded when it opens: General MIDI,
+        piano, VCSL, drum machines.
+  - [x] **One table of instruments** (`data_gen/instruments.json`) for the labels and
+        the programs. A guitar is no Synth Lead any more, a low piano no Synth Bass.
+  - [x] Labelled notes whose sound is in none of the loaded banks:
+
+        | | before | after |
+        |---|---|---|
+        | songs of people for the training (540 songs, 36,927 notes) | 7.2 % | 0 |
+        | generated sketches (438 songs, 24,066 notes) | 13.3 % | 8.7 % |
+        | test (51 songs, 6,796 notes) | 15.7 % | 0 |
+
+        PLAYED
+  - [ ] **Before the next training:** build every song again, and measure the old
+        checkpoints on the new test songs.
+  - [ ] The generator asks for names that no bank has (the 8.7 % above). They lose
+        their labels now; better it does not ask.
+  - [ ] **More real songs.** 60 of the 124 test songs and 174 of the 731 for the
+        training do not run in `strudel_eval.mjs`; about 50 in each set only because
+        it lacks a function that strudel.cc has (`setCps`, `all`, `samples`, `.piano`,
+        `.pianoroll`, `.midi`). With these the test could have twice as many songs.
 
 ---
 

@@ -75,27 +75,27 @@ JSONs without re-rendering).
 
 ## What was wrong with the data of the first training
 
-The checkpoints of 2026 (`strudel50`, `v2mix`) learned from songs in which some of
-the labelled notes cannot be heard. The player left out what it could not play and
-ended as if all was well, and the labels kept the note. Counted over the real songs,
-which the programs of that time rebuild exactly:
+The checkpoints of 2026 learned from songs in which some of the labelled notes cannot
+be heard, and they were measured on such songs. The player left out what it could not
+play and ended as if all was well, and the labels kept the note. Counted over the songs
+of `v2mix`, which the programs of that time rebuild exactly:
 
 | labelled notes without any sound | training + validation (974 songs, 60,793 notes) | test (48 songs, 6,535 notes) |
 |---|---|---|
 | the sound was not in the loaded banks (General MIDI, piano, …) | 9.6 % | 16.3 % |
 | `supersaw`, `pulse` and effects such as `distort` | 2.0 % | 6.8 % |
-| the song has more than 128 events | at most 0.9 % | about 6.5 % |
-| together | about 12 %, in 37 % of the songs | about 30 %, in half of the songs |
+| the song has more than 128 events | at most 0.9 % | 8.7 % |
+| the song itself sets the volume to 0 | 0.1 % | 11.1 % |
+| together, each note counted once | about 12 %, in 37 % of the songs | 42.9 %, in half of the songs |
 
 The names were wrong as well: a sound that the old table did not know was called
-Synth Lead, or Synth Bass when it was low. In the test songs that is every third
-pitched note (organs, guitars, strings, an oboe), but nearly all of them are among the
+Synth Lead, or Synth Bass when it was low. In the 48 test songs that is every fourth
+pitched note (guitars, a piano, an oboe, strings), but nearly all of them are among the
 silent ones: only 47 notes of one song sounded and had the wrong name.
 
 What follows for the numbers of the benchmark: base model and fine-tuned model heard
-the same audio, so the comparison 0.21 → 0.46 stands. Both values have a ceiling
-below 1.0, because of the pitched notes in the test songs 38 % could not be heard by
-any model.
+the same audio, so the comparison 0.21 → 0.46 stands. Both values are too low: of the
+pitched notes in the test songs 62 % could not be heard by any model.
 
 Repaired in December 2026: the player plays all of these, names what it still cannot
 play, and those labels are dropped. **The next training needs every song built again**
