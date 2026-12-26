@@ -1,0 +1,47 @@
+{
+  "about": "What a label says about a sound, by the name of the sound. Read by extract_labels.mjs and scripts/dataset/programs.py. Numbers are General MIDI, counted from 0. Each lies in a class of the model's vocabulary (GM_DRUM_NOTES and MT3_FULL_PLUS of YourMT3), except tb and perc, which keep their own number. The model has no class for the instruments above 95 (gm_fx_rain, gm_sitar, ...) either: they get the nearest one. A sound that is not here gets no label, because it has no pitch that we know: a drum loop, noise, a door.",
+  "drums": {
+    "bd": 36, "sbd": 36, "kick": 36,
+    "sd": 38, "sn": 38, "snare": 38,
+    "cp": 40, "clap": 40,
+    "rim": 37, "snare_rim": 37, "click": 37,
+    "hh": 42, "hat": 42, "sh": 42,
+    "oh": 46,
+    "cr": 49, "cymbal": 49,
+    "rd": 51,
+    "tb": 54,
+    "cb": 56, "cowbell": 56,
+    "lt": 45, "mt": 48, "ht": 50,
+    "perc": 63
+  },
+  "synths": {
+    "sawtooth": 81, "saw": 81, "supersaw": 81, "z_sawtooth": 81, "z_tan": 81, "user": 81,
+    "square": 80, "sqr": 80, "pulse": 80, "z_square": 80,
+    "triangle": 80, "tri": 80, "z_triangle": 80,
+    "sine": 80, "sin": 80, "z_sine": 80
+  },
+  "recorded": {
+    "piano": 0, "kawai": 0, "steinway": 0, "fmpiano": 5, "clavisynth": 7,
+    "glockenspiel": 9, "vibraphone": 11, "marimba": 12, "balafon": 12, "kalimba": 12, "xylophone": 13,
+    "tubularbells": 14, "handchimes": 14, "belltree": 14, "psaltery": 15,
+    "organ": 19, "pipeorgan": 19, "harmonica": 22, "super": 22, "strumstick": 25,
+    "harp": 46, "folkharp": 46, "dantranh": 46, "saxello": 64, "sax": 66, "recorder": 74, "ocarina": 79, "wineglass": 92,
+
+    "gm_piano": 0, "gm_epiano1": 4, "gm_epiano2": 5, "gm_harpsichord": 6, "gm_clavinet": 7,
+    "gm_celesta": 8, "gm_glockenspiel": 9, "gm_music_box": 10, "gm_vibraphone": 11, "gm_marimba": 12, "gm_xylophone": 13, "gm_tubular_bells": 14, "gm_dulcimer": 15,
+    "gm_drawbar_organ": 16, "gm_percussive_organ": 17, "gm_rock_organ": 18, "gm_church_organ": 19, "gm_reed_organ": 20, "gm_accordion": 21, "gm_harmonica": 22, "gm_bandoneon": 23,
+    "gm_acoustic_guitar_nylon": 24, "gm_acoustic_guitar_steel": 25, "gm_electric_guitar_jazz": 26, "gm_electric_guitar_clean": 27, "gm_electric_guitar_muted": 28, "gm_overdriven_guitar": 29, "gm_distortion_guitar": 30, "gm_guitar_harmonics": 31,
+    "gm_acoustic_bass": 32, "gm_electric_bass_finger": 33, "gm_electric_bass_pick": 34, "gm_fretless_bass": 35, "gm_slap_bass_1": 36, "gm_slap_bass_2": 37, "gm_synth_bass_1": 38, "gm_synth_bass_2": 39,
+    "gm_violin": 40, "gm_viola": 41, "gm_cello": 42, "gm_contrabass": 43, "gm_tremolo_strings": 44, "gm_pizzicato_strings": 45, "gm_orchestral_harp": 46, "gm_timpani": 47,
+    "gm_string_ensemble_1": 48, "gm_string_ensemble_2": 49, "gm_synth_strings_1": 50, "gm_synth_strings_2": 51, "gm_choir_aahs": 52, "gm_voice_oohs": 53, "gm_synth_choir": 54, "gm_orchestra_hit": 55,
+    "gm_trumpet": 56, "gm_trombone": 57, "gm_tuba": 58, "gm_muted_trumpet": 59, "gm_french_horn": 60, "gm_brass_section": 61, "gm_synth_brass_1": 62, "gm_synth_brass_2": 63,
+    "gm_soprano_sax": 64, "gm_alto_sax": 65, "gm_tenor_sax": 66, "gm_baritone_sax": 67, "gm_oboe": 68, "gm_english_horn": 69, "gm_bassoon": 70, "gm_clarinet": 71,
+    "gm_piccolo": 72, "gm_flute": 73, "gm_recorder": 74, "gm_pan_flute": 75, "gm_blown_bottle": 76, "gm_shakuhachi": 77, "gm_whistle": 78, "gm_ocarina": 79,
+    "gm_lead_1_square": 80, "gm_lead_2_sawtooth": 81, "gm_lead_3_calliope": 82, "gm_lead_4_chiff": 83, "gm_lead_5_charang": 84, "gm_lead_6_voice": 85, "gm_lead_7_fifths": 86, "gm_lead_8_bass_lead": 87,
+    "gm_pad_new_age": 88, "gm_pad_warm": 89, "gm_pad_poly": 90, "gm_pad_choir": 91, "gm_pad_bowed": 92, "gm_pad_metallic": 93, "gm_pad_halo": 94, "gm_pad_sweep": 95,
+
+    "gm_fx_rain": 88, "gm_fx_soundtrack": 88, "gm_fx_crystal": 88, "gm_fx_atmosphere": 88, "gm_fx_brightness": 88, "gm_fx_goblins": 88, "gm_fx_echoes": 88, "gm_fx_sci_fi": 88,
+    "gm_sitar": 24, "gm_banjo": 24, "gm_shamisen": 24, "gm_koto": 24, "gm_kalimba": 12, "gm_bagpipe": 68, "gm_fiddle": 40, "gm_shanai": 68,
+    "gm_tinkle_bell": 14, "gm_agogo": 14, "gm_steel_drums": 12
+  }
+}

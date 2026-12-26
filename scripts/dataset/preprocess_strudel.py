@@ -15,22 +15,27 @@ Per song (under <data-home>/strudel_yourmt3_16k/<id>/):
   song.js           the Strudel source
   labels.json       ground-truth events from data_gen/extract_labels.mjs
   mix.wav           16 kHz mono render (data_gen/render_offline.mjs)
+  render_report.json which events are not in mix.wav (their labels are dropped)
   *_notes.npy       YourMT3 Note list      (utils.note_event_dataclasses.Note)
   *_note_events.npy YourMT3 NoteEvent list (via utils.note2event)
   *.mid             the labels as MIDI (their note_event2midi; listenable)
 
 plus <data-home>/yourmt3_indexes/strudel_{train,validation,test}_file_list.json
 (train/validation 95/5, hash-split; NO test — see split_of) in the exact
-shape their loaders expect.
+shape their loaders expect. <data-home>/strudel_sounds/ keeps the
+downloaded samples.
 
 Fine-tuning gotchas handled here:
   - audio is 16 kHz MONO (the model frontend's format);
-  - programs land in the checkpoint's vocab buckets (MT3_FULL_PLUS): synth
-    voices -> Synth Lead 80/81, low voices -> Electric/Synth Bass 38;
+  - programs land in the checkpoint's vocab buckets (MT3_FULL_PLUS, see
+    programs.py): synth voices -> Synth Lead 80/81, low ones -> Synth Bass 38,
+    recorded instruments -> their own;
   - clap has NO class in their GM drum vocab -> cp maps to 40 (Electric
     Snare: same "Snare Drum" bucket as sd=38, but distinguishable in MIDI);
   - binary velocity (their convention for synthetic data);
   - onset alignment audio<->labels is measured per song and reported;
+  - a note that the player could not play loses its label (heard.py), and
+    strudel_build_report.json counts them by sound;
   - every song passes queryArc (extraction fails -> song skipped + logged).
 
 Usage:
@@ -46,12 +51,20 @@ import re
 import subprocess
 import sys
 import wave
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from heard import heard, sound_name  # noqa: E402
+from programs import DRUM_PITCH, assign_programs, base_sound  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
-NODE_TIMEOUT = 180  # seconds per song; corpus snippets can be pathological
+NODE_TIMEOUT = {  # seconds per song
+    "extract_labels.mjs": 180,  # corpus snippets can be pathological
+    "render_offline.mjs": 900,  # 200 distorted supersaws in ten seconds of music take minutes
+}
 
 # ---------------------------------------------------------------- amt/src ---
 def import_amt(amt_src: Path):
@@ -167,74 +180,15 @@ def collect_sketches(yaml_path: Path):
              "path": str(yaml_path.name), "code": s["code"]} for s in doc["songs"] or []]
 
 
-# ------------------------------------------------------------ program map ---
-# Pitched voices, keyed by Strudel sound name. Values are GM programs chosen to
-# land in the checkpoint's MT3_FULL_PLUS buckets (Synth Lead 80-87, Synth Pad
-# 88-95, Electric Bass 33-39, ...). A synth voice whose median pitch is below
-# C3 becomes Synth Bass 38 regardless of waveform (bucket: Electric Bass).
-SYNTH_PROGRAM = {
-    "sawtooth": 81, "saw": 81, "supersaw": 81, "z_sawtooth": 81,
-    "square": 80, "pulse": 80, "z_square": 80,
-    "triangle": 80, "tri": 80, "z_triangle": 80, "sine": 80, "z_sine": 80,
-    # Strudel's own synth voices: real synthesis, so they belong in a synth
-    # class rather than falling through to DEFAULT_PROGRAM unflagged.
-    "fm": 81, "lead": 81,
-}
-OTHER_PROGRAM = {
-    "piano": 0, "epiano": 2, "rhodes": 2, "organ": 16, "kalimba": 108,
-    "guitar": 26, "gtr": 26, "bass": 38, "strings": 48, "pad": 88,
-    # GM-named sample voices (dirt-samples) -> their real class, not Synth Lead.
-    "gm_epiano1": 2, "gm_acoustic_bass": 38, "gm_electric_guitar_jazz": 26,
-}
-BASS_SPLIT_PITCH = 48  # below C3 -> synth bass
-DEFAULT_PROGRAM = 81   # unknown pitched sound -> Synth Lead (sawtooth)
-DEFAULT_SOUND = "triangle"  # note(...) without .s() plays Strudel's default synth
-
-# Drum sample name -> GM percussion pitch. Every value is in a class of the
-# training drum vocab (config.vocabulary.GM_DRUM_NOTES) — except that GM has
-# no clap class, so cp -> 40 (Electric Snare; "Snare Drum" bucket, still
-# distinct from sd=38 in the raw MIDI).
-DRUM_PITCH = {
-    "bd": 36, "sd": 38, "cp": 40, "clap": 40, "rim": 37, "click": 37,
-    "hh": 42, "sh": 42, "oh": 46, "cb": 56, "cr": 49, "rd": 51,
-    "lt": 45, "mt": 48, "ht": 50, "tb": 54, "perc": 63,
-    # Spelled-out aliases of the rows above (must mirror DRUMS in
-    # data_gen/extract_labels.mjs, which decides drum-vs-pitched). Each reuses a
-    # pitch already listed here, so the drum-vocab guarantee still holds.
-    "kick": 36, "snare": 38, "sn": 38, "hat": 42, "cymbal": 49,
-    "cowbell": 56, "snare_rim": 37,
-}
-
-
-def base_sound(s: str) -> str:
-    return re.sub(r":\d+$", "", s or "").lower() or DEFAULT_SOUND
-
-
-def assign_programs(events):
-    """Per song: one program per pitched sound name (median-pitch bass rule)."""
-    by_sound = {}
-    for ev in events:
-        if ev["kind"] == "pitched":
-            by_sound.setdefault(base_sound(ev.get("s", "")), []).append(ev["pitch"])
-    programs, unknown = {}, set()
-    for s, pitches in by_sound.items():
-        if float(np.median(pitches)) < BASS_SPLIT_PITCH:
-            programs[s] = 38
-        elif s in SYNTH_PROGRAM:
-            programs[s] = SYNTH_PROGRAM[s]
-        elif s in OTHER_PROGRAM:
-            programs[s] = OTHER_PROGRAM[s]
-        else:
-            programs[s] = DEFAULT_PROGRAM
-            unknown.add(s)
-    return programs, unknown
-
-
 # ----------------------------------------------------------- song pipeline ---
+RENDERED = (0, 3)  # render_offline.mjs: every note is in the WAV, or its report names those that are not
+SILENT = 2
+
+
 def run_node(script: str, song_js: Path, extra: list) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["node", str(REPO / "data_gen" / script), "--file", str(song_js), *extra],
-        cwd=REPO / "data_gen", capture_output=True, text=True, timeout=NODE_TIMEOUT,
+        cwd=REPO / "data_gen", capture_output=True, text=True, timeout=NODE_TIMEOUT[script],
     )
 
 
@@ -281,37 +235,42 @@ def build_song(song, out_dir: Path, cycles: int, amt, stats):
     if not usable:
         stats["no_events"].append(sid)
         return None
-    dropped_samples = labels["n_events"] - len(usable)
-    if dropped_samples:
-        stats["sample_events_dropped"] += dropped_samples
 
     # 2. audio: 16 kHz mono, tempo identical to the labels by construction
-    wav = d / "mix.wav"
-    r = run_node("render_offline.mjs", song_js,
-                 ["--cycles", str(cycles), "--sr", "16000", "--ch", "1", "--out", str(wav)])
-    if r.returncode != 0:
+    wav, report_json = d / "mix.wav", d / "render_report.json"
+    report_json.unlink(missing_ok=True)
+    render = ["--cycles", str(cycles), "--sr", "16000", "--ch", "1", "--out", str(wav), "--report", str(report_json),
+              "--cache", str(out_dir.parent / "strudel_sounds")]  # every sound is downloaded once, not once per song
+    r = run_node("render_offline.mjs", song_js, render)
+    if r.returncode not in RENDERED + (SILENT,):  # once more: a sound bank did not load, or the player stumbled under load
+        r = run_node("render_offline.mjs", song_js, render)
+    if r.returncode not in RENDERED:
         stats["failed_render"].append((sid, node_error(r)))
+        return None
+    report = json.loads(report_json.read_text())
+    unlabelled, _ = heard([e for e in labels["events"] if e["kind"] == "sample"], labels, report)
+    stats["sounds_without_a_label"].update(map(sound_name, unlabelled))
+    usable, silent = heard(usable, labels, report)
+    stats["notes"] += len(usable)
+    if silent:
+        stats["silent_notes_dropped"] += len(silent)
+        stats["songs_with_silent_notes"] += 1
+        stats["silent_notes_by_sound"].update(map(sound_name, silent))
+    if not usable:
+        stats["no_events"].append(sid)
         return None
 
     # 3. YourMT3 Note / NoteEvent files
-    programs, unknown = assign_programs(usable)
-    stats["unknown_sounds"] |= unknown
+    programs = assign_programs(usable)
     notes = []
     for ev in usable:
         if ev["kind"] == "drum":
-            pitch = DRUM_PITCH.get(base_sound(ev.get("s", "")))
-            if pitch is None:
-                stats["unknown_drums"].add(base_sound(ev.get("s", "")))
-                continue
             notes.append(Note(is_drum=True, program=128, onset=ev["t"],
-                              offset=ev["t"] + 0.01, pitch=pitch, velocity=1))
+                              offset=ev["t"] + 0.01, pitch=DRUM_PITCH[base_sound(ev)], velocity=1))
         else:
-            notes.append(Note(is_drum=False, program=programs[base_sound(ev.get("s", ""))],
+            notes.append(Note(is_drum=False, program=programs[base_sound(ev)],
                               onset=ev["t"], offset=ev["t"] + max(ev["dur"], 0.01),
                               pitch=ev["pitch"], velocity=1))
-    if not notes:
-        stats["no_events"].append(sid)
-        return None
     notes = sorted(notes, key=lambda n: (n.onset, n.is_drum, n.pitch))
     notes = trim_overlapping_notes(notes)
     notes = validate_notes(notes)
@@ -325,11 +284,11 @@ def build_song(song, out_dir: Path, cycles: int, amt, stats):
     np.save(notes_file, {"strudel_id": sid, "program": program_list + ([128] if has_drum else []),
                          "is_drum": [0] * len(program_list) + ([1] if has_drum else []),
                          "duration_sec": duration, "notes": notes},
-            allow_pickle=True, fix_imports=False)
+            allow_pickle=True)
     np.save(note_events_file, {"strudel_id": sid, "program": program_list + ([128] if has_drum else []),
                                "is_drum": [0] * len(program_list) + ([1] if has_drum else []),
                                "duration_sec": duration, "note_events": note_events},
-            allow_pickle=True, fix_imports=False)
+            allow_pickle=True)
     midi_file = d / f"{sid}.mid"
     note_event2midi(note_events, str(midi_file))
 
@@ -425,10 +384,9 @@ def main():
     if args.limit:
         songs = songs[: args.limit]
 
-    stats = {"failed_eval": [], "failed_render": [], "no_events": [],
-             "sample_events_dropped": 0, "pitch_out_of_range": 0,
-             "unknown_sounds": set(), "unknown_drums": set(),
-             "onset_deltas": []}
+    stats = {"failed_eval": [], "failed_render": [], "no_events": [], "pitch_out_of_range": 0,
+             "notes": 0, "silent_notes_dropped": 0, "songs_with_silent_notes": 0, "silent_notes_by_sound": Counter(),
+             "sounds_without_a_label": Counter(), "onset_deltas": []}
     entries = {}
 
     if args.index_only:
@@ -451,8 +409,8 @@ def main():
         for i, song in enumerate(songs):
             try:
                 entry = build_song(song, out_dir, args.cycles, amt, stats)
-            except subprocess.TimeoutExpired:
-                stats["failed_render"].append((song["id"], f"node timeout ({NODE_TIMEOUT}s)"))
+            except subprocess.TimeoutExpired as e:
+                stats["failed_render"].append((song["id"], f"node timeout ({e.timeout:.0f}s)"))
                 entry = None
             except Exception as e:  # keep the batch going; log the song
                 stats["failed_eval"].append((song["id"], f"{type(e).__name__}: {e}"))
@@ -483,12 +441,12 @@ def main():
               f"| n={len(d)}  (attack envelopes make small positive values expected)")
         if abs(np.median(d)) > 0.03:
             print("  WARNING: median > 30 ms — check tempo handling before training!")
-    if stats["unknown_sounds"]:
-        print(f"unknown pitched sounds -> program {DEFAULT_PROGRAM}: {sorted(stats['unknown_sounds'])[:20]}")
-    if stats["unknown_drums"]:
-        print(f"unknown drum sounds (events dropped): {sorted(stats['unknown_drums'])[:20]}")
-    if stats["sample_events_dropped"]:
-        print(f"unpitched sample events dropped: {stats['sample_events_dropped']}")
+    if stats["silent_notes_dropped"]:
+        print(f"notes without a sound, labels dropped: {stats['silent_notes_dropped']} (kept: {stats['notes']}) in "
+              f"{stats['songs_with_silent_notes']} songs: {dict(stats['silent_notes_by_sound'].most_common(12))}")
+    if stats["sounds_without_a_label"]:
+        print(f"sounds that are no drum and have no known pitch, no label: {sum(stats['sounds_without_a_label'].values())}: "
+              f"{dict(stats['sounds_without_a_label'].most_common(12))}")
     for key in ("failed_eval", "failed_render", "no_events"):
         if stats[key]:
             print(f"{key}: {len(stats[key])}")

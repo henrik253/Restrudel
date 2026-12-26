@@ -36,8 +36,10 @@ def render_strudel(code_path: Path, wav_path: Path, cycles: int) -> str:
          "--file", str(code_path), "--cycles", str(cycles), "--out", str(wav_path)],
         cwd=REPO / "data_gen", capture_output=True, text=True,
     )
-    if r.returncode != 0:
+    if r.returncode not in (0, 3):  # 3: some notes could not be played
         raise RuntimeError(f"render_offline failed:\n{r.stderr[-800:]}")
+    if r.returncode == 3:
+        print(r.stderr.strip().splitlines()[-1], file=sys.stderr)
     return r.stdout.strip().splitlines()[-1]
 
 
