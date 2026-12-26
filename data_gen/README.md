@@ -22,6 +22,12 @@ Node tooling that turns Strudel pattern strings into training samples.
   default) avoids the "single sound that just repeats" songs; raise the voice/len
   floors for richer patterns.
 
+  A sketch asks only for **sounds that strudel.cc has** when it opens
+  (`sounds.json`, written by `sound_names.mjs`): a name from somebody's own sample
+  folder would be silence. With `--timbre-coverage` a drum voice gets one of 71 drum
+  machines, and always one that has all of its sounds. Step numbers (`n`) of a melody
+  always come with a scale: without one a synthesizer plays the same C again and again.
+
   `--yaml` writes `generator`, `params`, `count`, and `songs: [{id, seed, voices,
   code}]`, where each `code` is a YAML literal block scalar (`|`) — real newlines,
   no quote-escaping, no blank-line placeholders.
@@ -52,6 +58,15 @@ Node tooling that turns Strudel pattern strings into training samples.
   enhancer keeps each sketch's sound palette and tempo feel instead of emitting a
   fixed random arrangement.
 
+- **One evaluator: `strudel_eval.mjs`** — runs the code of a song for the labels, for
+  the audio, and for the server's check of generated code. It follows the rules of
+  strudel.cc: the tempo, muted voices, `S$:`, `all`, `each`. The programs for labels
+  and audio also accept what the site adds for its users: own sounds (`samples`),
+  drawings, `.piano()`. The server does not, because its code has to run in our own
+  page. `test/strudel_eval.test.mjs` compares the evaluator with Strudel's own REPL,
+  event by event. A song is a program: the songs of `corpus/` run here with all the
+  rights of whoever starts these tools.
+
 - **Labels (Part A): `extract_labels.mjs`** — evaluate a pattern → `queryArc` →
   every event as JSON: its number `i`, time, length, sound and the pitch that
   sounds. Exact, no audio needed; also the validity gate for generated code.
@@ -59,6 +74,8 @@ Node tooling that turns Strudel pattern strings into training samples.
   ```bash
   node extract_labels.mjs --file song.js --cycles 8 --out labels.json
   ```
+  With `--seconds 16` a fast song gets more cycles, until it has that much music:
+  eight cycles of a song that counts one beat as a cycle last only two seconds.
   `instruments.json` says which sound is which drum or which General MIDI
   instrument. It is the one table for the labels and for the programs that the
   model learns (`scripts/dataset/programs.py`). A sound that is not in it, a voice

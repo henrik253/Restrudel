@@ -90,6 +90,13 @@ describe('code that misbehaves', { skip }, () => {
 });
 
 describe('the engine in the sandbox', { skip }, () => {
+  it('follows the rules of the REPL, and has nothing that only strudel.cc adds to it', async () => {
+    const check = (code) => validateStrudel(code, { config });
+    assert.deepEqual(await check('$: s("bd")\n_$: s("sd*4")\nall(x => x.fast(2))'), { ok: true, events: 8 });
+    assert.match((await check("samples('github:a/b'); s('bd')")).error, /'samples' is not defined/);
+    assert.match((await check('note("c3")._pianoroll()')).error, /not a function/);
+  });
+
   it('counts the same events as plain Node, for our own songs', async () => {
     // Trusted code from this repo, so evaluating it here is fine.
     const { evalStrudel } = await import(pathToFileURL(join(dataGenDir, 'strudel_eval.mjs')));
@@ -97,8 +104,8 @@ describe('the engine in the sandbox', { skip }, () => {
     const songs = [...file.matchAll(/= `(.*?)`/gs)].map((m) => m[1]).slice(0, 5);
     assert.equal(songs.length, 5);
     for (const song of songs) {
-      const { pattern } = await evalStrudel(song);
-      const events = pattern.queryArc(0, 4).filter((h) => h.hasOnset()).length;
+      const { pattern, cps } = await evalStrudel(song);
+      const events = pattern.queryArc(0, 4, { _cps: cps }).filter((h) => h.hasOnset()).length;
       assert.deepEqual(await validateStrudel(song, { config }), { ok: true, events });
     }
   });

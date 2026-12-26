@@ -211,7 +211,7 @@ def first_audio_onset(wav_path: Path, threshold=0.02) -> float:
     return float(idx / sr) if np.abs(x[idx]) > threshold else float("nan")
 
 
-def build_song(song, out_dir: Path, cycles: int, amt, stats):
+def build_song(song, out_dir: Path, cycles: int, seconds: float, amt, stats):
     Note, note2note_event, validate_notes, trim_overlapping_notes, note_event2midi = amt
     sid = song["id"]
     d = out_dir / sid
@@ -221,7 +221,7 @@ def build_song(song, out_dir: Path, cycles: int, amt, stats):
 
     # 1. ground-truth labels (also the validity gate)
     labels_json = d / "labels.json"
-    r = run_node("extract_labels.mjs", song_js, ["--cycles", str(cycles), "--out", str(labels_json)])
+    r = run_node("extract_labels.mjs", song_js, ["--cycles", str(cycles), "--seconds", str(seconds), "--out", str(labels_json)])
     if r.returncode != 0:
         stats["failed_eval"].append((sid, node_error(r)))
         return None
@@ -239,7 +239,7 @@ def build_song(song, out_dir: Path, cycles: int, amt, stats):
     # 2. audio: 16 kHz mono, tempo identical to the labels by construction
     wav, report_json = d / "mix.wav", d / "render_report.json"
     report_json.unlink(missing_ok=True)
-    render = ["--cycles", str(cycles), "--sr", "16000", "--ch", "1", "--out", str(wav), "--report", str(report_json),
+    render = ["--cycles", str(labels["cycles"]), "--sr", "16000", "--ch", "1", "--out", str(wav), "--report", str(report_json),
               "--cache", str(out_dir.parent / "strudel_sounds")]  # every sound is downloaded once, not once per song
     r = run_node("render_offline.mjs", song_js, render)
     if r.returncode not in RENDERED + (SILENT,):  # once more: a sound bank did not load, or the player stumbled under load
@@ -266,7 +266,7 @@ def build_song(song, out_dir: Path, cycles: int, amt, stats):
     for ev in usable:
         if ev["kind"] == "drum":
             notes.append(Note(is_drum=True, program=128, onset=ev["t"],
-                              offset=ev["t"] + 0.01, pitch=DRUM_PITCH[base_sound(ev)], velocity=1))
+                              offset=ev["t"] + 0.01, pitch=DRUM_PITCH[ev["drum"]], velocity=1))
         else:
             notes.append(Note(is_drum=False, program=programs[base_sound(ev)],
                               onset=ev["t"], offset=ev["t"] + max(ev["dur"], 0.01),
@@ -338,6 +338,7 @@ def main():
                     help="fraction of corpus snippets held out as the test set "
                          "(must match the analysis notebook's TEST_FRACTION)")
     ap.add_argument("--cycles", type=int, default=8)
+    ap.add_argument("--seconds", type=float, default=16, help="more cycles for a fast song: at least so much music")
     ap.add_argument("--limit", type=int, help="stop after N songs (smoke test)")
     ap.add_argument("--sources", default="corpus,inspired,sketches")
     ap.add_argument("--index-only", action="store_true",
@@ -408,7 +409,7 @@ def main():
     else:
         for i, song in enumerate(songs):
             try:
-                entry = build_song(song, out_dir, args.cycles, amt, stats)
+                entry = build_song(song, out_dir, args.cycles, args.seconds, amt, stats)
             except subprocess.TimeoutExpired as e:
                 stats["failed_render"].append((song["id"], f"node timeout ({e.timeout:.0f}s)"))
                 entry = None

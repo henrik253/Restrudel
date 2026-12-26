@@ -1134,12 +1134,35 @@ re-splitting would bake the leak in again).
         three were completely silent before and had been left out.
   - [ ] **Before the next training:** build every song again, and measure the old
         checkpoints on the new test songs.
-  - [ ] The generator asks for names that no bank has (the 8.7 % above). They lose
-        their labels now; better it does not ask.
-  - [ ] **More real songs.** 60 of the 124 test songs and 174 of the 731 for the
-        training do not run in `strudel_eval.mjs`; about 50 in each set only because
-        it lacks a function that strudel.cc has (`setCps`, `all`, `samples`, `.piano`,
-        `.pianoroll`, `.midi`). With these the test could have twice as many songs.
+  - [x] **The generator asks only for sounds that exist** (branch `real-songs`). In
+        500 sketches of the old one 28.9 % of the events named a sound that strudel.cc
+        does not have (`fm` as a waveform, `emudrumulator_sawtooth`, words from other
+        people's sample folders), 176 a chord as a note, 16 sketches had nothing at
+        all to play, and a voice with `.scale("G4 minor")` lost half of its notes. In
+        500 of the new one all of this is 0, and the drums come from 71 machines
+        instead of 8. A melody of step numbers (`n`) always has a scale now: without
+        one a synthesizer plays the same C again and again, 1,470 events in 48 of the
+        500 sketches before, 351 now, all in voices that mix it with a drum.
+  - [x] **More real songs, at their right speed** (branch `real-songs`). 60 of the
+        124 test songs did not run in `strudel_eval.mjs`, although they run on
+        strudel.cc. It now follows the rules of Strudel's own REPL, and a test
+        compares the two event by event. 120 of the 124 give the same events in
+        both. The other four run in neither without a browser (`initHydra`,
+        `navigator.requestMIDIAccess`, twice `.euclidean`).
+
+        | | before | after |
+        |---|---|---|
+        | test songs with a label | 65 of 124 | 118 of 124 |
+        | songs for the training with a label | 544 of 731 | 582 of 731 |
+        | test songs played at half their speed (`.cpm()`) | 12 | 0 |
+        | drums without a label because the machine is in the name (`linndrum_bd`) | 546 in 7 songs | 0 |
+
+        Played for real: 117 of the 118 test songs with a label (one is
+        silent by itself), 33 minutes with 22,527 labelled notes. 20,317 of them are in
+        the audio. 2,126 are silent in the song itself (volume 0), and 84 ask a guitar
+        for notes below its recordings, which strudel.cc does not play either: these
+        labels go. Of the songs for the training a sample was played, 26 of the 731: 20
+        have a label, and all of their 1,308 notes are in the audio.
 
 ---
 

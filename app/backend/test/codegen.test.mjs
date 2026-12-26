@@ -109,6 +109,15 @@ describe('polish never costs the user their result', { skip: needsEngine }, () =
     assert.match(res.reason, /did not evaluate/);
   });
 
+  it('keeps tool output when the polished code plays nothing', async () => {
+    const res = await polishCode({
+      code: toolCode, voices: [], events, config, llm: stubLlm('```js\nsetcpm(120/4)\n```'),
+    });
+    assert.equal(res.polished, false);
+    assert.equal(res.code, toolCode);
+    assert.match(res.reason, /plays nothing/);
+  });
+
   it('accepts polished code that does evaluate', async () => {
     const good = 's("bd ~ sd ~").bank("RolandTR909")';
     const res = await polishCode({

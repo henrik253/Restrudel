@@ -37,6 +37,7 @@ const names = { hit: 'hit.wav', long: 'long.wav', empty: 'empty.wav', gone: 'gon
 async function serve() {
   const server = createServer((req, res) => {
     if (req.url === '/bank.json') return res.end(JSON.stringify({ _base: `http://${req.headers.host}/`, ...names }));
+    if (req.url === '/own.json') return res.end(JSON.stringify({ _base: `http://${req.headers.host}/`, mine: 'long.wav' }));
     res.statusCode = files[req.url] ? 200 : 404;
     res.end(files[req.url] ?? 'not here');
   });
@@ -124,6 +125,27 @@ test('every note of a song with more than 128 of them, in the tempo of the song'
   for (const { t } of song.labels.events) assert.ok(song.at(t) > 0.02, `silent at ${t} s`);
 });
 
+test('a song brings its own sounds, and when they are gone its notes are named', async () => {
+  const own = bank.replace('bank', 'own');
+  const song = await play(`samples('${own}'); samples('${own}.gone'); s("hit mine theirs ~")`);
+  assert.equal(song.exit, 3, song.stderr);
+  assert.deepEqual(song.report.left_out.map((x) => x.s), ['theirs']);
+  assert.ok(song.at(0.5) > 0.02);
+  assert.match(song.stderr, /sounds of the song itself are gone/);
+});
+
+test('a fast song gets more cycles: at least so many seconds', async () => {
+  const labels = async (code, ...more) => {
+    const out = join(dir, 'seconds.json');
+    await run('extract_labels.mjs', ['--code', code, '--out', out, ...more]);
+    const { cycles, duration_s, n_events } = JSON.parse(readFileSync(out, 'utf8'));
+    return [cycles, duration_s, n_events];
+  };
+  assert.deepEqual(await labels('setcps(4); s("hit")'), [8, 2, 8]);
+  assert.deepEqual(await labels('setcps(4); s("hit")', '--seconds', '16'), [64, 16, 64]);
+  assert.deepEqual(await labels('setcps(0.25); s("hit")', '--seconds', '16'), [8, 32, 8]);
+});
+
 test('a song without any sound', async () => {
   const song = await play('note("c3 e3").s("nobody")');
   assert.equal(song.exit, 2);
@@ -142,6 +164,13 @@ test('the pitch of a label is the pitch that sounds, and a sound without a known
     assert.ok(Math.abs(song.hz(t) - expected) < 8, `${s} sounds at ${song.hz(t)} Hz, the label says ${expected.toFixed(0)}`);
   });
   assert.deepEqual(song.report.left_out.map((x) => x.i), [7]); // "Gm7" is no note, and the song goes on
+});
+
+test('a drum keeps its label when its name says the machine', async () => {
+  const out = join(dir, 'drums.json');
+  const said = await run('extract_labels.mjs', ['--code', 's("bd linndrum_bd RolandTR707_cr:1 gm_reverse_cymbal")', '--cycles', '1', '--out', out]);
+  assert.equal(said.exit, 0, said.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).events.map((e) => [e.kind, e.drum]), [['drum', 'bd'], ['drum', 'bd'], ['drum', 'cr'], ['sample', undefined]]);
 });
 
 test('the table of instruments knows every instrument that `gm_` can name', () => {

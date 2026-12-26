@@ -17,8 +17,9 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const RESULTS = join(dirname(fileURLToPath(import.meta.url)), '..', 'analysis', 'results');
-const load = (name) => JSON.parse(readFileSync(join(RESULTS, `${name}.json`), 'utf8'));
+const HERE = dirname(fileURLToPath(import.meta.url));
+const read = (...path) => JSON.parse(readFileSync(join(HERE, ...path), 'utf8'));
+const load = (name) => read('..', 'analysis', 'results', `${name}.json`);
 const transitions = load('transitions');
 const argStats = load('arguments').functions;
 const complexity = load('complexity');
@@ -45,7 +46,7 @@ const MAX_ORDER = 6;      // longest prefix context to condition on
 // Notes/rhythm/functions still come from the corpus distribution (realism).
 let TIMBRE_COVERAGE = false;
 const COVERAGE_WAVEFORMS = ['sawtooth', 'square', 'triangle', 'sine',
-  'supersaw', 'pulse', 'fm', 'triangle', 'square'];  // deliberately NOT saw-heavy
+  'supersaw', 'pulse', 'fm', 'triangle', 'square'];  // deliberately NOT saw-heavy; fm: a sine that another one bends
 const COVERAGE_RANGES = {  // [lo, hi, scale]
   lpf: [100, 8000, 'log'], cutoff: [100, 8000, 'log'], hpf: [20, 2000, 'log'],
   resonance: [0, 25, 'lin'], lpq: [0, 25, 'lin'],
@@ -57,11 +58,9 @@ const COVERAGE_RANGES = {  // [lo, hi, scale]
   fmh: [0.5, 8, 'lin'], vib: [0, 8, 'lin'], vibmod: [0, 1, 'lin'],
 };
 const COVERAGE_INT = new Set(['crush', 'coarse', 'lpf', 'cutoff', 'hpf']);
-// S3: rotate drum banks so the model can't memorize one machine (the critique
+// S3: rotate drum machines so the model can't memorize one of them (the critique
 // flagged 909/808 memorization).
-const COVERAGE_BANKS = ['RolandTR909', 'RolandTR808', 'RolandTR707', 'LinnDrum',
-  'AkaiLinn', 'ViscoSpaceDrum', 'CasioRZ1', 'EmuDrumulator'];
-const DRUM_RE = /\b(bd|sd|hh|oh|ch|cp|rim|cr|rd|lt|mt|ht|perc|sn|kick|snare|hat)\b/;
+const DRUM_RE = /\b(bd|sd|hh|oh|cp|rim|cr|rd|lt|mt|ht)\b/;
 
 function coverageValue(rng, fn) {
   const r = COVERAGE_RANGES[fn];
@@ -113,17 +112,60 @@ const CHAINABLE = new Set([
 
 const fmtNum = (v) => Number.isInteger(v) ? String(v) : String(+v.toFixed(4)).replace(/^0\./, '.');
 
+// ---------- sounds that exist, notes that are notes --------------------------
+// The songs of the corpus also name sounds of their own ("hadoken"), and chords
+// ("Gm7") inside of note(...). In a sketch both are silence, and a note without a
+// sound loses its label. So a drum with another name becomes the one that it means,
+// and what strudel.cc does not have when it opens (sounds.json) is left out. perc has
+// no class in the model's vocabulary, so it is no loss either.
+const { kit, machines, others } = read('sounds.json');
+const { synths, recorded } = read('instruments.json');
+const SOUNDS = new Set([...kit.split(' '), ...others.split(' '), ...Object.keys(synths), 'white', 'pink', 'brown']);
+const MEANS = { kick: 'bd', snare: 'sd', sn: 'sd', hat: 'hh', hats: 'hh', cymbal: 'cr', crash: 'cr', cowbell: 'cb', rect: 'square' };
+const isRest = (token) => token.startsWith('~');
+
+/** "kick*4" -> "bd*4", "hadoken" -> null. */
+function soundToken(token) {
+  const [, name, rest] = token.match(/^([a-z]\w*)(.*)$/i) ?? [];
+  const sound = MEANS[name?.toLowerCase()] ?? name?.toLowerCase();
+  return isRest(token) ? token : SOUNDS.has(sound) ? sound + rest : null;
+}
+const noteToken = (token) => (/^(~|-?[\d.]+|[a-g][#bsf]*-?\d*)(?![\w#])/i.test(token) ? token : null);
+const numberToken = (token) => (/^(~|-?[\d.]+(?![\w#]))/.test(token) ? token : null);
+const CLEAN = { s: soundToken, sound: soundToken, note: noteToken, n: numberToken };
+
+/** n counts the steps of a scale. A synthesizer without a scale takes it for the number of its overtones, and the melody is one C again and again. */
+function fitScale(rng, chain) {
+  const names = chain.find((c) => SAMPLE_ASSIGN.has(c.fn))?.content.match(/[a-z]\w*/gi) ?? [];
+  const melody = names.every((name) => name in synths || name in recorded);
+  if (melody && chain.some((c) => c.fn === 'n') && !chain.some((c) => c.fn === 'scale')) chain.push({ fn: 'scale', content: sampleContent(rng, 'scale') });
+}
+
+const MACHINES = Object.entries(machines).map(([name, drums]) => [JSON.stringify(name), new Set(drums.split(' '))]);
+
+/** A drum machine that has every sound of the voice, for a voice that has one or wants one; or none at all. */
+function fitBank(rng, chain, wanted) {
+  const sounds = chain.find((c) => SAMPLE_ASSIGN.has(c.fn))?.content.match(/[a-z]\w*/gi) ?? [];
+  const fitting = MACHINES.filter(([, drums]) => sounds.length && sounds.every((name) => drums.has(name))).map(([name]) => name);
+  const at = chain.findIndex((c) => c.fn === 'bank');
+  if (at >= 0 ? fitting.includes(chain[at].content) : !wanted) return;
+  if (at >= 0) chain.splice(at, 1);
+  if (fitting.length) chain.push({ fn: 'bank', content: fitting[Math.floor(rng() * fitting.length)] });
+}
+
 // ---------- sequence content: variable-order back-off Markov + temperature ----
 // Build, per function, context→next-token counts for every order 1..MAX_ORDER,
 // plus a unigram fallback. At each step condition on the LONGEST suffix of the
 // generated prefix that was seen in the corpus (so after "c3 e3" we follow the
 // real phrase to "g3" instead of alternating back to "c3"); back off to shorter
 // contexts, then unigram. Sampling uses temperature TEMP for volatility.
-function buildSeqModel(m) {
+function buildSeqModel(m, clean = (token) => token) {
+  const sequences = m.sequences.map((seq) => seq.map(clean).filter(Boolean)).filter((seq) => !seq.every(isRest));
+  const start = m.start.map(({ token, prob }) => ({ token: clean(token), prob })).filter((s) => s.token);
   const orders = new Map();                       // order → Map(ctxStr → Map(tok→count))
   for (let o = 1; o <= MAX_ORDER; o++) orders.set(o, new Map());
   const unigram = new Map();
-  for (const seq of m.sequences) {
+  for (const seq of sequences) {
     for (let i = 0; i < seq.length; i++) {
       const tok = seq[i];
       unigram.set(tok, (unigram.get(tok) || 0) + 1);
@@ -136,10 +178,10 @@ function buildSeqModel(m) {
       }
     }
   }
-  return { orders, unigram, length: m.length, start: m.start };
+  return { orders, unigram, length: m.length, start };
 }
 const seqModels = Object.fromEntries(
-  Object.entries(contentModels).map(([fn, m]) => [fn, buildSeqModel(m)]));
+  Object.entries(contentModels).map(([fn, m]) => [fn, buildSeqModel(m, CLEAN[fn])]));
 
 function sampleLength(rng, lengthModel) {
   const entries = Object.entries(lengthModel.counts);   // [["1",100],["4",83],…]
@@ -210,7 +252,9 @@ function sampleContent(rng, fn) {
   }
   // categorical string functions (bank/scale/vowel/…): sample a whole valid value
   if (st.strings?.length) {
-    return JSON.stringify(weightedPick(rng, st.strings, (x) => x.prob).value);
+    const { value } = weightedPick(rng, st.strings, (x) => x.prob);
+    // 'G4 minor' is one name, but in double quotes it is a sequence of two, and half of the notes are gone
+    return JSON.stringify(fn === 'scale' && !/[<[]/.test(value) ? value.replaceAll(' ', ':') : value);
   }
   return null;
 }
@@ -269,23 +313,19 @@ export function generateSong(seed) {
     let chain = sampleChain(rng);
     for (let tries = 0; !chain.length && tries < 5; tries++) chain = sampleChain(rng);
     if (!chain.length) continue;
+    const fns = new Set(chain.map((c) => c.fn));
+    const hasPitch = [...fns].some((f) => PITCH_ASSIGN.has(f));
+    const sound = chain.find((c) => SAMPLE_ASSIGN.has(c.fn));
     // S1: give a synth voice (pitched, no explicit sound) a uniformly-chosen
     // waveform so timbre isn't sawtooth-dominated.
-    if (TIMBRE_COVERAGE) {
-      const fns = new Set(chain.map((c) => c.fn));
-      const hasPitch = [...fns].some((f) => PITCH_ASSIGN.has(f));
-      const hasSound = [...fns].some((f) => SAMPLE_ASSIGN.has(f));
-      if (hasPitch && !hasSound) {
-        const wf = COVERAGE_WAVEFORMS[Math.floor(rng() * COVERAGE_WAVEFORMS.length)];
-        chain.push({ fn: 's', content: JSON.stringify(wf) });
-      }
-      // S3: a drum voice with no bank → rotate the drum machine.
-      const soundVoice = chain.find((c) => SAMPLE_ASSIGN.has(c.fn));
-      if (soundVoice && !hasPitch && !fns.has('bank') && DRUM_RE.test(soundVoice.content)) {
-        const bank = COVERAGE_BANKS[Math.floor(rng() * COVERAGE_BANKS.length)];
-        chain.push({ fn: 'bank', content: JSON.stringify(bank) });
-      }
+    if (TIMBRE_COVERAGE && hasPitch && !sound) {
+      const wf = COVERAGE_WAVEFORMS[Math.floor(rng() * COVERAGE_WAVEFORMS.length)];
+      chain.push({ fn: 's', content: JSON.stringify(wf === 'fm' ? 'sine' : wf) });
+      for (const fn of wf === 'fm' ? ['fm', 'fmh'] : []) if (!fns.has(fn)) chain.push({ fn, content: coverageValue(rng, fn) });
     }
+    fitScale(rng, chain);
+    // S3: a drum voice with no bank → rotate the drum machine.
+    fitBank(rng, chain, TIMBRE_COVERAGE && !hasPitch && DRUM_RE.test(sound?.content));
     lines.push('$: ' + chain.map(({ fn, content }) => `${fn}(${content})`).join('.'));
   }
   return { code: lines.join('\n\n') + '\n', voices: lines.length, seed };
