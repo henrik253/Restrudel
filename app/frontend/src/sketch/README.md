@@ -66,9 +66,10 @@ nothing on the page speaks of it.
 | `marks.js` | pencil, ink and water colour |
 | `scribble.js` | the sketched lines |
 | `forms.js` | the shapes of the waiting animation |
-| `write.js` | notes become Strudel code, with the place of every note in it |
+| `write.js`, `write.d.ts` | notes become Strudel code, with the place of every note in it |
 | `lead.ts` | which tones are the melody |
 | `score.ts` | the converter's result as a song this page can draw and follow |
+| `library.ts` | finds one of the free scores in `../../public/library/`, opens it, and says what is like it. Not on the page yet |
 | `tempo.ts` | the tempo line of a code: read it, change it, put one in |
 | `changes.ts` | which words of a code are different from the one before |
 | `details.ts` | how a code came about, in words |
@@ -100,6 +101,11 @@ The modules hand a song to each other as a *score*:
   rounds: 4,   // how often the loop is played
   notes: [[start, length, pitch, loudness, melody, voice, ...spots], ...],
   code: '...', spots: [from, to, from, to, ...],          // added by write.js
+
+  // only a score with lines of its own, from the library:
+  lines: [{ name: 'right hand', sound: 'piano' }, ...],   // the hands or instruments, at most six
+  line: [0, 1, ...],                                      // for every note the number of its line
+  fifths: -3,                                             // the key that is printed: 1, 2 ... sharps, -1, -2 ... flats
 }
 ```
 
@@ -112,12 +118,15 @@ The modules hand a song to each other as a *score*:
   examples, whose code was written by hand, it is always 0.
 - `spots` says which parts of the code belong to a note: numbers of the pairs in
   the `spots` of the whole score.
+- With `lines` the code has one line of music for every hand or instrument instead of
+  melody, chords and bass. `voice` and `melody` say the same as without them: the
+  drawing and the player need them.
 
 The only library is `@strudel/repl`, a separate chunk that is loaded when a song
 is being converted or the "Strudel editor" button is pressed. The tests are in
-`../../test/`: `score`, `tempo`, `changes`, `details` and `paper_server` for these
-modules, `versions`, `keep` and `conversion` for the rules, and the runs `paper-*`
-in `browser/` for the whole page.
+`../../test/`: `score`, `write`, `library`, `tempo`, `changes`, `details` and
+`paper_server` for these modules, `versions`, `keep` and `conversion` for the rules,
+and the runs `paper-*` in `browser/` for the whole page.
 
 ## Of other people
 
@@ -134,6 +143,10 @@ in `browser/` for the whole page.
   - Rondo alla Turca: [no. 108](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=108), typeset by Rune Zedeler and Chris Sawer
   - Gymnopédie No. 1: [no. 37](https://www.mutopiaproject.org/cgibin/piece-info.cgi?id=37), typeset by Evin Robertson from the Dover edition
 - *Open Window* is our own. The sound of the examples is made in the browser.
+- The scores in `../../public/library/` are from
+  [PDMX](https://zenodo.org/records/15571083) (Long, Novack, Berg-Kirkpatrick,
+  McAuley), CC BY 4.0. Which ones, and why those:
+  [`library/README.md`](../../../../library/README.md).
 - "Take a sample recording" takes the recordings that the earlier page offers as well:
   [`public/examples`](../../public/examples/README.md) says where they come from.
   Without them (a page that may not load anything) the browser makes one itself.
@@ -149,6 +162,8 @@ the other way round.
 - The rules that turn a song into a figure are in `traits.js` and `look.js`.
   A change there changes the picture of every song, so look at several songs
   before and after it.
+  The figures of the library stand in its index, so build that again as well
+  (`library/build.mjs`); the test `library` fails until then.
 - `../../public/sketch/thumbs.webp` holds the small figures of the examples.
   Make it again when the figures change.
 - `../../public/card.jpg` is what others see when somebody sends the address: this

@@ -10,6 +10,8 @@
 //             beginning of the loop
 //   turns     the places in the text where "Backwards" has to put .rev()
 // parts(song) cuts the code into pieces for the page and makes the small changes "Faster", "Backwards" and "Synth".
+// A score may bring lines of its own, a hand or an instrument each: lines: [{ name, sound }], and line: for every note
+// the number of its line. They then take the place of melody, chords and bass in the text.
 //
 // Every bar is written in many ways, and the one that costs the reader least wins: every name, rest, pair of
 // brackets, @ and * is a sign to think about.
@@ -40,31 +42,36 @@ const digits = (x, n = 2) => String(+x.toFixed(n)).replace(/^0\./, '.');
 
 // ---------------------------------------------------------------- names
 // The key decides whether a black key is called f# or gb. It is the key whose usual mixture of tones (Krumhansl and
-// Kessler) fits best.
+// Kessler) fits best. If the score says how many sharps (1, 2 ...) or flats (-1, -2 ...) are printed (fifths), only
+// the two keys with that many are possible.
 const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
   MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 const SHARP = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'],
   FLAT = ['c', 'db', 'd', 'eb', 'e', 'f', 'gb', 'g', 'ab', 'a', 'bb', 'b'];
 
-function speller(notes) {
-  const heard = Array(12).fill(0);
+function speller(notes, fifths) {
+  const heard = Array(12).fill(0),
+    printed = Number.isInteger(fifths);
   for (const [, long, p] of notes) if (p >= 0) heard[p % 12] += long;
   // 7 * tone % 12 counts the fifths from c upwards: f# is 6, c# 7, g# 8 ... What lies further up than "reach" is
   // written as a flat.
   let best = -Infinity,
     reach = 8;
-  for (const [mix, first, up] of [
-    [MAJOR, 5, 8],
-    [MINOR, 3, 6],
+  for (const [mix, first, up, above] of [
+    [MAJOR, 5, 8, 0],
+    [MINOR, 3, 6, 3],
   ])
     for (let k = 0; k < 12; k++) {
+      // the main tone, counted in fifths from c
+      const tonic = printed ? fifths + above : ((7 * k + first) % 12) - first;
+      if (printed && (7 * k - tonic) % 12) continue;
       const mean = sum(mix) / 12,
         fit = sum(heard.map((x, i) => x * (mix[(i - k + 12) % 12] - mean))) / Math.hypot(...mix.map((x) => x - mean));
       // the second and the sixth tone are low, as in Spanish and Balkan music: flats
       const dark = heard[(k + 1) % 12] + heard[(k + 8) % 12] > 0.1 * sum(heard);
       if (fit > best) {
         best = fit;
-        reach = ((7 * k + first) % 12) - first + (dark ? 6 : up);
+        reach = tonic + (dark ? 6 : up);
       }
     }
   return (p) => ((7 * p) % 12 > reach ? FLAT : SHARP)[p % 12] + (Math.floor(p / 12) - 1);
@@ -75,6 +82,9 @@ function speller(notes) {
 // that has this moment.
 const SPLITS = [1, 2, 4, 3, 8, 6, 16, 12, 32, 5, 10, 7, 14, 24, 9, 20, 25, 50, 100],
   split = (t) => SPLITS.find((d) => near((Math.round((t * d) / 100) * 100) / d, t));
+// For a beat of a score with lines whose moments, each looked at alone, do not go together: 44 is 7/16, but beside 11
+// and 78 it is 4/9. Such a score is printed music, so ninths are meant; in other scores they are chance.
+const TOGETHER = [9, 11, 13, 14, 15, 17, 18, 19, 21, 22, 24, 25, 27, 30, 36, 45, 60];
 const EVEN = [1, 2, 3, 4, 6, 8, 12, 16],
   simple = (t) => [1, 2, 4, 3, 8, 6].includes(split(t));
 
@@ -93,12 +103,14 @@ function simplest(strokes, wide, bars, clip, bare) {
     starts = strokes.map((s) => split(s.from)),
     end = (s) => s.from + s.long / clip;
   for (const b of new Set(strokes.map((s) => Math.floor(s.from / 100)))) {
-    const mine = strokes.flatMap((s, i) => (Math.floor(s.from / 100) === b ? [i] : []));
-    if (
-      mine.map((i) => starts[i]).reduce(lcm) > 100 ||
-      new Set(mine.map((i) => snap(strokes[i].from, starts[i]))).size < mine.length
-    )
-      for (const i of mine) starts[i] = 100;
+    const mine = strokes.flatMap((s, i) => (Math.floor(s.from / 100) === b ? [i] : [])),
+      apart = (d) => new Set(mine.map((i) => snap(strokes[i].from, d ?? starts[i]))).size === mine.length,
+      all = apart() ? mine.map((i) => starts[i]).reduce(lcm) : Infinity;
+    if (all <= 40) continue;
+    const one =
+      strokes[0].printed &&
+      TOGETHER.find((d) => apart(d) && mine.every((i) => near(snap(strokes[i].from, d), strokes[i].from)));
+    if (one || all > 100) for (const i of mine) starts[i] = one || 100;
   }
   const ends = strokes.map((s, i) => {
     if (drum) return 1;
@@ -329,6 +341,7 @@ function pattern(strokes, bar, count, clip = 1, bare = false) {
           text: s.text,
           cost: s.cost,
           slack: s.slack,
+          printed: s.printed,
         })),
         key = JSON.stringify([n, mine]);
       if (!known.has(key)) known.set(key, simplest(mine, n * bar, n, clip, bare));
@@ -381,7 +394,7 @@ function pattern(strokes, bar, count, clip = 1, bare = false) {
 
 // Notes that begin together and last equally long are one stroke. What still sounds when the next stroke begins needs
 // a line of its own.
-function lines(notes, name, slack) {
+function lines(notes, name, slack, printed) {
   const strokes = [],
     out = [];
   for (const x of [...notes].sort((a, b) => a.from - b.from || a.long - b.long || a.pitch - b.pitch)) {
@@ -395,6 +408,7 @@ function lines(notes, name, slack) {
     s.long = s.notes.reduce((a, x) => (count(x.long) > count(a) ? x.long : a), s.long);
     s.pitch = sum(tones) / tones.length;
     s.slack = SLACK;
+    s.printed = printed;
     s.cost = 0.6 + 0.4 * tones.length;
     s.less = s.long - Math.min(...s.notes.map((x) => x.long));
     s.more = Math.max(...s.notes.map((x) => x.long)) - s.long;
@@ -636,11 +650,14 @@ function call(name, { cells, size, bar }, pad, after, end) {
 export function writeCode(score) {
   const bar = Math.round(score.beat * 100),
     count = score.bars,
-    name = speller(score.notes),
-    voices = [[], [], [], []];
+    name = speller(score.notes, score.fifths),
+    own = score.lines,
+    // the drums are the last voice
+    voices = own ? [...own.map(() => []), []] : [[], [], [], []],
+    DRUMS = voices.length - 1;
   // an unknown drum becomes a rim
   score.notes.forEach(([from, long, pitch, loud, melody, voice], i) =>
-    voices[pitch < 0 ? 3 : [0, 1, 2].includes(voice) ? voice : melody ? 0 : 1].push({
+    voices[pitch < 0 ? DRUMS : own ? score.line[i] : [0, 1, 2].includes(voice) ? voice : melody ? 0 : 1].push({
       i,
       from,
       long,
@@ -648,7 +665,7 @@ export function writeCode(score) {
       loud,
     }),
   );
-  const band = voices[3].length > 0,
+  const band = voices[DRUMS].length > 0,
     tuned = voices[0].length + voices[1].length > 0,
     price = (blocks) => sum(blocks.map((b) => b.cost + 3));
   const hits = (list) => {
@@ -679,13 +696,13 @@ export function writeCode(score) {
       );
     };
     const blocks = [],
-      drum = (list) => line(hits(list), list, 3),
-      kit = KIT.map(([p]) => voices[3].filter((x) => x.pitch === p)).filter((l) => l.length),
+      drum = (list) => line(hits(list), list, DRUMS),
+      kit = KIT.map(([p]) => voices[DRUMS].filter((x) => x.pitch === p)).filter((l) => l.length),
       drums = kit.map(drum),
       [hh, oh] = [-3, -4].map((p) => kit.findIndex((l) => l[0].pitch === p));
-    for (const v of [0, 1, 2])
+    for (let v = 0; v < DRUMS; v++)
       if (voices[v].length) {
-        const ways = [1, SLACK].map((slack) => lines(voices[v], name, slack)),
+        const ways = [1, SLACK].map((slack) => lines(voices[v], name, slack, !!own)),
           same = ways[0].length === ways[1].length && ways[0].every((l, i) => l.length === ways[1][i].length);
         // notes that overlap a little may share a line
         const [a, b] = ways.slice(0, same ? 1 : 2).map((way) =>
@@ -722,14 +739,22 @@ export function writeCode(score) {
   // TURN: here goes the .rev() of "Backwards". PIANO: "Synth" needs room for 14 signs more
   const TURN = {},
     PIANO = '.sound("piano")',
+    sounds = own?.filter((_, v) => voices[v].length).map((x) => `.sound("${x.sound}")`),
+    // the one sound of all lines stands once, at the end
+    same = !band && (!own || sounds.every((x) => x === sounds[0])),
+    all = sounds?.[0] ?? PIANO,
     pieces = [`setcpm(${digits(score.bpm)}${score.beat === 1 ? '' : `/${digits(score.beat)}`})\n`],
     wide = (list) => sum(list.map((x) => (x.text ?? (x === TURN ? '' : x)).length));
-  const label = [
-    'melody',
-    voices[1].some((x, i, l) => l[i + 1]?.from === x.from) ? 'chords' : 'middle voice',
-    'bass',
-    'drums',
-  ];
+  const label = own
+    ? [...own.map((x) => x.name), 'drums']
+    : [
+        'melody',
+        voices[1].some((x, i, l) => l[i + 1]?.from === x.from) ? 'chords' : 'middle voice',
+        'bass',
+        'drums',
+      ];
+  const sound = (v) =>
+    own ? `.sound("${own[v].sound}")` : band && tuned && v === 2 ? '.sound("gm_acoustic_bass")' : PIANO;
   const put = (list) =>
     list.forEach((b, i) => {
       const quiet = b.loud / top,
@@ -739,7 +764,7 @@ export function writeCode(score) {
         alone && late && TURN,
         alone && late && swing.text,
         quiet < 0.65 && `.gain(${digits(quiet, 1)})`,
-        b.v < 3 && (band || alone) && (band && tuned && b.v === 2 ? '.sound("gm_acoustic_bass")' : PIANO),
+        b.v < DRUMS && (!same || alone) && sound(b.v),
       ].filter(Boolean);
       if (!alone && b.v !== list[i - 1]?.v) pieces.push(`  // ${label[b.v]}${b.stiff ? ', without swing' : ''}\n`);
       let used = pad;
@@ -751,13 +776,14 @@ export function writeCode(score) {
         used = at < 0 ? used + text.length : text.length - at - 1;
       };
       const more = (list) => {
-        if (used + wide(list) + wide(end) + (list[0] === PIANO ? 14 : 0) > WIDE) add([`\n${' '.repeat(pad + 2)}`]);
+        if (used + wide(list) + wide(end) + (/^\.sound/.test(list[0]) && (own || list[0] === PIANO) ? 14 : 0) > WIDE)
+          add([`\n${' '.repeat(pad + 2)}`]);
         add(list);
       };
       pieces.push(' '.repeat(pad));
       add(
         call(
-          b.v < 3 ? 'note' : 's',
+          b.v < DRUMS ? 'note' : 's',
           b.note,
           pad,
           b.struct ? 0 : wide([...calls, ...end]),
@@ -784,7 +810,7 @@ export function writeCode(score) {
       put(stiff);
       pieces.push('\n)');
     }
-    if (!band) pieces.push(late ? '\n  ' : '', PIANO);
+    if (same) pieces.push(late ? '\n  ' : '', all);
   }
   if (!late) pieces.push(TURN);
 
@@ -832,7 +858,7 @@ export function writeCode(score) {
 
 // The code in pieces, for the page: [text, number of the spot or -1, true if a small change made it]. song: a score
 // with code, and the switches fast, back and synth of music.js.
-export function parts({ code, spots, turns = [code.length], fast, back, synth }) {
+export function parts({ code, spots, turns = [code.length], fast, back, synth, lines }) {
   const out = [],
     cuts = [];
   let at = 0;
@@ -843,8 +869,8 @@ export function parts({ code, spots, turns = [code.length], fast, back, synth })
     cuts.push([7, 7 + tempo.length, [digits(tempo * 1.5), -1, true]]);
   }
   if (synth)
-    for (const m of code.matchAll(/"piano"\)/g))
-      cuts.push([m.index, m.index + 8, ['"sawtooth"', -1, true], [')', -1], ['.lpf(1500)', -1, true]]);
+    for (const m of code.matchAll(lines ? /(?<=\.sound\()"\w+"\)/g : /"piano"\)/g))
+      cuts.push([m.index, m.index + m[0].length, ['"sawtooth"', -1, true], [')', -1], ['.lpf(1500)', -1, true]]);
   if (back)
     for (const t of turns) cuts.push([t, t, ...(t === code.length ? [['\n  ', -1]] : []), ['.rev()', -1, true]]);
   for (const [from, to, ...texts] of cuts.sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
