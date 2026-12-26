@@ -42,31 +42,36 @@ const digits = (x, n = 2) => String(+x.toFixed(n)).replace(/^0\./, '.');
 
 // ---------------------------------------------------------------- names
 // The key decides whether a black key is called f# or gb. It is the key whose usual mixture of tones (Krumhansl and
-// Kessler) fits best.
+// Kessler) fits best. If the score says how many sharps (1, 2 ...) or flats (-1, -2 ...) are printed (fifths), only
+// the two keys with that many are possible.
 const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88],
   MINOR = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17];
 const SHARP = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'],
   FLAT = ['c', 'db', 'd', 'eb', 'e', 'f', 'gb', 'g', 'ab', 'a', 'bb', 'b'];
 
-function speller(notes) {
-  const heard = Array(12).fill(0);
+function speller(notes, fifths) {
+  const heard = Array(12).fill(0),
+    printed = Number.isInteger(fifths);
   for (const [, long, p] of notes) if (p >= 0) heard[p % 12] += long;
   // 7 * tone % 12 counts the fifths from c upwards: f# is 6, c# 7, g# 8 ... What lies further up than "reach" is
   // written as a flat.
   let best = -Infinity,
     reach = 8;
-  for (const [mix, first, up] of [
-    [MAJOR, 5, 8],
-    [MINOR, 3, 6],
+  for (const [mix, first, up, above] of [
+    [MAJOR, 5, 8, 0],
+    [MINOR, 3, 6, 3],
   ])
     for (let k = 0; k < 12; k++) {
+      // the main tone, counted in fifths from c
+      const tonic = printed ? fifths + above : ((7 * k + first) % 12) - first;
+      if (printed && (7 * k - tonic) % 12) continue;
       const mean = sum(mix) / 12,
         fit = sum(heard.map((x, i) => x * (mix[(i - k + 12) % 12] - mean))) / Math.hypot(...mix.map((x) => x - mean));
       // the second and the sixth tone are low, as in Spanish and Balkan music: flats
       const dark = heard[(k + 1) % 12] + heard[(k + 8) % 12] > 0.1 * sum(heard);
       if (fit > best) {
         best = fit;
-        reach = ((7 * k + first) % 12) - first + (dark ? 6 : up);
+        reach = tonic + (dark ? 6 : up);
       }
     }
   return (p) => ((7 * p) % 12 > reach ? FLAT : SHARP)[p % 12] + (Math.floor(p / 12) - 1);
@@ -638,7 +643,7 @@ function call(name, { cells, size, bar }, pad, after, end) {
 export function writeCode(score) {
   const bar = Math.round(score.beat * 100),
     count = score.bars,
-    name = speller(score.notes),
+    name = speller(score.notes, score.fifths),
     own = score.lines,
     // the drums are the last voice
     voices = own ? [...own.map(() => []), []] : [[], [], [], []],

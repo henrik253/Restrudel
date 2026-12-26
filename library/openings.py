@@ -96,25 +96,27 @@ def tempo(piece: Piece, start: int, end: int, title: str) -> int:
 # ---------------------------------------------------------------- which bars
 
 def moments(piece: Piece) -> list[int]:
-    """For every bar: how many things begin in it, counted in every staff by itself."""
+    """For every bar: at how many moments something begins in it."""
     count = [set() for _ in piece.bars]
     i = 0
     for n in piece.notes:
         while i + 1 < len(piece.bars) and piece.bars[i + 1].at <= n.at:
             i += 1
-        count[i].add((n.at, n.staff))
+        count[i].add(n.at)
     return [len(c) for c in count]
 
 
 def first_bar(piece: Piece) -> int:
-    """Where the music begins: not in empty bars, and not in a long note before the piece."""
+    """Where the music begins: not in empty bars, and not in a long note before the piece. A fugue begins with two
+    slow notes of one voice, and they belong to it."""
     many = moments(piece)
     i = next((i for i, n in enumerate(many) if n), 0)
     while i + LEAST_BARS < len(many):
         if piece.bars[i].long < piece.bars[i].full * 0.9:
             break  # an upbeat has few notes, and that is right
         usual = median(many[i + 1:i + 1 + MOST_BARS])
-        if many[i] >= 0.25 * usual or many[i] > 3:
+        late = any(n.at >= piece.bars[i].at + piece.bars[i].long * 0.6 for n in piece.notes if n.at < piece.bars[i + 1].at)
+        if many[i] > 1 or many[i] and (usual <= 3 or late):
             break
         i += 1
     entry = _entry(piece, i)
@@ -122,13 +124,15 @@ def first_bar(piece: Piece) -> int:
 
 
 def _entry(piece: Piece, start: int) -> int | None:
-    """A song, or a solo with a piano: the bar in which the singer begins, when that is later than one would wait."""
+    """A song, a choir, or a solo with a piano: the bar in which the singer begins, when that is later than one would
+    wait."""
     parts: dict[int, list[int]] = {}
     for k, staff in enumerate(piece.staves):
         parts.setdefault(staff.part, []).append(k)
-    keys = [p for p, staves in parts.items() if len(staves) > 1]
-    solo = [staves[0] for p, staves in parts.items() if len(staves) == 1 and not piece.staves[staves[0]].drums]
-    if len(keys) != 1 or not solo or len(solo) > 4:
+    solo = [k for k, staff in enumerate(piece.staves) if sound_of(staff.program) == "gm_choir_aahs"]
+    if not solo and sum(len(staves) > 1 for staves in parts.values()) == 1:
+        solo = [staves[0] for staves in parts.values() if len(staves) == 1 and not piece.staves[staves[0]].drums]
+    if not solo or len(solo) == len(piece.staves) or len(solo) > 8:
         return None
     at = min((n.at for n in piece.notes if n.staff in solo), default=None)
     if at is None:
@@ -230,22 +234,36 @@ FAMILY = {"flute": "woodwinds", "piccolo": "woodwinds", "recorder": "woodwinds",
           "horn": "brass", "trumpet": "brass", "trombone": "brass", "tuba": "brass", "brass": "brass",
           "violin": "strings", "viola": "strings", "cello": "low strings", "double bass": "low strings",
           "strings": "strings", "plucked strings": "strings"}
+LARGE = {"woodwinds": "winds", "brass": "winds", "strings": "strings", "low strings": "strings", "soprano": "upper voices",
+         "alto": "upper voices", "voice": "upper voices", "tenor": "lower voices", "bass": "lower voices",
+         "right hand": "right hand", "middle": "right hand"}
+# instruments that are often written on two staves, notes and tablature or two voices, though nobody has two hands there
+ONE_STAFF = {"gm_acoustic_guitar_nylon", "gm_acoustic_guitar_steel", "gm_electric_guitar_clean", "gm_electric_guitar_jazz",
+             "gm_banjo", "gm_violin", "gm_viola", "gm_cello", "gm_flute"}
 
 
-def sound_of(program: int) -> str:
-    return SOUNDS[program] if program < len(SOUNDS) else FOLK.get(program, "piano")
+def sound_of(program: int, notes: list[Note] = (), name: str = "") -> str:
+    """The sound that the file asks for. A bass guitar that plays high up is a wrong click of the person who typed it."""
+    sound = SOUNDS[program] if program < len(SOUNDS) else FOLK.get(program, "piano")
+    if sound in ("gm_synth_choir", "gm_voice_oohs"):
+        return "gm_choir_aahs"
+    if "bass" in sound and sound != "gm_contrabass" and notes and sum(n.pitch for n in notes) / len(notes) > 52:
+        sung = any(re.match(rf"({pattern})\b", plain(name)) for _, pattern in SINGERS)
+        return "gm_choir_aahs" if sung else "piano"
+    return "gm_acoustic_bass" if sound.startswith("gm_synth_bass") else sound
 
 
-def name_of(staff: Staff, sound: str) -> str:
-    """A plain English name; the file may have it in any language."""
-    if staff.of > 1 and sound not in ("gm_choir_aahs", "gm_voice_oohs", "gm_synth_choir"):
-        if staff.of == 2:
-            return ("right hand", "left hand")[staff.number]
-        if staff.of == 3 and "organ" in sound:
-            return ("right hand", "left hand", "pedal")[staff.number]
-        return "right hand" if staff.number == 0 else "left hand" if staff.number == staff.of - 1 else "middle"
-    if staff.of > 1:
-        return ("upper voices", "lower voices")[min(1, staff.number)]
+def name_of(staff: Staff, sound: str, number: int = 0, of: int = 1) -> str:
+    """A plain English name; the file may have it in any language. number and of: which one it is of the staves of its
+    part that sound."""
+    if of > 1 and sound != "gm_choir_aahs":
+        if of == 3 and "organ" in sound:
+            return ("right hand", "left hand", "pedal")[number]
+        return "right hand" if number == 0 else "left hand" if number == of - 1 else "middle"
+    if of > 1:
+        return "upper voices" if number == 0 else "lower voices"
+    if staff.of > 1 and sound != "gm_choir_aahs" and sound not in ONE_STAFF:
+        return "left hand" if staff.number == staff.of - 1 else "right hand"
     own = plain(staff.name)
     sung = "choir" in sound or "voice" in sound or sound == "piano" or "organ" in sound or "strings" in sound
     for name, pattern in SINGERS if sung else []:
@@ -269,29 +287,41 @@ class Line:
 
 def lines_of(piece: Piece, notes: list[Note]) -> list[Line]:
     """One line for every staff that sounds in these bars; at most six."""
-    lines = []
+    lines, drums, heard = [], [], []
+    sounding = [k for k, staff in enumerate(piece.staves) if not staff.drums and any(n.staff == k for n in notes)]
     for k, staff in enumerate(piece.staves):
         mine = [n for n in notes if n.staff == k]
-        if not mine:
-            continue
         if staff.drums:
-            lines.append(Line("drums", "", mine))
-            continue
-        sound = sound_of(staff.program)
-        lines.append(Line(name_of(staff, sound), sound, mine))
-    tuned = [x for x in lines if x.sound]
-    if len(lines) > MOST_LINES:
-        lines = [x for x in lines if not x.sound] + _without_doubles(tuned)
-    for key in (lambda x: (x.name, x.sound), lambda x: FAMILY.get(x.name, x.name)):
-        while len(lines) > MOST_LINES:
-            pair = _pair(lines, key)
-            if not pair:
-                break
+            drums += mine
+        elif mine:
+            sound = sound_of(staff.program, mine, staff.name)
+            same = {(n.at, n.pitch) for n in mine}
+            if any(sound == s and len(same & other) >= 0.9 * max(len(same), len(other)) for s, other in heard):
+                sounding.remove(k)  # the same once more as a tablature
+                continue
+            heard.append((sound, same))
+            lines.append((k, sound, mine))
+    parts = [piece.staves[k].part for k in sounding]
+    lines = [Line(name_of(piece.staves[k], sound, sounding.index(k) - parts.index(piece.staves[k].part),
+                          parts.count(piece.staves[k].part)), sound, mine) for k, sound, mine in lines]
+    if len(lines) == 2 and [x.name for x in lines] == ["piano", "piano"] and lines[0].high > lines[1].high + 7:
+        lines[0].name, lines[1].name = "right hand", "left hand"  # every hand was typed as an instrument
+    most = MOST_LINES - bool(drums)
+    if len(lines) > most:
+        lines = _without_doubles(lines)
+    # join two of a kind, the ones with the fewest notes first: horns, then all brass, then all winds, then an orchestra
+    for key in (lambda x: (x.name, x.sound), lambda x: FAMILY.get(x.name, x.name), lambda x: LARGE.get(x.name, x.name),
+                lambda x: x.name if "voice" in x.name or "hand" in x.name else "orchestra"):
+        while len(lines) > most and (pair := _pair(lines, key)):
             a, b = pair
             lines[a] = _joined(lines[a], lines[b], key(lines[a]))
             del lines[b]
-    if len(lines) > MOST_LINES:
-        raise ValueError(f"{len(lines)} lines")
+    if len(lines) > most:  # a few strokes of the kettledrum
+        lines = [x for x in lines if x.name != "timpani"]
+    if len(lines) > most:
+        raise ValueError(f"{len(lines) + bool(drums)} lines")
+    if drums:
+        lines.append(Line("drums", "", sorted(drums, key=lambda n: (n.at, n.pitch))))
     _number(lines)
     return lines
 
@@ -316,7 +346,8 @@ def _pair(lines: list[Line], key) -> tuple[int, int] | None:
 def _joined(a: Line, b: Line, key) -> Line:
     name = key if isinstance(key, str) else a.name
     sound = a.sound if a.sound == b.sound else {"woodwinds": "gm_clarinet", "brass": "gm_brass_section",
-                                                "strings": "gm_string_ensemble_1",
+                                                "winds": "gm_brass_section", "strings": "gm_string_ensemble_1",
+                                                "orchestra": "gm_string_ensemble_1",
                                                 "low strings": "gm_string_ensemble_1"}.get(name, a.sound)
     return Line(name, sound, sorted(a.notes + b.notes, key=lambda n: (n.at, n.pitch)))
 
@@ -341,6 +372,36 @@ def loudness(velocity: int) -> int:
     """1 to 100. The steps between soft and loud are smaller than on paper: here they only colour the drawing and say
     which line steps back."""
     return round(35 + 60 * velocity / 127)
+
+
+def tops(piece: Piece, staff: int) -> list[Note]:
+    """The upper line of a staff: of every moment the highest note."""
+    top: dict[int, Note] = {}
+    for n in piece.notes:
+        if n.staff == staff and not n.drum and (n.at not in top or top[n.at].pitch < n.pitch):
+            top[n.at] = n
+    return [top[at] for at in sorted(top)]
+
+
+def find_theme(piece: Piece, steps: list[int]) -> str:
+    """Where a melody begins that everybody knows, in any key and any staff: "45", or "45:3" when it begins on the third
+    beat of the bar. Nothing if it is not there, or if the piece begins with it anyway."""
+    found = []
+    for k in range(len(piece.staves)):
+        line = tops(piece, k)
+        ways = [b.pitch - a.pitch for a, b in zip(line, line[1:])]
+        i = next((i for i in range(len(ways) - len(steps) + 1) if ways[i:i + len(steps)] == steps), None)
+        if i is not None:
+            found.append(line[i].at)
+    if not found:
+        return ""
+    offset = 1 if piece.bars[0].long < piece.bars[0].full * 0.98 and len(piece.bars) > 1 else 0
+    i = max(i for i, b in enumerate(piece.bars) if b.at <= min(found))
+    if i - first_bar(piece) <= 4:
+        return ""
+    bar = piece.bars[i]
+    beat = (min(found) - bar.at) / (QUARTER * 4 / bar.under) + 1
+    return f"{i + 1 - offset}:{beat:g}" if beat > 1 else str(i + 1 - offset)
 
 
 def opening(piece: Piece, start: str = "", title: str = "", bars: int = 0) -> dict:

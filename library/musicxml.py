@@ -8,7 +8,8 @@ simpler, except this:
 - Tied notes are one note.
 - Grace notes are left out, and a trill or a tremolo is its plain note.
 - Notes that are not printed are left out. They are tricks for the playback: a chord
-  broken by hand, a drum roll, a note without sound that keeps the time.
+  broken by hand, a drum roll, a note without sound that keeps the time. But when most
+  of a staff is hidden, it is an instrument that shall only be heard: `doubt`.
 
 All times are whole numbers, 480 to a quarter note. Every bar begins where the one
 before it ends, in the order of the pages: a repeat is written down, not played.
@@ -24,7 +25,8 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 import zipfile
-from dataclasses import dataclass, field
+from collections import Counter
+from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -60,6 +62,7 @@ class Note:
     loud: int = LOUD
     drum: bool = False
     free: bool = False  # a grace note before it, a trill, a broken chord: nobody plays it exactly here
+    doubt: bool = False  # hidden in print, or the end of a tie that has no beginning: does it sound? See compare.py
 
 
 @dataclass
@@ -150,6 +153,8 @@ def understand(root: ET.Element) -> Piece:
     by_voice = any("MuseScore" in (x.text or "") for x in root.iter("software"))
     measures: list[dict] = []   # per bar: how long, and what stands on its bar lines
     found: list[tuple[int, int, Note, bool, bool]] = []  # bar, moment in it, note, tied to the one before, to the next
+    hidden: Counter[int] = Counter()  # per staff: notes that are not printed, less those that are
+    broken: set[tuple[int, int, Fraction]] = set()  # chords that are played one tone after the other, in both hands
     tempos: list[tuple[int, int, float]] = []
     words: list[tuple[int, int, str]] = []
     for part_number, part in enumerate(root.findall("part")):
@@ -178,7 +183,7 @@ def understand(root: ET.Element) -> Piece:
                         after = set()
                         begin = at
                         at += long
-                    if e.find("rest") is not None or long <= 0 or e.get("print-object") == "no":
+                    if e.find("rest") is not None or long <= 0:
                         continue
                     voice = _whole(e.findtext("voice"), 1)
                     staff = max(0, (voice - 1) // 4)
@@ -191,8 +196,12 @@ def understand(root: ET.Element) -> Piece:
                     ties = {t.get("type") for t in e.findall("tie")}
                     own = e.get("dynamics")
                     loud = _velocity(own) if own else now.loud
-                    free = voice in graces or any(x.tag in FREE for n in e.findall("notations") for x in n.iter())
-                    note = Note(0, long, pitch, first + staff, voice, loud, drum, free)
+                    signs = {x.tag for n in e.findall("notations") for x in n.iter()}
+                    if "arpeggiate" in signs:
+                        broken.add((part_number, i, max(begin, 0)))
+                    note = Note(0, long, pitch, first + staff, voice, loud, drum, voice in graces or bool(signs & FREE),
+                                e.get("print-object") == "no")
+                    hidden[first + staff] += (1 if note.doubt else -1)
                     found.append((i, max(begin, 0), note, "stop" in ties, "start" in ties))
                     after.add(voice)
                 elif e.tag == "backup":
@@ -226,7 +235,10 @@ def understand(root: ET.Element) -> Piece:
     # of two at the same moment the later one counts; 450 quarter notes in a minute is a slip of the finger
     piece.tempos = sorted({piece.bars[i].at + round(at): bpm for i, at, bpm in tempos if 15 <= bpm <= 400}.items())
     piece.words = sorted(((piece.bars[i].at + round(at), text) for i, at, text in words), key=lambda w: w[0])
-    _join(piece, found)
+    for i, at, note, *_ in found:
+        note.free = note.free or (piece.staves[note.staff].part, i, at) in broken
+    _join(piece, [x for x in found if not x[2].doubt or hidden[x[2].staff] > 0])
+    piece.bars = _regular(piece.bars)
     for staff in piece.staves:
         mine = [n for n in piece.notes if piece.staves[n.staff] is staff]
         staff.drums = bool(mine) and all(n.drum for n in mine)
@@ -290,7 +302,10 @@ def _barline(e: ET.Element, bar: dict) -> None:
     if e.get("location") == "left":
         bar["starts"] = bar.get("starts") or turn == "forward"
         return
-    if turn == "backward":
+    ending = e.find("ending")
+    first = ending is not None and ending.get("type") == "stop" and (ending.get("number") or "").startswith("1")
+    # behind the bars for the first time one goes back, also when somebody has forgotten the sign
+    if turn == "backward" or first:
         bar["ends"] = "repeat"
     elif style in ("light-light", "light-heavy", "heavy-light", "heavy-heavy") and bar.get("ends") != "repeat":
         bar["ends"] = "double" if style == "light-light" else "final"
@@ -309,6 +324,30 @@ def _place(piece: Piece, measures: list[dict]) -> None:
             bar.long = bar.full
         piece.bars.append(bar)
         at += bar.long
+
+
+def _regular(bars: list[Bar]) -> list[Bar]:
+    """Bars as one would count them. Old music is often written with a line after every second bar only; and sometimes
+    the signature says 4/4 while three quarters stand in nearly every bar."""
+    usual = Counter((b.over, b.under, b.long) for b in bars if b.long)
+    (over, under, long), often = usual.most_common(1)[0] if usual else ((4, 4, 0), 0)
+    unit = 4 * QUARTER // under
+    if (over, long) == (over, unit):  # one half note in a bar: two quarters
+        unit //= 2
+        for b in bars:
+            if b.long == long and (b.over, b.under) == (over, under):
+                b.over, b.under = 2, 2 * under
+    elif often >= 0.6 * len(bars) and long < over * unit and long % unit == 0:
+        for b in bars:
+            if (b.over, b.under, b.long) == (over, under, long):
+                b.over = long // unit
+    out = []
+    for b in bars:
+        many = b.long // b.full if b.long % b.full == 0 and b.long <= 8 * b.full else 1
+        for k in range(max(1, many)):
+            out.append(replace(b, at=b.at + k * b.full, long=b.long // max(1, many), starts=b.starts and not k,
+                               ends=b.ends if k == max(1, many) - 1 else ""))
+    return out
 
 
 def _sounding(fifths: int, shift: int) -> int:
@@ -333,6 +372,7 @@ def _join(piece: Piece, found: list[tuple[int, int, Note, bool, bool]]) -> None:
             if not on:
                 held[key].remove(before)
             continue
+        note.doubt = note.doubt or back
         piece.notes.append(note)
         if on:
             held.setdefault(key, []).append(note)
