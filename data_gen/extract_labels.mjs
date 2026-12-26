@@ -6,7 +6,8 @@
 // strudel_eval.mjs) so labels and audio are aligned by construction.
 //
 // No audio, no browser, deterministic. The Python side (scripts/dataset/)
-// maps events to MIDI programs / GM drums and the YourMT3 formats.
+// maps events to MIDI programs / GM drums and the YourMT3 formats. Both read
+// instruments.json for what the name of a sound means.
 //
 // Usage:
 //   node extract_labels.mjs --file song.js [--cycles 8] [--out labels.json]
@@ -17,6 +18,8 @@
 //       { i, t, dur, kind: "pitched"|"drum"|"sample", pitch?, s?, bank?, n?, gain? } ] }
 // `i` is the place of the event in the pattern, of n_onsets in all. render_offline.mjs
 // counts in the same way, so its report says which of these events are not in the WAV.
+// "sample" is a sound without a pitch that we know (a drum loop, noise): it is no
+// note for a model to find, whatever the song wrote into note().
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { evalStrudel } from './strudel_eval.mjs';
@@ -32,29 +35,23 @@ const { values: args } = parseArgs({
   },
 });
 
-// Drum sample names as used across the corpus (tidal-drum-machines / dirt-samples).
-// Second row: unambiguous spelled-out aliases of the same instruments. They must
-// be here, not just in the program map: `kind` is decided by this set, so a name
-// missing here becomes a *pitched* event the moment a voice carries a note()
-// (e.g. `note("d c eb").s("kick*4 bd")` split one voice into drums + Synth Lead).
-// Every alias maps to a pitch already used by DRUM_PITCH in
-// scripts/dataset/preprocess_strudel.py — keep the two in sync.
-const DRUMS = new Set([
-  'bd', 'sd', 'hh', 'oh', 'cp', 'rim', 'cb', 'cr', 'rd', 'lt', 'mt', 'ht',
-  'tb', 'sh', 'perc', 'click', 'clap',
-  'kick', 'snare', 'sn', 'hat', 'cymbal', 'cowbell', 'snare_rim',
-]);
+const { drums, synths, recorded } = JSON.parse(readFileSync(new URL('./instruments.json', import.meta.url), 'utf8'));
 
-function toMidiPitch(value) {
-  if (value.note !== undefined) {
-    if (typeof value.note === 'number') return Math.round(value.note);
-    const m = noteToMidi(value.note);
-    if (m !== undefined) return m;
+const has = Object.hasOwn;
+const isRecorded = (s) => has(recorded, s) || has(recorded, s.split('_')[0].replace(/\d+$/, '')); // "recorder_tenor_sus", "kalimba3"
+
+/** The pitch that superdough plays, as a MIDI number; null for a sound whose pitch nobody knows. */
+function toMidiPitch({ note, freq }, s) {
+  const synth = has(synths, s);
+  if (!synth && !isRecorded(s)) return null;
+  if (freq > 0) return Math.round(69 + 12 * Math.log2(freq / 440));
+  if (synth ? !note : note === undefined) return s.startsWith('gm_') ? 48 : 36; // no note: it plays a C
+  if (typeof note === 'number') return Math.round(note);
+  try {
+    return noteToMidi(note);
+  } catch {
+    return null; // "Gm7" is no note: nothing is played
   }
-  if (value.freq !== undefined && value.freq > 0) {
-    return Math.round(69 + 12 * Math.log2(value.freq / 440));
-  }
-  return null;
 }
 
 const code = args.code ?? readFileSync(args.file, 'utf8');
@@ -70,13 +67,10 @@ for (const [i, hap] of onsets.entries()) {
   if (typeof v !== 'object') continue; // bare numbers/strings: nothing to voice
   const t = hap.whole.begin.valueOf() / cps;
   const dur = hap.duration.valueOf() / cps;
-  const pitch = toMidiPitch(v);
   const s = v.s ?? v.sound;
-  const kind = s !== undefined && DRUMS.has(String(s).toLowerCase().replace(/:\d+$/, ''))
-    ? 'drum'
-    : pitch !== null
-      ? 'pitched'
-      : 'sample'; // unpitched non-drum sample (n-indexed breaks etc.)
+  const name = String(s ?? 'triangle').toLowerCase().replace(/:\d+$/, ''); // without a name it is a triangle
+  const pitch = toMidiPitch(v, name);
+  const kind = has(drums, name) ? 'drum' : pitch !== null ? 'pitched' : 'sample';
   const ev = { i, t: +t.toFixed(6), dur: +dur.toFixed(6), kind };
   if (pitch !== null) ev.pitch = pitch;
   if (s !== undefined) ev.s = String(s);

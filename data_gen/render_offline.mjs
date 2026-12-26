@@ -8,8 +8,9 @@
 // Usage:
 //   node render_offline.mjs --file song.js --out song.wav [--cycles 8] [--sr 44100] [--cps 0.5]
 //   node render_offline.mjs --code 'note("c3 e3").s("sawtooth")' --out out.wav
-//   node render_offline.mjs --file song.js --samples URL,URL    (other sample maps instead of the usual two banks)
+//   node render_offline.mjs --file song.js --samples URL,URL    (other sample maps instead of the usual banks)
 //   node render_offline.mjs --file song.js --report report.json (which notes are missing in the WAV, and why)
+//   node render_offline.mjs --file song.js --cache DIR          (keep the sounds, the next song needs them again)
 //
 // Ends with 0 when every note is in the WAV, with 3 when some were left out (the
 // WAV is written all the same), with 2 when the WAV is silent. Whoever makes
@@ -20,13 +21,32 @@
 // cps); pass --cps to force one. Evaluation (incl. `$:` voices and
 // @strudel/tonal scales) is shared with extract_labels.mjs via strudel_eval.mjs.
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 // SuperDough expects browser globals (AudioContext, GainNode, ...) at import
 // time — node-web-audio-api provides them all.
 import * as webaudio from 'node-web-audio-api';
 Object.assign(globalThis, webaudio);
+
+const { values: args } = parseArgs({
+  options: {
+    code: { type: 'string' },
+    file: { type: 'string' },
+    out: { type: 'string', default: 'out.wav' },
+    cycles: { type: 'string', default: '8' },
+    sr: { type: 'string', default: '44100' },
+    ch: { type: 'string', default: '2' }, // 1 = mono mixdown (e.g. training data)
+    cps: { type: 'string' }, // force a tempo; default: song's setcpm/setcps, else 0.5
+    tail: { type: 'string', default: '2' }, // seconds of release/reverb tail
+    samples: { type: 'string' }, // comma-separated sample maps, loaded instead of the usual banks
+    report: { type: 'string' }, // JSON: which events are missing in the WAV, and why
+    cache: { type: 'string' }, // folder that keeps every sound that was loaded
+  },
+});
 
 // Browser compat: in browsers, stop() on an already-ended source node is a
 // no-op, but node-web-audio-api throws — which sends superdough's
@@ -44,6 +64,47 @@ for (const cls of [webaudio.AudioScheduledSourceNode, webaudio.OscillatorNode, w
     };
   }
 }
+
+// The sounds come over the internet. A note must not be missing because the line was busy:
+// try again, and in the end give up the song, not the note.
+const { fetch } = globalThis;
+async function download(url) {
+  for (let tries = 1; ; tries++) {
+    let problem;
+    try {
+      const answer = await fetch(url);
+      if (answer.ok) return Buffer.from(await answer.arrayBuffer());
+      problem = answer.status;
+    } catch (e) {
+      problem = e.cause?.code ?? e.message;
+    }
+    if (problem === 404) throw new Error(`404 ${url}`); // a list can name a recording that is not there
+    if (tries === 3) {
+      console.error(`Error: ${problem} ${url}`);
+      process.exit(1);
+    }
+    await pause(2000 * tries);
+  }
+}
+globalThis.fetch = async (address, options) => {
+  const url = String(address);
+  if (!url.startsWith('http')) return fetch(address, options);
+  const copy = args.cache && join(args.cache, createHash('sha256').update(url).digest('hex'));
+  if (copy && existsSync(copy)) return new Response(readFileSync(copy));
+  const sound = await download(url);
+  // @strudel/soundfonts runs the file of an instrument as code. Let it have the file only if that is
+  // a mere list: apart from the recordings in quotes no bracket, no equals sign, nothing that acts.
+  if (url.includes('/webaudiofontdata/')) {
+    const [, list = '('] = sound.toString().split(/=(?={)/);
+    if (/[^\w\s{}[\]:,;./-]/.test(list.replace(/'[\w+/=]*'/g, ''))) throw new Error(`not a list of recordings: ${url}`);
+  }
+  if (copy) {
+    mkdirSync(args.cache, { recursive: true });
+    writeFileSync(`${copy}.${process.pid}`, sound);
+    renameSync(`${copy}.${process.pid}`, copy); // whole or not at all, also when two songs load the same sound
+  }
+  return new Response(sound);
+};
 
 // superdough hands its AudioWorklets (supersaw, pulse, distort, crush, tremolo, ...)
 // over as a `data:` address. node-web-audio-api can run them, but it takes only files,
@@ -85,6 +146,7 @@ globalThis.window ??= { addEventListener() {}, removeEventListener() {}, postMes
 globalThis.document ??= { addEventListener() {}, removeEventListener() {}, dispatchEvent() {} };
 
 const {
+  aliasBank,
   setAudioContext,
   setMaxPolyphony,
   registerSynthSounds,
@@ -93,22 +155,8 @@ const {
   superdough,
   loadWorklets,
 } = await import('superdough');
+const { registerSoundfonts } = await import('@strudel/soundfonts/fontloader.mjs'); // the package itself does not load in Node
 const { evalStrudel } = await import('./strudel_eval.mjs');
-
-const { values: args } = parseArgs({
-  options: {
-    code: { type: 'string' },
-    file: { type: 'string' },
-    out: { type: 'string', default: 'out.wav' },
-    cycles: { type: 'string', default: '8' },
-    sr: { type: 'string', default: '44100' },
-    ch: { type: 'string', default: '2' }, // 1 = mono mixdown (e.g. training data)
-    cps: { type: 'string' }, // force a tempo; default: song's setcpm/setcps, else 0.5
-    tail: { type: 'string', default: '2' }, // seconds of release/reverb tail
-    samples: { type: 'string' }, // comma-separated sample maps, loaded instead of the usual two banks
-    report: { type: 'string' }, // JSON: which events are missing in the WAV, and why
-  },
-});
 
 const code = args.code ?? readFileSync(args.file, 'utf8');
 const cycles = Number(args.cycles);
@@ -129,7 +177,6 @@ setAudioContext(ctx);
 // would silence notes in the middle of a song that has more events than that.
 setMaxPolyphony(1_000_000);
 
-// Sounds: synths (sawtooth, square, ...) + the sample banks the corpus uses.
 await registerSynthSounds();
 registerZZFXSounds?.();
 try {
@@ -137,11 +184,18 @@ try {
 } catch (e) {
   console.warn('worklets unavailable, notes that need one will be missing:', e.message);
 }
-const sampleMaps = args.samples?.split(',') ?? [
-  'github:tidalcycles/dirt-samples', // bd/sd/hh/cp defaults
-  'https://raw.githubusercontent.com/felixroos/dough-samples/main/tidal-drum-machines.json', // .bank("RolandTR909") etc.
-];
-for (const map of sampleMaps) await samples(map);
+if (args.samples) {
+  for (const map of args.samples.split(',')) await samples(map);
+} else {
+  const banks = 'https://raw.githubusercontent.com/felixroos/dough-samples/main';
+  await samples('github:tidalcycles/dirt-samples'); // the names of TidalCycles, many songs use them
+  // Then what strudel.cc has loaded when it opens (prebake.mjs in @strudel/repl), in that order:
+  // a name that is in two banks sounds as it does there.
+  registerSoundfonts(); // gm_piano, gm_synth_bass_1, ...
+  for (const bank of ['tidal-drum-machines', 'piano', 'vcsl', 'mridangam']) await samples(`${banks}/${bank}.json`);
+  await samples('github:tidalcycles/uzu-drumkit'); // bd, sd, hh, ...
+  await aliasBank('https://raw.githubusercontent.com/todepond/samples/main/tidal-drum-machines-alias.json'); // "TR909"
+}
 
 // `i` is the place of an event in the pattern. extract_labels.mjs counts in the same way.
 const events = pattern
