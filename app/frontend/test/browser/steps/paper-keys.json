@@ -42,6 +42,7 @@
  {"run":"document.querySelector('#likes a').focus()"},
  {"key":"Enter"},
  {"until":"paper.step()==='play' && !paper.open().startsWith('Toccata') && /setcpm/.test(paper.code())","timeout":60000,"label":"Enter on a small figure opens it"},
+ {"until":"document.activeElement.id==='title'","label":"the keyboard is at the name of this piece"},
  {"key":"Escape"},
  {"until":"paper.step()==='home' && document.querySelector('#words').value==='bach' && location.search===''","label":"Escape leads to the list"},
  {"until":"document.activeElement.matches('.hello h1')","label":"the keyboard is at the heading above it"}

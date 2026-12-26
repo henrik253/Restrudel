@@ -1276,7 +1276,7 @@ function go(where, enter = true) {
   for (const word of ['#oops', '#gone', '#nothing', '#forgotten']) $(word).hidden = true;
   returns = false;
   heed();
-  finder.look();
+  finder.look(false);
   findRoom();
   dirty = 3;
   const f = document.activeElement;
@@ -1352,6 +1352,8 @@ async function fetchLeaf(which, { enter = true, plays = false } = {}) {
   layLeaf();
   go('play', enter);
   scrollTo(0, 0);
+  // the small figure that was tapped goes away with its five neighbours
+  if (document.activeElement?.closest('#likes')) quietly($('#title'));
   starter = $$('[data-play]').find(seenNow) ?? starter;
   begins();
   try {
@@ -2258,10 +2260,15 @@ function bring() {
   if (live || coding) sounds(shown, piece.text);
 }
 
+let writing = 0;
 function writeItself() {
   sheet.classList.remove('fresh');
   void sheet.offsetWidth;
   sheet.classList.add('fresh');
+  // it takes 2.6 seconds. Without a graphics chip Chrome may need seconds more before it begins with it: then the code is
+  // simply there
+  clearTimeout(writing);
+  writing = setTimeout(() => sheet.classList.remove('fresh'), 3000);
 }
 
 function show(fresh) {

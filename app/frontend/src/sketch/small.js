@@ -275,20 +275,26 @@ export function engrave(figure, size, painted = false) {
 }
 
 // ---------------------------------------------------------------- one after another, beside everything else
-// Five milliseconds of work, then a rest in which the page can draw a frame, scroll, or take the next letter
+// Five milliseconds of work, then a rest in which the page can draw a frame, scroll, or take the next letter. Where the
+// page itself is so slow that the next turn comes late, the work may take a fifth of that time as well
 const PORTION = 5,
+  MOST = 90,
   REST = 4,
   FIRST = 16, // the words are to be seen before the first figure begins
   jobs = [];
-let waits = 0;
+let waits = 0,
+  due = 0;
 
 const after = (ms) => {
-  waits ||= setTimeout(some, ms);
+  if (waits) return;
+  due = performance.now() + ms;
+  waits = setTimeout(some, ms);
 };
 
 function some() {
   waits = 0;
-  const until = performance.now() + PORTION;
+  const now = performance.now(),
+    until = now + Math.min(MOST, Math.max(PORTION, (now - due) / 5));
   while (jobs.length && performance.now() < until) {
     const { canvas, work } = jobs[0];
     // the list has gone on meanwhile

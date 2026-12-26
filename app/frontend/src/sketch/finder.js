@@ -49,7 +49,8 @@ export function createFinder({ choose, moved }) {
   const typed = () => field.value.trim() !== '';
 
   // Something is typed: the list lies where the rest was (lists). On a small screen, and wherever a keyboard comes up from
-  // below, the field goes to the top as soon as somebody touches it, and what has nothing to do with it goes away (atop)
+  // below, the field goes to the top as soon as somebody touches it, and what has nothing to do with it goes away (atop).
+  // slides: false when the whole sheet is another one now, or has another size
   function look(slides = true) {
     const home = bench.dataset.step === 'home',
       lists = typed(),
@@ -70,13 +71,19 @@ export function createFinder({ choose, moved }) {
     room();
   }
 
-  // The line does not jump to its other place, it slides there from where it was. By its top and not by a transform: on
-  // a slow machine Chrome leaves a line that is moved by a transform where it began
+  // The line does not jump to its other place, it slides there from where it was
+  let slide = null;
   function glides(was) {
-    for (const before of line.getAnimations?.() ?? []) before.cancel();
+    slide?.cancel();
     const way = was - line.getBoundingClientRect().top;
     if (Math.abs(way) < 9 || document.documentElement.classList.contains('still')) return;
-    line.animate?.([{ top: `${way}px` }, { top: 0 }], { duration: 233, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+    const it = line.animate?.([{ top: `${way}px` }, { top: 0 }], {
+      duration: 233,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+    });
+    slide = it;
+    // Without a graphics chip Chrome may take seconds before it begins with it, and the line would stand on the list
+    setTimeout(() => it?.cancel(), 300);
   }
 
   // so much of the sheet is to be seen: down to the keyboard, or to the lower end of the paper
