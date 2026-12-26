@@ -63,9 +63,9 @@ nothing on the page speaks of it.
 
 The page does not wait for it. The search line itself is part of the page
 (`finder.js`). What it needs comes right after the page (`shelf.js`), together with
-the eight pieces to start with (`tips.json`, 11 KB). The index (142 KB) comes when
+the eight pieces to start with (`tips.json`, 11 KB). The index (150 KB) comes when
 somebody touches the search line, or when nobody has done anything for two seconds,
-and the notes come when a piece is opened (one file of at most 29 KB). The index
+and the notes come when a piece is opened (one file of about 30 KB). The index
 knows the figure of every piece, so the drawing begins before the notes are here.
 
 If one of these does not arrive, the page says what is missing, offers "Try again",

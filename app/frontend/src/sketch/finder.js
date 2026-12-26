@@ -1,5 +1,5 @@
 // finder.js: the line in which one looks for a piece. The line is there from the start. What it finds, the small figures and
-// the library itself (shelf.js) come a moment after the page, and the index, 140 KB, when somebody touches the line
+// the library itself (shelf.js) come a moment after the page, and the index, 150 KB, when somebody touches the line
 // or when the page has been quiet for two seconds. What is typed stays here: it is looked up in this browser.
 const $ = (s) => document.querySelector(s),
   QUIET = 2000,

@@ -6,7 +6,7 @@ const SHORT = 28;
 
 // Op. 27 No. 2, BWV Anh. 114, K. 331, Hob. XVI:37, WoO 59
 const NUMBER =
-  /,?\s*(?<![\p{L}\d])(?:Op|BWV|BuxWV|KV?|RV|HWV|D|S|WoO|B|Hob|TWV|BWV|L|Wq|Z|TrV|WAB|M|G)\.?\s*(?:Anh\.?\s*|posth\.?\s*)?(?:[IVX]+[:.]\s*)?\d+[a-z]?(?:[:/]\d+)?(?:,?\s*No\.\s*\d+[a-z]?)?(?![\p{L}\d])/gu;
+  /,?\s*(?<![\p{L}\d])(?:Op|BWV|BuxWV|KV?|RV|HWV|D|S|WoO|B|Hob|TWV|L|Wq|Z|TrV|WAB|M|G)\.?\s*(?:Anh\.?\s*|posth\.?\s*)?(?:[IVX]+[:.]\s*)?\d+[a-z]?(?:[:/]\d+)?(?:,?\s*No\.\s*\d+[a-z]?)?(?![\p{L}\d])/gu;
 // How fast something is played is no name
 const PACE =
   /^(?:(?:molto|poco|un poco|assai|tempo|con|alla|più|quasi|sempre|non|ma|in)\s+)*(?:allegr|andant|adagi|larg|prest|grave|gravement|moderat|vivac|vivo|lent|maestos|sostenut|affettuos|animat|brisk|slow|fast|\d)/i;
