@@ -87,6 +87,7 @@ class Piece:
     title: str = ""
     credits: dict[str, list[str]] = field(default_factory=dict)
     rights: list[str] = field(default_factory=list)  # what the file itself says about them
+    measures: int = 0  # bars as they are written; `bars` counts them as one would hear them
     staves: list[Staff] = field(default_factory=list)
     bars: list[Bar] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
@@ -233,6 +234,7 @@ def understand(root: ET.Element) -> Piece:
         for number in range(max(now.staves, highest + 1)):
             piece.staves.append(Staff(part_number, name, max(now.staves, highest + 1), number, programs[0] if programs else 0))
 
+    piece.measures = len(measures)
     _place(piece, measures)
     # of two at the same moment the later one counts; 450 quarter notes in a minute is a slip of the finger
     piece.tempos = sorted({piece.bars[i].at + round(at): bpm for i, at, bpm in tempos if 15 <= bpm <= 400}.items())

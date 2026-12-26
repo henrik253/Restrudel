@@ -77,6 +77,21 @@ test('one work: the same name, or the same melody in any key, but not another nu
   assert.notEqual(a, b);
 });
 
+test('one work: for how many instruments, or a title without its number', () => {
+  const work = (...pieces) => sameWorks(pieces.map(([title, pitches]) => ({ title, by: 'Somebody Old', work: '', score: tune(...pitches) })));
+  const other = [67, 60, 64, 65, 62, 71, 60, 57, 64, 62, 60, 55, 59, 60, 67, 64];
+  let [a, b, c] = work(['Dance of the Birds', JOLLY], ['Dance of the Birds for three pianos', SOLEMN]);
+  assert.equal(a, b);
+  [a, b] = work(['Largo from the River Symphony, Op. 95', JOLLY], ['Largo from the River Symphony', SOLEMN]);
+  assert.equal(a, b);
+  // two works are called that: nobody knows which one is meant
+  [a, b, c] = work(['River Symphony, Op. 95', JOLLY], ['River Symphony, Op. 12', SOLEMN], ['River Symphony', other]);
+  assert.equal(new Set([a, b, c]).size, 3);
+  // only the kind of piece is the same
+  [a, b] = work(['Nocturne Op. 9', JOLLY], ['Nocturne', SOLEMN]);
+  assert.notEqual(a, b);
+});
+
 test('for whom', () => {
   const whom = (...lines) => forWhom(lines.map((x) => ({ name: x.split(':')[0], sound: x.split(':')[1] ?? 'piano' })));
   assert.equal(whom('right hand', 'left hand'), 'piano');

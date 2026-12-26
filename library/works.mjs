@@ -67,7 +67,7 @@ function sayings(title, by, number) {
   if (/Pachelbel/.test(by) && /canon/i.test(title) && !/variation/i.test(title)) return 'canon';
   const short = title.replace(/\([^()]*\)/g, ' ');
   if (said(short).length > 1) title = short;
-  const words = plain(title).split(' ').filter((w) => !VERSION.has(w)),
+  const words = plain(title).split(' ').filter((w) => !VERSION.has(w) && !VERSION.has(w.replace(/s$/, ''))), // "for three pianos"
     own = said(words.join(' ')).length;
   return number || own ? [...new Set(words)].sort().join(' ') : '';
 }
@@ -100,6 +100,8 @@ export function sameWorks(pieces) {
     number = pieces.map((p) => catalogue(p.title, p.work)),
     words = pieces.map((p) => said(p.title).sort().join(' ')),
     title = pieces.map((p, i) => sayings(p.title, p.by, number[i])),
+    printed = pieces.map((p) => catalogue(p.title)), // the number that stands in the title itself
+    bare = title.map((t, i) => t.split(' ').filter((w) => !printed[i] || !`${printed[i].number} ${printed[i].part}`.split(' ').includes(w)).join(' ')),
     known = [...number]; // the number of a whole work: two pieces with different numbers never meet over a third one
   const join = (a, b, sure = false) => {
     const [x, y] = [find(a), find(b)];
@@ -117,6 +119,13 @@ export function sameWorks(pieces) {
     for (const i of group)
       if (title[i] && !called.has(title[i])) called.set(title[i], i);
       else if (title[i]) join(i, called.get(title[i]));
+    // "Largo from the New World" has no number. When only one work with a number is called that, it is this one
+    const numbered = new Map();
+    for (const i of group) if (printed[i] && said(bare[i]).length) numbered.set(bare[i], (numbered.get(bare[i]) ?? new Set()).add(find(i)));
+    for (const i of group) {
+      const only = printed[i] ? [] : [...new Set([...(numbered.get(bare[i]) ?? [])].map(find))];
+      if (only.length === 1) join(i, only[0]);
+    }
     const where = new Map();
     for (const i of group) for (const t of tune[i]) where.set(t, [...(where.get(t) ?? []), i]);
     const shared = new Map();

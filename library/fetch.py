@@ -42,8 +42,8 @@ def files(work: Path, name: str, wanted: set[str]) -> None:
 
 
 def sources(work: Path, wanted: dict[str, str]) -> None:
-    """Who uploaded a piece, for the link to it, and what this person wrote about it: there it says when the version is
-    by somebody else."""
+    """Who uploaded a piece, for the link to it; what this person wrote about it, for there it says when the version is by
+    somebody else; and how many bars and which key the score has, to know whether the file is really this score."""
     out = work / "sources.jsonl"
     known = {json.loads(line)["id"] for line in out.open(encoding="utf-8")} if out.exists() else set()
     wanted = {path: number for path, number in wanted.items() if number not in known}
@@ -53,7 +53,8 @@ def sources(work: Path, wanted: dict[str, str]) -> None:
             if path in wanted:
                 score = (json.loads(data.read()).get("data") or {}).get("score") or {}
                 f.write(json.dumps({"id": wanted.pop(path), "user": (score.get("user") or {}).get("id"),
-                                    "text": score.get("body") or score.get("description") or ""}) + "\n")
+                                    "text": score.get("body") or score.get("description") or "",
+                                    "bars": score.get("measures"), "key": score.get("keysig")}) + "\n")
                 if not wanted:
                     break
 

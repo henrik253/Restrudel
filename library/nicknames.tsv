@@ -1,7 +1,7 @@
 composer	words	fame	also
 Beethoven	moonlight|op 27 no 2	2	Moonlight Sonata Mondscheinsonate Claro de luna Clair de lune
 Beethoven	fur elise|woo 59	2	Für Elise For Elise Para Elisa Pour Elise Bagatelle
-Beethoven	ode (to|an)|hymne? to joy|alegria|joyful joyful|bundeslied	2	Ode to Joy Ode an die Freude Hymn to Joy Himno a la alegría Hymne à la joie Freude schöner Götterfunken European anthem Europahymne Symphony 9
+Beethoven	ode (to|an)|hymne? to joy|alegria|joyful joyful	2	Ode to Joy Ode an die Freude Hymn to Joy Himno a la alegría Hymne à la joie Freude schöner Götterfunken European anthem Europahymne Symphony 9
 Beethoven	op 67 (easy|allegro con brio)|beethoven s fifth|fifth symphony|symphony no 5$	2	Fifth Symphony Fate Schicksalssinfonie Quinta sinfonía
 Beethoven	pathetique|op 13( |$)	1	Pathétique Pathetic Sonata
 Beethoven	emperor|op 73	1	Emperor Concerto Kaiserkonzert
@@ -14,7 +14,7 @@ Beethoven	waldstein|op 53	0	Waldstein Sonata
 Beethoven	op 106	0	Hammerklavier
 Beethoven	op 81a	0	Les Adieux Lebewohl
 Beethoven	turkish march|op 113	0	Turkish March Ruins of Athens Türkischer Marsch
-Beethoven	woo 10	0	Minuet in G Menuett
+Beethoven	woo 10( |$)	0	Minuet in G Menuett
 Beethoven	op 24( |$)	0	Spring Sonata Frühlingssonate
 Beethoven	op 47( |$)	0	Kreutzer Sonata
 Beethoven	op 129	0	Rage over a lost penny Wut über den verlorenen Groschen
@@ -38,7 +38,6 @@ Bach	on (the|a) g string|orchestral suite no 3.*(air|aria)|air orchestral suite	
 Bach	bwv 147|man s desiring|bleibet meine freude	2	Jesu Joy of Man's Desiring Jesus bleibet meine Freude Jesus alegria dos homens
 Bach	^(?!fug).*bwv 846( |$)|^prelude in c( major)?$	2	Prelude in C Well-Tempered Clavier Wohltemperiertes Klavier
 Bach	bwv 1007.*prelude|cello suite (no )?1.*prel	2	Cello Suite Cellosuite Prelude
-Bach	bwv anh 114|minuet in g( major)?$|menuet in g( major)?$	2	Minuet in G Menuett Petzold Anna Magdalena Notebook A Lover's Concerto
 Bach	badinerie	2	Badinerie Flute
 Bach	bwv 988 aria|goldberg variations bwv 988 aria	2	Goldberg Variations Goldberg-Variationen
 Bach	wachet auf|sleepers	1	Sleepers Wake Wachet auf Wake Awake
@@ -62,7 +61,7 @@ Bach	bwv 847	1	Prelude in C minor Well-Tempered Clavier
 Bach	bwv 772|invention no 1( |$)	1	Invention No. 1 Two-Part Invention
 Chopin	raindrop|28 no 15	2	Raindrop Prelude Regentropfen Gota de lluvia
 Chopin	op 9 no 2	2	Nocturne in E flat
-Chopin	b 49|nocturne no 20	2	Nocturne in C sharp minor The Pianist
+Chopin	b 49|nocturne no 20	2	Nocturne in C sharp minor The Pianist posth posthumous Lento con gran espressione
 Chopin	op 64 no 1	2	Minute Waltz Minutenwalzer Petit chien
 Chopin	op 64 no 2	1	Waltz in C sharp minor
 Chopin	op 10 no 12|revolutionary	1	Revolutionary Etude Revolutionsetüde
@@ -83,7 +82,7 @@ Chopin	28 no 20( |$)	0	Funeral March Prelude
 Chopin	op 18( |$)|grande valse	1	Grande valse brillante
 Chopin	op 34 no 2	0	Valse brillante
 Chopin	op 23( |$)|ballade no 1	1	Ballade Your Lie in April
-Chopin	b 150|waltz in a minor	1	Waltz in A minor
+Chopin	b 150|waltz in a minor	1	Waltz in A minor posth posthumous
 Debussy	^clair de lune|bergamasque iii	2	Clair de lune Moonlight Mondschein Suite bergamasque Claro de luna
 Debussy	cheveux de lin|flaxen hair	1	The Girl with the Flaxen Hair La fille aux cheveux de lin Das Mädchen mit den Flachshaaren
 Debussy	arabesque no 1	1	Première Arabesque
@@ -126,7 +125,7 @@ Handel	sarabande? in d|hwv 437	1	Sarabande Barry Lyndon
 Handel	water music|hwv 34[89]	1	Water Music Wassermusik
 Handel	fireworks|hwv 351	1	Music for the Royal Fireworks Feuerwerksmusik
 Handel	lascia ch io	1	Lascia ch'io pianga Rinaldo
-Handel	ombra mai|largo from xerxes|serse|xerxes	1	Largo Ombra mai fu Xerxes Serse
+Handel	ombra mai|largo.*(xerxes|serse)	1	Largo Ombra mai fu Xerxes Serse
 Handel	queen of sheba	1	The Arrival of the Queen of Sheba
 Handel	joy to the world	1	Joy to the World Christmas Freue dich Welt
 Handel	conquering hero|tochter zion|canticorum	0	Tochter Zion See the Conquering Hero Judas Maccabaeus
@@ -180,10 +179,12 @@ Verdi	dies irae	1	Dies irae Requiem
 Puccini	nessun dorma	2	Nessun dorma Turandot None Shall Sleep
 Puccini	babbino caro	2	O mio babbino caro Gianni Schicchi
 Puccini	vissi d arte|lucevan	1	Tosca
-Rossini	william tell|guillaume tell|guglielmo tell	2	William Tell Overture Wilhelm Tell Lone Ranger
+Rossini	(william|guillaume|guglielmo) tell.*(overture|ouverture|sinfonia|finale|galop)|lone ranger	2	William Tell Overture Wilhelm Tell Lone Ranger
 Rossini	barbiere|barber of seville|largo al factotum|una voce poco	1	The Barber of Seville Il barbiere di Siviglia Figaro
 Rossini	gazza ladra	0	The Thieving Magpie La gazza ladra
-Mussorgsky	pictures at an? exhibition|promenade	2	Pictures at an Exhibition Bilder einer Ausstellung Promenade
+Mussorgsky	promenade	2	Pictures at an Exhibition Bilder einer Ausstellung Tableaux d'une exposition Promenade
+Mussorgsky	great gate	1	Pictures at an Exhibition Bilder einer Ausstellung Das große Tor von Kiew La grande porte de Kiev Bogatyr Gates
+Mussorgsky	pictures at an? exhibition	0	Bilder einer Ausstellung Tableaux d'une exposition
 Mussorgsky	bald? mountain|bare mountain	1	Night on Bald Mountain Nacht auf dem kahlen Berge
 Boccherini	menuet|minuet	1	Minuet Menuett
 Gossec	gavotte	0	Gavotte
@@ -230,7 +231,7 @@ Suppé	poet and peasant	0	Poet and Peasant Dichter und Bauer
 Purcell	laid in earth|dido s? ?lament|didos lament	2	Dido's Lament When I am laid in earth Dido and Aeneas
 Purcell	cold song|cold genius|what power art thou	1	The Cold Song King Arthur
 Purcell	abdelazer|rondeau	1	Rondeau Abdelazer
-Clarke	trumpet voluntary|prince of denmark	1	Trumpet Voluntary Prince of Denmark's March
+Clarke	trumpet voluntary|prince of denmark	1	Trumpet Voluntary Prince of Denmark's March Purcell
 Mouret	rondeau	1	Rondeau Masterpiece Theatre
 Charpentier	te deum	1	Te Deum Eurovision
 Allegri	miserere	1	Miserere
@@ -257,4 +258,5 @@ Arbeau	branle des chevaux|branle de l official|official	0	Ding Dong Merrily on H
 Praetorius	es ist ein ros|lo how a rose	1	Es ist ein Ros entsprungen Lo How a Rose Christmas
 Luther	feste burg	1	A Mighty Fortress Is Our God Ein feste Burg
 Kuhlau	op 20 no 1	0	Sonatina
-Petzold	.	2	Minuet in G Menuett Anna Magdalena Notebook Bach
+Petzold	anh 114	2	Minuet in G Menuett Anna Magdalena Notebook Notenbüchlein Johann Sebastian Bach A Lover's Concerto
+Petzold	anh 115	1	Minuet in G minor Menuett Anna Magdalena Notebook Notenbüchlein Johann Sebastian Bach

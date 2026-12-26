@@ -22,6 +22,8 @@ const table = (name: string) => {
 const fromDisk = async (name: string) => JSON.parse(file(name));
 const lib = library(fromDisk);
 const index = JSON.parse(file('index.json'));
+/** Pieces from the whole list: the best liked is at 0, the last one at 1. */
+const places = (...parts: number[]) => parts.map((part) => Math.floor(part * (index.id.length - 1)));
 
 describe('what a visitor types', () => {
   // the words, and the piece that must come first
@@ -115,7 +117,7 @@ describe('a piece', () => {
 
   it('is the figure that its notes draw', async () => {
     // when this fails, look.js has changed: node library/build.mjs makes the index again
-    for (const at of [0, 1, 40, 400, 1500, 3000, 5000]) {
+    for (const at of places(0, 0.001, 0.01, 0.1, 0.3, 0.6, 0.99)) {
       const s = await lib.open(index.id[at]), { found } = await lib.find(s?.title ?? '', 99),
         piece = found.flatMap((x) => x.versions).find((x) => x.id === index.id[at]);
       assert.ok(s && piece, `${index.id[at]} finds itself`);
@@ -149,7 +151,7 @@ describe('a piece', () => {
   });
 
   it('has six others that are like it, never another version of itself', async () => {
-    for (const at of [0, 7, 77, 777, 4777]) {
+    for (const at of places(0, 0.002, 0.02, 0.2, 0.95)) {
       const id = index.id[at], six = await lib.more(id);
       assert.equal(six.length, 6);
       assert.ok(six.every((p) => p.work !== index.work[at]));

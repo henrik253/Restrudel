@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import musicxml  # noqa: E402
 import openings  # noqa: E402
-from read import CHOIRS, claimed  # noqa: E402
+from read import CHOIRS, claimed, mixed_up  # noqa: E402
 
 
 def note(name: str, long: int, voice: int = 1, more: str = "") -> str:
@@ -227,6 +227,20 @@ class Rights(unittest.TestCase):
     def test_the_account_with_editions_of_a_choir_library(self):
         self.assertTrue(self.says(user=CHOIRS))
         self.assertEqual(self.says("This edition is released into the public domain", user=CHOIRS), "")
+
+
+class Labels(unittest.TestCase):
+    """PDMX's table and its files do not always belong together."""
+
+    def test_another_score_in_the_file(self):
+        piece = read(("Piano", 1, [SCALE] * 3), fifths=2)
+        wrong = lambda bars, key, title="Aria": mixed_up(piece, {"bars": bars, "key": key}, title)
+        self.assertTrue(wrong(70, "A♭ major, F minor"))
+        self.assertTrue(wrong(70, "F\u00e2\u0099\u00af major, D\u00e2\u0099\u00af minor"))  # the sign is broken in the table
+        self.assertFalse(wrong(3, "A♭ major, F minor"))  # as many bars: it is the same score
+        self.assertFalse(wrong(4, "D major, B minor"))   # somebody has added a bar
+        self.assertFalse(wrong(70, "E♭ major, C minor", "Aria (A = 415 Hz)"))
+        self.assertFalse(wrong(None, None))
 
 
 class Lines(unittest.TestCase):

@@ -46,6 +46,17 @@ def claimed(piece: Piece, user: int | None, text: str) -> str:
     return "an edition with a licence of its own" if user == CHOIRS and not free else ""
 
 
+def mixed_up(piece: Piece, source: dict, title: str) -> bool:
+    """The label and the file do not always belong together: "Albinoni" says the one, and in the other is a jazz piece of
+    1936. PDMX's table knows how many bars and which key the labelled score has. When both are different, the file holds
+    something else. When only one is, somebody has changed the score later, or moved it to the old pitch of A = 415 Hz."""
+    m = re.match(r"([A-G])(\S*) major", source.get("key") or "")
+    if not m or not piece.bars or source.get("bars") == piece.measures or "415" in title:
+        return False
+    signs = 7 * (m[2].endswith(("♯", "\u00af")) - m[2].endswith(("♭", "\u00ad")))  # some are stored in a broken way
+    return ("FCGDAEB".index(m[1]) - 1 + signs - piece.bars[0].fifths) % 12 != 0
+
+
 def decided() -> dict[str, dict[str, str]]:
     """What a reader has decided by hand, for each piece (pieces.tsv)."""
     with open(HERE / "pieces.tsv", encoding="utf-8", newline="") as f:
@@ -75,6 +86,8 @@ def score_of(row: dict, work: Path, hand: dict[str, str], source: dict) -> dict:
         piece = read(work / f"mxl/{row['file']}.mxl")
         if why := claimed(piece, source.get("user"), source.get("text", "")):
             return {"why": why}
+        if mixed_up(piece, source, title):
+            return {"why": "the file holds another score than its label says"}
         played = Played(work / f"mid/{row['file']}.mid")
         octaves = set_octaves(piece, played)
         settle(piece, played)

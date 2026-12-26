@@ -55,6 +55,7 @@ function figureOf(score) {
 const rows = lines('rows.jsonl'),
   read = new Map(lines('scores.jsonl').map((o) => [o.id, o])),
   hand = new Map(table('pieces.tsv').map((r) => [r.id, r])),
+  lives = new Map(table('composers.tsv').map((r) => [r.name, { born: +r.born, died: +r.died }])),
   user = new Map(lines('sources.jsonl').map((r) => [r.id, r.user])); // who uploaded it: the link to a score needs it
 
 const pieces = [],
@@ -67,15 +68,15 @@ for (const row of rows) {
   else if (!o) leave('not read');
   else if (!o.notes) leave(o.why.replace(/[\d.]+%/, 'N%').replace(/\d+/g, 'N'));
   else {
-    const title = mine?.title || titleOf(row, o.credits);
-    const score = scoreOf(o, title, row.composer),
+    const title = mine?.title || titleOf(row, o.credits),
+      by = mine?.by || row.composer; // the label is not always right: the famous minuet is by Petzold and not by Bach
+    const score = scoreOf(o, title, by),
       figure = figureOf(score);
     pieces.push({
       id: row.id,
       title,
-      by: row.composer,
-      born: row.born,
-      died: row.died,
+      by,
+      ...(mine?.by ? lives.get(by) : { born: row.born, died: row.died }),
       work: mine?.title ? '' : row.work, // PDMX's name for the work is well spelt, but not always right
       tip: mine?.tip === 'yes',
       meter: o.meter,
