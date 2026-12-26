@@ -901,7 +901,9 @@ footer p {
   margin-left: 34px;
 }
 
-#rows [aria-selected='true']::before {
+/* the marked one, and the one under a finger: a slow phone needs a moment for the piece, but the row answers at once */
+#rows [aria-selected='true']::before,
+#rows .row:active::before {
   content: '';
   position: absolute;
   z-index: -1;
@@ -1136,6 +1138,10 @@ p.many b {
   margin-top: 1px;
   font-size: 13px;
   color: var(--lead);
+}
+
+.tile:active b {
+  color: #28508a;
 }
 
 @media (hover: hover) {
