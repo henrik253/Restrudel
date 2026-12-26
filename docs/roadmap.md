@@ -145,20 +145,15 @@ songs use — the evidence that drives generation.
       render one known pattern; verify it sounds correct vs strudel.cc.
       → **passed**: `data_gen/render_offline.mjs` renders synths *and* sample
       banks (TR-909) offline; demoed end-to-end (Strudel → WAV → YourMT3+ →
-      MIDI) in `notebooks/03_yourmt3_demo.ipynb`. Caveats: AudioWorklet-based
-      FX (crush/distort/coarse) don't load under node-web-audio-api yet;
-      `stop()` idempotence shim needed (see script header).
+      MIDI) in `notebooks/03_yourmt3_demo.ipynb`. What node-web-audio-api does
+      differently from a browser is evened out at the top of the script.
 - [x] Spike passed → batch renderer `data_gen/render_offline.mjs` (offline,
       faster-than-realtime); renders synths *and* sample banks. Fallback
       `render_browser.mjs` not needed.
 - [x] Renders from the **same pattern string** used for labels (guarantees alignment).
 - [x] Output standardized: 16 kHz mono WAV (matches the AMT front end).
-- [ ] Remaining gap: what the renderer cannot play it leaves out, and it still ends
-      with 0. That is every note with an AudioWorklet sound or effect (`supersaw`,
-      `pulse`, `distort`, `shape`, `crush`, `coarse`, `phaser`, `tremolo`: they don't
-      load under `node-web-audio-api` yet), and every sample name that the loaded
-      banks do not have. The validity gate drops only songs that are silent as a
-      whole, so the labels of these notes stay. Counted in A18.
+- [x] What the renderer cannot play it names, and it ends with 3; before December
+      2026 it left notes out and ended with 0 (Phase 8, B9).
 
 ## Phase 4 — Synthetic data generation  ✅ DONE (500 sampled + 500 enhanced)
 **Outcome:** the actual training corpus of aligned triples — the data YourMT3+
@@ -850,10 +845,10 @@ Work packages, in dependency order:
         here (`data_gen/render_offline.mjs`): superdough stops the oldest sounds
         beyond 128, and offline every event is there before the first one is heard,
         so a song with more events than that lost notes.
-  - [ ] **The other two, before the next training (Track B).** The renderer cannot
-        play `supersaw`, `pulse` and some effects, and it does not know every sample
-        name (the "remaining gap" of Phase 3). The labels contain all these notes.
-        Counted over the real songs, which the project's own tools rebuild exactly:
+  - [x] **The other two** (repaired in B9). The renderer could not play `supersaw`,
+        `pulse` and some effects, and it did not know every sample name. The labels
+        contained all these notes. Counted over the real songs, which the project's
+        own tools rebuild exactly:
 
         | labelled notes without any sound | training + validation (974 songs, 60,793 notes) | test (48 songs, 6,535 notes) |
         |---|---|---|
@@ -863,9 +858,7 @@ Work packages, in dependency order:
         | together | about 12 %, in 37 % of the songs | about 30 %, in half of the songs |
 
         What follows: both models heard the same test audio, so the comparison
-        0.21 → 0.46 stands, but both values are probably too low. Next, in a pull
-        request of its own: the renderer reports what it left out and ends with an
-        error, the pipeline drops those labels, render again, measure again.
+        0.21 → 0.46 stands, but both values are probably too low.
   - [x] **Measured like a new visitor:** a new page every time, the built files,
         compression, a line of 9 Mbit/s with 60 ms, phone size, 23 visits. From the
         press on the button:
@@ -1134,8 +1127,7 @@ re-splitting would bake the leak in again).
 
 ## Open questions / risks
 - [x] SuperDough on `node-web-audio-api` — **resolved**: Phase 3 spike passed;
-      `render_offline.mjs` renders synths + sample banks (AudioWorklet FX gap
-      remains, see Phase 3).
+      `render_offline.mjs` renders synths, effects and sample banks.
 - [x] Corpus size — do we also scrape strudel.cc / forums? **Resolved by B2
       (2026-07-15): the public supply is saturated; growth comes from
       generation (B6) and app uploads (A6), not scraping.**

@@ -52,22 +52,45 @@ Node tooling that turns Strudel pattern strings into training samples.
   enhancer keeps each sketch's sound palette and tempo feel instead of emitting a
   fixed random arrangement.
 
-- **Labels (Part A):** evaluate a pattern → `queryArc` → haps → MIDI/events JSON.
-  Deterministic, exact, no audio. *(Phase 2 — next; also the validity gate for
-  generated code)*
-- **Audio (Part B, spike passed): `render_offline.mjs`** — Strudel pattern
-  string → WAV with SuperDough driven by `node-web-audio-api`'s
-  `OfflineAudioContext`: headless, faster-than-realtime, synths *and* remote
-  sample banks (e.g. `.bank("RolandTR909")`). Demo:
+- **Labels (Part A): `extract_labels.mjs`** — evaluate a pattern → `queryArc` →
+  every event as JSON: its number `i`, time, length, sound and the pitch that
+  sounds. Exact, no audio needed; also the validity gate for generated code.
+
+  ```bash
+  node extract_labels.mjs --file song.js --cycles 8 --out labels.json
+  ```
+  `instruments.json` says which sound is which drum or which General MIDI
+  instrument. It is the one table for the labels and for the programs that the
+  model learns (`scripts/dataset/programs.py`). A sound that is not in it, a voice
+  or an excerpt of a record, has no pitch that anybody knows and gets no label.
+
+- **Audio (Part B): `render_offline.mjs`** — the same pattern string → WAV with
+  SuperDough driven by `node-web-audio-api`'s `OfflineAudioContext`: headless and
+  faster than real time. It plays the synthesizers, the effects, the sounds that
+  strudel.cc has loaded when it opens (General MIDI, piano, VCSL, drum machines)
+  and Dirt-Samples. Demo:
   [`../notebooks/03_yourmt3_demo.ipynb`](../notebooks/03_yourmt3_demo.ipynb).
 
   ```bash
   node render_offline.mjs --code 'note("c2 eb2").s("sawtooth")' --out out.wav
-  node render_offline.mjs --file song.js --cycles 8 --sr 16000 --out song.wav
+  node render_offline.mjs --file song.js --cycles 8 --sr 16000 --ch 1 --out song.wav \
+       --report report.json --cache sounds/
   ```
-  Known limits: AudioWorklet FX (`crush`, `distort`, `coarse`, `djf`, …) don't
-  load under node-web-audio-api yet (native-node FX like `lpf`/`room`/`delay`
-  are fine). Requires `npm install` in `data_gen/` (a `postinstall` hook fixes
-  `@kabelsalat/web`'s broken entry point for Node).
+  `--report` names every event that is missing in the WAV and why. `--cache` keeps
+  the downloaded sounds for the next song.
+
+  | It ends with | |
+  |---|---|
+  | 0 | every note is in the WAV |
+  | 3 | some notes are missing, the WAV is written: drop their labels (`scripts/dataset/heard.py`) |
+  | 2 | the WAV is silent |
+  | 1 | no WAV: the code does not run, or a sound could not be downloaded after three tries |
+
+  Known limits: a note that is silent without an error is found only when nothing
+  else sounds at the same time, and an effect that stops working in the middle of a
+  song is not found at all.
+
+`npm install` in this folder once (a `postinstall` hook fixes `@kabelsalat/web`'s
+broken entry point for Node), `npm test` for the tests (no internet needed).
 
 See [../docs/roadmap.md](../docs/roadmap.md). Pure JS so it runs in Node (incl. Colab).
