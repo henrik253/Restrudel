@@ -18,9 +18,10 @@
 //
 // Output JSON:
 //   { cps, cpsSource, cycles, duration_s, n_events, n_onsets, events: [
-//       { i, t, dur, kind: "pitched"|"drum"|"sample", pitch?, s?, bank?, n?, gain? } ] }
+//       { i, t, dur, kind: "pitched"|"drum"|"sample", drum?, pitch?, s?, bank?, n?, gain? } ] }
 // `i` is the place of the event in the pattern, of n_onsets in all. render_offline.mjs
 // counts in the same way, so its report says which of these events are not in the WAV.
+// `drum` is the name of the drum in instruments.json, without its machine.
 // "sample" is a sound without a pitch that we know (a drum loop, noise): it is no
 // note for a model to find, whatever the song wrote into note().
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -43,6 +44,12 @@ const { drums, synths, recorded } = JSON.parse(readFileSync(new URL('./instrumen
 
 const has = Object.hasOwn;
 const isRecorded = (s) => has(recorded, s) || has(recorded, s.split('_')[0].replace(/\d+$/, '')); // "recorder_tenor_sus", "kalimba3"
+
+/** The drum that a name means, or null: "linndrum_bd" is s("bd").bank("linndrum"). */
+function drumOf(s) {
+  const last = s.startsWith('gm_') ? s : s.slice(s.lastIndexOf('_') + 1);
+  return has(drums, s) ? s : has(drums, last) ? last : null;
+}
 
 /** The pitch that superdough plays, as a MIDI number; null for a sound whose pitch nobody knows. */
 function toMidiPitch({ note, freq }, s) {
@@ -74,8 +81,10 @@ for (const [i, hap] of onsets.entries()) {
   const s = v.s ?? v.sound;
   const name = String(s ?? 'triangle').toLowerCase().replace(/:\d+$/, ''); // without a name it is a triangle
   const pitch = toMidiPitch(v, name);
-  const kind = has(drums, name) ? 'drum' : pitch !== null ? 'pitched' : 'sample';
+  const drum = drumOf(name);
+  const kind = drum ? 'drum' : pitch !== null ? 'pitched' : 'sample';
   const ev = { i, t: +t.toFixed(6), dur: +dur.toFixed(6), kind };
+  if (drum) ev.drum = drum;
   if (pitch !== null) ev.pitch = pitch;
   if (s !== undefined) ev.s = String(s);
   if (v.bank !== undefined) ev.bank = String(v.bank);

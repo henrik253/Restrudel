@@ -31,7 +31,7 @@ datasets/                          (gitignored; Drive-synced)
 .venv/bin/python scripts/fetch_yourmt3.py
 brew install rclone && rclone config        # remote name: gdrive, type: drive
 
-# 1. Strudel data (≈900 training songs: ~420 corpus + 500 inspired)
+# 1. Strudel data (≈1,000 training songs: ~580 of the corpus, the rest sketches)
 .venv/bin/python scripts/dataset/preprocess_strudel.py
 
 # 2. electronic Lakh labels (audio rendering comes later)
@@ -68,8 +68,11 @@ JSONs without re-rendering).
   both sets; train/validation by a hash of the code.
 - **Validity gate**: songs must evaluate through the real Strudel engine
   (queryArc) and render non-silent audio, or they're skipped and logged in
-  `strudel_build_report.json`. On the corpus expect ~75–80 % yield — the rest
-  are doc fragments / partial snippets.
+  `strudel_build_report.json`. In the corpus 582 of 731 pieces for the training and
+  118 of 124 for the test have a label. Most of the others are no songs but programs,
+  web pages and pieces of a tutorial.
+- **At least 16 seconds of a song** (`--seconds`), and at least 8 cycles: a song that
+  counts one beat as a cycle would be over after two seconds.
 - **Alignment probe**: per song, first audible transient vs first label onset
   is measured and reported (warns if the median exceeds 30 ms).
 
@@ -93,15 +96,20 @@ Synth Lead, or Synth Bass when it was low. In the 48 test songs that is every fo
 pitched note (guitars, a piano, an oboe, strings), but nearly all of them are among the
 silent ones: only 47 notes of one song sounded and had the wrong name.
 
+And only 48 of the 124 real songs that are kept for the test were in it at all. The old
+evaluator knew few of the rules of strudel.cc, so half of the songs did not run
+(`setCps`, `all`, `samples`, `.piano`, a drawing), and twelve that ran were played at
+half their speed (`.cpm`), the labels as well.
+
 What follows for the numbers of the benchmark: base model and fine-tuned model heard
 the same audio, so the comparison 0.21 → 0.46 stands. Both values are too low: of the
 pitched notes in the test songs 62 % could not be heard by any model.
 
-Repaired in December 2026: the player plays all of these, names what it still cannot
-play, and those labels are dropped. **The next training needs every song built again**
-(`preprocess_strudel.py` without `--index-only`, which would keep the old labels), and
-a value measured on the new test songs cannot be compared with 0.21 or 0.46: measure
-the old checkpoints on them again.
+Repaired in December 2026: the evaluator follows Strudel's own REPL, the player plays
+all of these sounds, names what it still cannot play, and those labels are dropped.
+**The next training needs every song built again** (`preprocess_strudel.py` without
+`--index-only`, which would keep the old labels), and a value measured on the new test
+songs cannot be compared with 0.21 or 0.46: measure the old checkpoints on them again.
 
 ## What this does NOT do yet
 

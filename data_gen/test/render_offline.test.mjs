@@ -166,6 +166,13 @@ test('the pitch of a label is the pitch that sounds, and a sound without a known
   assert.deepEqual(song.report.left_out.map((x) => x.i), [7]); // "Gm7" is no note, and the song goes on
 });
 
+test('a drum keeps its label when its name says the machine', async () => {
+  const out = join(dir, 'drums.json');
+  const said = await run('extract_labels.mjs', ['--code', 's("bd linndrum_bd RolandTR707_cr:1 gm_reverse_cymbal")', '--cycles', '1', '--out', out]);
+  assert.equal(said.exit, 0, said.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(out, 'utf8')).events.map((e) => [e.kind, e.drum]), [['drum', 'bd'], ['drum', 'bd'], ['drum', 'cr'], ['sample', undefined]]);
+});
+
 test('the table of instruments knows every instrument that `gm_` can name', () => {
   const { recorded } = JSON.parse(readFileSync(join(HERE, 'instruments.json'), 'utf8'));
   for (const [name, [first]] of Object.entries(gm)) {

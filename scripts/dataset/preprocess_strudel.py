@@ -266,7 +266,7 @@ def build_song(song, out_dir: Path, cycles: int, seconds: float, amt, stats):
     for ev in usable:
         if ev["kind"] == "drum":
             notes.append(Note(is_drum=True, program=128, onset=ev["t"],
-                              offset=ev["t"] + 0.01, pitch=DRUM_PITCH[base_sound(ev)], velocity=1))
+                              offset=ev["t"] + 0.01, pitch=DRUM_PITCH[ev["drum"]], velocity=1))
         else:
             notes.append(Note(is_drum=False, program=programs[base_sound(ev)],
                               onset=ev["t"], offset=ev["t"] + max(ev["dur"], 0.01),

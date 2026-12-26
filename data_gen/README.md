@@ -54,10 +54,12 @@ Node tooling that turns Strudel pattern strings into training samples.
 
 - **One evaluator: `strudel_eval.mjs`** — runs the code of a song for the labels, for
   the audio, and for the server's check of generated code. It follows the rules of
-  strudel.cc: the tempo, muted voices, `S$:`, `all`, `each`. A song that a person
-  wrote for the site may also load its own sounds, draw, and use `.piano()`;
-  generated code may not. `test/strudel_eval.test.mjs` compares it with Strudel's
-  own REPL, event by event.
+  strudel.cc: the tempo, muted voices, `S$:`, `all`, `each`. The programs for labels
+  and audio also accept what the site adds for its users: own sounds (`samples`),
+  drawings, `.piano()`. The server does not, because its code has to run in our own
+  page. `test/strudel_eval.test.mjs` compares the evaluator with Strudel's own REPL,
+  event by event. A song is a program: the songs of `corpus/` run here with all the
+  rights of whoever starts these tools.
 
 - **Labels (Part A): `extract_labels.mjs`** — evaluate a pattern → `queryArc` →
   every event as JSON: its number `i`, time, length, sound and the pitch that
