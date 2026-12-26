@@ -95,9 +95,12 @@ const SCHEMA = [
  */
 const REQUEST = ['prompt', 'codegen', 'model', 'peakDb', 'bpmHint', 'snippet', 'source', 'answerKey', 'edit'];
 
-/** What can have cost something and ended after a moment, as budget.mjs reads it. */
+/**
+ * What has cost something and ended after a moment, as budget.mjs reads it. Two
+ * kinds of steps can have a cost that nobody knows.
+ */
 const COSTS = `SELECT step, started_at AS startedAt, ms, error, usd_estimate AS usd FROM steps
-  WHERE step IN ('transcribe', 'llm') AND started_at + ms > ? ORDER BY id`;
+  WHERE (usd_estimate > 0 OR step IN ('transcribe', 'llm')) AND started_at + ms > ? ORDER BY id`;
 const aMonthAgo = () => Date.now() - MONTH_MS;
 
 const orNull = (value) => value ?? null; // `undefined` cannot be written

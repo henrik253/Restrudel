@@ -899,6 +899,14 @@ describe('a limit in dollars and a restart', { skip: noSqlite }, () => {
     near((await startApp({ dataDir, examples: one.examples })).spent(), 0.04);
   });
 
+  it('a kind of work that comes later counts as well, as soon as it has a cost', async () => {
+    const dataDir = tempDir();
+    const one = await startApp({ dataDir });
+    one.app.store.addStep({ job: 'j', revision: 1, step: 'beats', startedAt: Date.now() - DAY / 2, ms: 1, usd: 0.02 });
+    await one.stop();
+    near((await startApp({ dataDir, examples: one.examples })).spent(), 0.02);
+  });
+
   it('a job that goes on holds its money again, and counts for nobody', async () => {
     const dataDir = tempDir();
     const limits = { usdPerDay: HOLD.conversion, usdPerVisitor: HOLD.conversion };
