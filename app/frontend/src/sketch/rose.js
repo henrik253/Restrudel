@@ -31,6 +31,7 @@ uniform vec3 uTouch, uHand;
 // the rings of lace.js, five for each: shape and height; radius, strands, how far they are open, how far the pen is;
 // colour, strength, seconds since it was finished, odd or even; four pearls
 uniform vec4 uRing[${RINGS * 5}];
+uniform vec2 uEnds; // below this height there are no rings, and over so much they fade
 out vec4 vInk; // lines: pencil, ink, wet ink, - ; seeds: shadow, colour, -, -
 out vec2 vEdge; // across a line: where we are, and half its width, in pixels
 out float vDeep; // how far away: what lies behind the sheet is hidden
@@ -82,6 +83,8 @@ void lay(vec2 xy, out vec2 at, out float k) {
   at = vec2(xy.x, xy.y * c) * k * uSize;
 }
 
+float above(vec2 xy) { return smoothstep(uEnds.x, uEnds.x + uEnds.y, xy.y * uAspect.y + uCenter.y); }
+
 void main() {
   if (uKind > 6) {
     int each = uKind == 7 ? ${STRANDS + 1} : uKind == 8 ? ${STRANDS} : 1, j = gl_InstanceID / each,
@@ -107,6 +110,7 @@ void main() {
           r = exp(b.x - .5 * ${GROW.toFixed(5)});
       if ((copy & 1) == 1 && (f < .004 || f > .996)) return;
       lay(r * vec2(sin(th), cos(th)), xy, k);
+      g *= above(xy);
       gl_Position = vec4(xy * uAspect + uCenter, vDeep, 1.);
       gl_PointSize = max(2., e.y * uPx * k);
       vEdge = vec2(0., -2.);
@@ -122,8 +126,9 @@ void main() {
     // gets deeper, as with water colour
     if (uKind == 8) {
       if (!open_) return;
-      float r = side > .5 ? strand(j, own, th) : exp(b.x - a.w), coat = min(1., b.z) * g;
+      float r = side > .5 ? strand(j, own, th) : exp(b.x - a.w);
       lay(r * vec2(sin(th), cos(th)), xy, k);
+      float coat = min(1., b.z) * g * above(xy);
       gl_Position = vec4(xy * uAspect + uCenter, vDeep, 1.);
       vInk = vec4(-.8 * (1. - coat), .8, .8 * (.55 / b.y - .24) / .62, .8 * c.x);
       vEdge = vec2(0., -20.);
@@ -146,7 +151,7 @@ void main() {
     float seen = line ? smoothstep(0., .4, b.w) * .5 : open_ ? (i == int(.5 * b.y) ? 1. : smoothstep(0., .12, b.z))
         : 1. - smoothstep(b.w - .02, b.w, f), wide = line ? .7 : mix(1.15, 2.6, wet),
         half_ = .5 * uPx * wide * min(1.08, pow(r, .3)), out_ = half_ + .8, m = side < .5 ? -1. : 1.;
-    g *= seen;
+    g *= seen * above(xy);
     vInk = line ? vec4(g, 0., 0., 0.) : vec4(0., g * (1. - wet) * .92, g * wet, 0.);
     gl_Position = vec4((xy + vec2(-dir.y, dir.x) * m * out_ * uPixel) * uAspect + uCenter, 0., 1.);
     vEdge = vec2(m * out_, half_);
@@ -792,8 +797,8 @@ export function createFlower(canvas, { points = 121393 } = {}) {
       f1('uHand8', s.still ? 0 : Math.floor((s.time ?? 0) * 8) % 3);
       gl.enable(gl.BLEND);
       gl.blendFunc(gl.ONE, gl.ONE);
-      // the rings on the paper: a = { weave, now, sec, p, r0, far, x, y, tilt, gain, kick }. fill: the paint, else
-      // lines and pearls
+      // the rings on the paper: a = { weave, now, sec, p, r0, far, x, y, tilt, gain, kick, ends, fades }. fill: the paint,
+      // else lines and pearls
       const lace = s.lace && s.lace.gain > 0.01 ? rosettes(s.lace.weave, s.lace.now, s.lace) : null,
         rings_ = (fill) => {
           const a = s.lace,
@@ -808,6 +813,7 @@ export function createFlower(canvas, { points = 121393 } = {}) {
           f1('uPixel', 2 / unit);
           f1('uGain', a.gain);
           f1('uPxl', dpr);
+          gl.uniform2f(u.uEnds, a.ends ?? -9, a.fades ?? 1);
           gl.uniform2f(u.uSheet, W, H);
           gl.uniform2i(u.uLines, 1, n);
           if (fill) {

@@ -23,8 +23,9 @@ read about 25 properties out of its notes and choose one of seven shapes
 (flower, skin, frill, knot, star, whirl, scales), the number of petals, the edge
 (which follows the melody line), the colours (from the key) and the movement.
 While a song plays, every step of about two seconds leaves a ring that grows
-outwards. **The same notes always draw the same picture** — nothing is random.
-Two parts of one song can look different.
+outwards, down to the small figures of "More like this": these have clean paper.
+**The same notes always draw the same picture** — nothing is random. Two parts of
+one song can look different.
 
 Nobody needs a song of their own to begin. The search line knows
 [3,848 old pieces](../../../../library/README.md): somebody types "moonlight" or

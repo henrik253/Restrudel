@@ -94,7 +94,7 @@ let forms = 0,
   marks = null,
   tops = [],
   at = [],
-  place = { x: 0, half: 100, roof: 0.9, low: 0 },
+  place = { x: 0, half: 100, roof: 0.9, low: 0, ends: -9 },
   topNow = null,
   squat = false,
   scoreTop = -0.3,
@@ -170,7 +170,8 @@ function findRoom() {
   );
   // on the workbench the drawing gets the room that the words and papers leave free
   const b = bench.getBoundingClientRect(),
-    r = $('.room', bench).getBoundingClientRect();
+    r = $('.room', bench).getBoundingClientRect(),
+    others = $('.likes', bench).getBoundingClientRect();
   // while somebody looks for a piece on a small screen it has none, and waits where it was
   if (r.width)
     place = {
@@ -178,6 +179,7 @@ function findRoom() {
       half: Math.min(r.width / 2, W / 2 - edge() - (tall ? 9 : 21)),
       roof: Math.min(roof(), 1 - (2 * (r.top - b.top)) / H),
       low: 1 - (2 * (r.bottom - b.top)) / H,
+      ends: others.height ? 1 - (2 * (others.top - b.top)) / H : -9,
     };
   if (topNow === null || still) topNow = place.low;
   scoreTop = 1 - (2 * $('#name').getBoundingClientRect().top) / H;
@@ -619,6 +621,9 @@ function lacework(l, act) {
     r0: l.size * 1.2,
     far,
     gain,
+    // "More like this" has paper of its own: they fade above it, unless the music has the whole sheet
+    ends: mix(-9, place.ends + rise, seen[0] * (1 - stage)),
+    fades: 94 / H,
   };
 }
 

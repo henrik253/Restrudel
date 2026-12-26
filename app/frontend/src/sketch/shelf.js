@@ -238,9 +238,15 @@ export function createShelf({ choose, says }) {
     },
     /** False: there is nothing yet that one could take. */
     enter() {
-      const e = options[at] ?? options[0];
+      // whoever types fast and presses Enter at once: the rows may still be those of the letters before
+      const old = !!now && !now.result.works,
+        e = options[at] ?? (old ? null : options[0]);
       if (e) take(e);
-      return !!e;
+      else if (old && none.hidden) {
+        clearTimeout(patience);
+        nothing(now.text);
+      }
+      return !!e || old;
     },
     tips,
     others: () => tips(day + 1),
