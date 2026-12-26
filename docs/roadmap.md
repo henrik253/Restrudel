@@ -982,6 +982,31 @@ Work packages, in dependency order:
         drawing to begin with where there is no graphics chip.
   - [ ] Not tested here: a real phone, Safari and a graphics chip.
 
+- [x] **A21 — A library of free scores to look for: the data** (built 2026-12-25,
+      branch `song-search`; the page is the same as before, nobody sees it yet):
+  - [x] **3,848 openings of old pieces, as notes.** The page writes the code by
+        itself: no server, no graphics card, no recording. They are from PDMX, scores
+        that volunteers have typed. Which ones, and why those: `library/README.md`.
+  - [x] **The free label alone was not enough.** Every composer died in 1930 or
+        earlier, everything stays out in which somebody else may have rights (2,432
+        scores, most of them choir scores of one library), and so do files that hold
+        another piece than their label says. The pieces that most people have opened
+        were read one by one.
+  - [x] **A line of code for every hand and instrument.** `write.js` takes a score
+        with lines of its own: "right hand", "left hand", "violin 1", each with a
+        sound that Strudel has. Code without such lines is the same letter by letter.
+  - [x] **Finding a piece** (`src/sketch/library.ts`): `find` takes words in any
+        order, their beginnings, other names ("Moonlight", "Elvira Madigan") and one
+        wrong letter. Several scores of one work count as one, the best comes first.
+        `open` gives the score with its code, `more` six pieces that are like it,
+        `tips` eight for a day. When the library is built again while the page is
+        open, a piece still opens with its own notes.
+  - [x] Proof: every score was read from two files, and the notes agree. Real
+        Strudel plays every single one exactly as its score says. 27 questions as
+        visitors type them have the right piece first.
+  - [ ] Next: the search field and the recommendations on the start page.
+  - [ ] Not tested here: how the pieces sound, and a real phone.
+
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
 > Track B closes the gap — the architecture doesn't change either way.

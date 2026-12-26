@@ -327,7 +327,7 @@ id	title	by	from	bars	bpm	tip	strike
 2744781	Wedding March (A Midsummer Night's Dream)						
 1189536	Träumerei (Scenes from Childhood, Op. 15 No. 7)					yes	
 5943753	Spanish Dance (The Nutcracker)					yes	
-3274521	Largo (Symphony No. 9, "From the New World"), flute and tuba						
+3274521	Largo (Symphony No. 9, "From the New World"), Op. 95						
 182583	Symphony No. 7 in A major, Op. 92: Allegro con brio						
 4636881	Zigeunerweisen (Gypsy Airs), Op. 20						
 2925681	Recuerdos de la Alhambra					yes	
@@ -452,7 +452,7 @@ id	title	by	from	bars	bpm	tip	strike
 5978716	Triumphal March (Aida)						
 5920425	Viola Concerto in G major: Allegro					yes	
 5866426	Symphony No. 9 in D minor, Op. 125: Finale						
-191296	Ave Maria, D. 839						
+191296	Ave Maria, D. 839						the accompaniment without the melody
 6360575	Piano Sonata No. 17 ("Tempest"), Op. 31 No. 2: Allegretto					yes	
 39188	Water Music: Suite						
 5651010	Ode to Joy (Freude, schöner Götterfunken)						
@@ -802,8 +802,8 @@ id	title	by	from	bars	bpm	tip	strike
 5912042	Hunters' Chorus (Der Freischütz)						
 151794							one part alone
 5951512							one part of two alone
-5747423	Largo (Symphony No. 9, "From the New World"), Op. 95, alto saxophone						
-5814230	Largo (Symphony No. 9, "From the New World"), Op. 95, two strings						
+5747423	Largo (Symphony No. 9, "From the New World"), Op. 95						
+5814230	Largo (Symphony No. 9, "From the New World"), Op. 95						
 4707606	Funeral March (Piano Sonata No. 2, Op. 35), in A minor						
 5837796							an edition of a publisher, who claims rights
 158306							after an arrangement by Pedro Traversari, who died in 1956
@@ -880,7 +880,7 @@ id	title	by	from	bars	bpm	tip	strike
 60622	Galliard No. 3						
 5974093	Amar, Nocturne						
 342316	De profundis clamavi						
-5881723	La Cinquantaine					yes	
+5881723	La Cinquantaine						
 2025496	O Canada						
 6092209	O Canada						
 5863487	O Canada						
@@ -1095,3 +1095,5 @@ id	title	by	from	bars	bpm	tip	strike
 6390770	Psaume 38						
 5983575	Softly the Spirit Flew, Op. 47 No. 2						
 5982217	In Church (Album for the Young), Op. 39 No. 24						
+329071	Ave Maria, D. 839		5	6		yes	
+5869263	Ave Maria, D. 839		5	6			
