@@ -26,7 +26,13 @@ function wav(seconds, volume, hz = 640) {
   return data;
 }
 
-const files = { '/hit.wav': wav(0.05, 1), '/long.wav': wav(1, 1), '/a4.wav': wav(1, 1, 440), '/empty.wav': wav(0.2, 0) };
+/** The same with four more bytes about the format, as the recorders of VCSL have them. */
+function wordy(wav) {
+  wav.writeUInt32LE(20, 16);
+  return Buffer.concat([wav.subarray(0, 36), Buffer.alloc(4), wav.subarray(36)]);
+}
+
+const files = { '/hit.wav': wordy(wav(0.05, 1)), '/long.wav': wav(1, 1), '/a4.wav': wav(1, 1, 440), '/empty.wav': wav(0.2, 0) };
 const names = { hit: 'hit.wav', long: 'long.wav', empty: 'empty.wav', gone: 'gone.wav', kawai: { a4: 'a4.wav' }, kalimba3: { a4: 'a4.wav' } };
 async function serve() {
   const server = createServer((req, res) => {
@@ -45,8 +51,8 @@ after(() => {
   rmSync(dir, { recursive: true });
 });
 
-const run = (script, args) =>
-  new Promise((done) => execFile(process.execPath, [join(HERE, script), ...args], { cwd: HERE }, (error, stdout, stderr) => done({ exit: error?.code ?? 0, stdout, stderr })));
+const run = (script, args, nodeArgs = []) =>
+  new Promise((done) => execFile(process.execPath, [...nodeArgs, join(HERE, script), ...args], { cwd: HERE }, (error, stdout, stderr) => done({ exit: error?.code ?? 0, stdout, stderr })));
 
 let songs = 0;
 async function play(code, cycles = 1) {
@@ -145,6 +151,21 @@ test('the table of instruments knows every instrument that `gm_` can name', () =
     if (program < 96) assert.equal(recorded[name], program, name);
     else assert.equal(name in recorded, program < 115, name); // wood blocks, birds and gunshots have no pitch
   }
+});
+
+test('the usual banks have the instruments of General MIDI, and the file of an instrument is never run as code', async () => {
+  // The internet of this test: every list of sounds is empty, every instrument is this file.
+  const playWith = (file) => {
+    const internet = `const { fetch } = globalThis;
+      globalThis.fetch = async (url) => (url.startsWith('http') ? new Response(url.includes('webaudiofontdata') ? ${JSON.stringify(file)} : '{}') : fetch(url));`;
+    const args = ['--code', 'note("a4").s("gm_oboe")', '--cycles', '1', '--out', join(dir, 'gm.wav')];
+    return run('render_offline.mjs', args, ['--import', `data:text/javascript,${encodeURIComponent(internet)}`]);
+  };
+  const recording = wav(1, 1, 440).toString('base64');
+  const good = await playWith(`var _tone={zones:[{originalPitch:6900,keyRangeLow:0,keyRangeHigh:127,coarseTune:0,fineTune:0,file:'${recording}'}]}`);
+  assert.equal(good.exit, 0, good.stderr);
+  const bad = await playWith('var _tone={zones:[process.exit(7)]}');
+  assert.equal(bad.exit, 2, bad.stderr); // silent, because the only note is missing
 });
 
 test('sounds are loaded once with --cache, and a song is given up when they do not come', async () => {

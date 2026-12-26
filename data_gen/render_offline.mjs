@@ -106,6 +106,20 @@ globalThis.fetch = async (address, options) => {
   return new Response(sound);
 };
 
+// Some recordings (the recorders of VCSL) describe their format in more than the 16 bytes that are
+// needed. Browsers do not mind, this decoder refuses the file: hand over the 16.
+const { decodeAudioData } = webaudio.BaseAudioContext.prototype;
+webaudio.BaseAudioContext.prototype.decodeAudioData = async function (data, ...rest) {
+  const wav = Buffer.from(data);
+  const isPcm = wav.toString('latin1', 8, 16) === 'WAVEfmt ' && wav.readUInt16LE(20) === 1;
+  const format = isPcm ? wav.readUInt32LE(16) : 16;
+  if (format > 16) {
+    wav.writeUInt32LE(16, 16);
+    data = await new Blob([wav.subarray(0, 36), wav.subarray(20 + format)]).arrayBuffer();
+  }
+  return decodeAudioData.call(this, data, ...rest);
+};
+
 // superdough hands its AudioWorklets (supersaw, pulse, distort, crush, tremolo, ...)
 // over as a `data:` address. node-web-audio-api can run them, but it takes only files,
 // `http:` and `blob:`; without this, every note that needs one is missing. It also gives
