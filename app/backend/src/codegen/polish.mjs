@@ -121,8 +121,9 @@ export async function polishCode({
   }
 
   const v = await validateStrudel(polished, { config, signal, measure });
-  if (!v.ok) {
-    return { code, polished: false, reason: `polished code did not evaluate: ${v.error}`, llm: meta };
+  if (!v.ok || !v.events) {
+    const reason = v.ok ? 'polished code plays nothing' : `polished code did not evaluate: ${v.error}`;
+    return { code, polished: false, reason, llm: meta };
   }
 
   return { code: polished, polished: true, llm: meta, events: v.events };

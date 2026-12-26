@@ -153,9 +153,9 @@ def main():
         meta = {"lakh_id": lakh_id, "program": programs, "is_drum": is_drum,
                 "duration_sec": dur_sec}
         np.save(d / f"{lakh_id}_notes.npy", {**meta, "notes": notes},
-                allow_pickle=True, fix_imports=False)
+                allow_pickle=True)
         np.save(d / f"{lakh_id}_note_events.npy", {**meta, "note_events": note_events},
-                allow_pickle=True, fix_imports=False)
+                allow_pickle=True)
 
         entry = {
             "lakh_id": lakh_id,

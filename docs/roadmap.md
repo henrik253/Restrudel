@@ -145,20 +145,15 @@ songs use — the evidence that drives generation.
       render one known pattern; verify it sounds correct vs strudel.cc.
       → **passed**: `data_gen/render_offline.mjs` renders synths *and* sample
       banks (TR-909) offline; demoed end-to-end (Strudel → WAV → YourMT3+ →
-      MIDI) in `notebooks/03_yourmt3_demo.ipynb`. Caveats: AudioWorklet-based
-      FX (crush/distort/coarse) don't load under node-web-audio-api yet;
-      `stop()` idempotence shim needed (see script header).
+      MIDI) in `notebooks/03_yourmt3_demo.ipynb`. What node-web-audio-api does
+      differently from a browser is evened out at the top of the script.
 - [x] Spike passed → batch renderer `data_gen/render_offline.mjs` (offline,
       faster-than-realtime); renders synths *and* sample banks. Fallback
       `render_browser.mjs` not needed.
 - [x] Renders from the **same pattern string** used for labels (guarantees alignment).
 - [x] Output standardized: 16 kHz mono WAV (matches the AMT front end).
-- [ ] Remaining gap: what the renderer cannot play it leaves out, and it still ends
-      with 0. That is every note with an AudioWorklet sound or effect (`supersaw`,
-      `pulse`, `distort`, `shape`, `crush`, `coarse`, `phaser`, `tremolo`: they don't
-      load under `node-web-audio-api` yet), and every sample name that the loaded
-      banks do not have. The validity gate drops only songs that are silent as a
-      whole, so the labels of these notes stay. Counted in A18.
+- [x] What the renderer cannot play it names, and it ends with 3; before December
+      2026 it left notes out and ended with 0 (Phase 8, B9).
 
 ## Phase 4 — Synthetic data generation  ✅ DONE (500 sampled + 500 enhanced)
 **Outcome:** the actual training corpus of aligned triples — the data YourMT3+
@@ -850,22 +845,21 @@ Work packages, in dependency order:
         here (`data_gen/render_offline.mjs`): superdough stops the oldest sounds
         beyond 128, and offline every event is there before the first one is heard,
         so a song with more events than that lost notes.
-  - [ ] **The other two, before the next training (Track B).** The renderer cannot
-        play `supersaw`, `pulse` and some effects, and it does not know every sample
-        name (the "remaining gap" of Phase 3). The labels contain all these notes.
-        Counted over the real songs, which the project's own tools rebuild exactly:
+  - [x] **The other two** (repaired in B9). The renderer could not play `supersaw`,
+        `pulse` and some effects, and it did not know every sample name. The labels
+        contained all these notes. Counted over the real songs, which the project's
+        own tools rebuild exactly:
 
         | labelled notes without any sound | training + validation (974 songs, 60,793 notes) | test (48 songs, 6,535 notes) |
         |---|---|---|
         | sample name not in the banks | 9.6 % | 16.3 % |
         | `supersaw`, `pulse`, effects | 2.0 % | 6.8 % |
-        | more than 128 events (repaired) | at most 0.9 % | about 6.5 % |
-        | together | about 12 %, in 37 % of the songs | about 30 %, in half of the songs |
+        | more than 128 events (repaired here) | at most 0.9 % | 8.7 % |
+        | the song itself sets the volume to 0 (found in B9) | 0.1 % | 11.1 % |
+        | together, each note counted once | about 12 %, in 37 % of the songs | 42.9 %, in half of the songs |
 
         What follows: both models heard the same test audio, so the comparison
-        0.21 → 0.46 stands, but both values are probably too low. Next, in a pull
-        request of its own: the renderer reports what it left out and ends with an
-        error, the pipeline drops those labels, render again, measure again.
+        0.21 → 0.46 stands, but both values are probably too low.
   - [x] **Measured like a new visitor:** a new page every time, the built files,
         compression, a line of 9 Mbit/s with 60 ms, phone size, 23 visits. From the
         press on the button:
@@ -1140,6 +1134,62 @@ re-splitting would bake the leak in again).
             feed this).
       - [ ] Program confusion matrix, drums-excluded multi_f, per-class event
             counts.
+- [x] **B9 — Training audio in which every labelled note can be heard** (built
+      2026-12-26, branch `training-audio`). How it was before, in numbers:
+      [scripts/dataset/README.md](../scripts/dataset/README.md).
+  - [x] **What the player leaves out it names** (`render_offline.mjs --report`, exit
+        code 3), and `preprocess_strudel.py` drops these labels and counts them.
+  - [x] **It plays what was missing.** `supersaw`, `pulse` and the effects are
+        AudioWorklets. node-web-audio-api could run them all the time, it only
+        refuses the `data:` address in which superdough hands them over. And the
+        banks are now those that strudel.cc has loaded when it opens: General MIDI,
+        piano, VCSL, drum machines.
+  - [x] **One table of instruments** (`data_gen/instruments.json`) for the labels and
+        the programs. A guitar is no Synth Lead any more, a low piano no Synth Bass.
+  - [x] Labelled notes whose sound is in none of the loaded banks:
+
+        | | before | after |
+        |---|---|---|
+        | songs of people for the training (540 songs, 36,927 notes) | 7.2 % | 0 |
+        | generated sketches (438 songs, 24,066 notes) | 13.3 % | 8.7 % |
+        | test (51 songs, 6,796 notes) | 15.7 % | 0 |
+
+        Played for real with the new player: all 64 test songs that have a label and a
+        sound (the first training had 48), 7,671 labelled notes. 6,224 of them are in
+        the audio. The other 1,447, in five songs, are silent in the song itself
+        (volume 0), and their labels go. The table has 51 test songs, not 48, because
+        three were completely silent before and had been left out.
+  - [ ] **Before the next training:** build every song again, and measure the old
+        checkpoints on the new test songs.
+  - [x] **The generator asks only for sounds that exist** (branch `real-songs`). In
+        500 sketches of the old one 28.9 % of the events named a sound that strudel.cc
+        does not have (`fm` as a waveform, `emudrumulator_sawtooth`, words from other
+        people's sample folders), 176 a chord as a note, 16 sketches had nothing at
+        all to play, and a voice with `.scale("G4 minor")` lost half of its notes. In
+        500 of the new one all of this is 0, and the drums come from 71 machines
+        instead of 8. A melody of step numbers (`n`) always has a scale now: without
+        one a synthesizer plays the same C again and again, 1,470 events in 48 of the
+        500 sketches before, 351 now, all in voices that mix it with a drum.
+  - [x] **More real songs, at their right speed** (branch `real-songs`). 60 of the
+        124 test songs did not run in `strudel_eval.mjs`, although they run on
+        strudel.cc. It now follows the rules of Strudel's own REPL, and a test
+        compares the two event by event. 120 of the 124 give the same events in
+        both. The other four run in neither without a browser (`initHydra`,
+        `navigator.requestMIDIAccess`, twice `.euclidean`).
+
+        | | before | after |
+        |---|---|---|
+        | test songs with a label | 65 of 124 | 118 of 124 |
+        | songs for the training with a label | 544 of 731 | 582 of 731 |
+        | test songs played at half their speed (`.cpm()`) | 12 | 0 |
+        | drums without a label because the machine is in the name (`linndrum_bd`) | 546 in 7 songs | 0 |
+
+        Played for real: 117 of the 118 test songs with a label (one is
+        silent by itself), 33 minutes with 22,527 labelled notes. 20,317 of them are in
+        the audio. 2,126 are silent in the song itself (volume 0), and 84 ask a guitar
+        for notes below its recordings, which strudel.cc does not play either: these
+        labels go. Of the songs for the training a sample was played, 26 of the 731: 20
+        have a label, and all of their 1,308 notes are in the audio.
 
 ---
 
@@ -1161,8 +1211,7 @@ re-splitting would bake the leak in again).
 
 ## Open questions / risks
 - [x] SuperDough on `node-web-audio-api` — **resolved**: Phase 3 spike passed;
-      `render_offline.mjs` renders synths + sample banks (AudioWorklet FX gap
-      remains, see Phase 3).
+      `render_offline.mjs` renders synths, effects and sample banks.
 - [x] Corpus size — do we also scrape strudel.cc / forums? **Resolved by B2
       (2026-07-15): the public supply is saturated; growth comes from
       generation (B6) and app uploads (A6), not scraping.**

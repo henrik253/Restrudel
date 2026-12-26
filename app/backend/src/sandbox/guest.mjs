@@ -8,8 +8,8 @@ import { evalStrudel } from 'strudel_eval'; // = DATA_GEN_DIR/strudel_eval.mjs
 
 globalThis.evaluate = async (code, cycles) => {
   try {
-    const { pattern } = await evalStrudel(code);
-    const onsets = pattern.queryArc(0, cycles).filter((hap) => hap.hasOnset());
+    const { pattern, cps } = await evalStrudel(code);
+    const onsets = pattern.queryArc(0, cycles, { _cps: cps }).filter((hap) => hap.hasOnset());
     return JSON.stringify({ ok: true, events: onsets.length });
   } catch (e) {
     return JSON.stringify({ ok: false, error: String(e?.message ?? e) });

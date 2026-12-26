@@ -208,10 +208,10 @@ def main():
             meta = {"nes_id": nes_id, "program": program_list,
                     "is_drum": is_drum_list, "duration_sec": dur}
             np.save(d / f"{nes_id}_notes.npy", {**meta, "notes": notes},
-                    allow_pickle=True, fix_imports=False)
+                    allow_pickle=True)
             np.save(d / f"{nes_id}_note_events.npy",
                     {**meta, "note_events": note_events},
-                    allow_pickle=True, fix_imports=False)
+                    allow_pickle=True)
             entry = {"nes_id": nes_id, "split": split,
                      "n_frames": int(dur * 16000),
                      "mix_audio_file": str(d / "mix.wav"),
