@@ -2,10 +2,12 @@
 // Where they come from and how the files are made: library/README.md at the top of the repository.
 //
 //   find(text)   the works that fit to what somebody has typed, best first
+//   about(id)    what is known of a piece without its notes
 //   open(id)     a piece as a score of this page, with its code
 //   more(id)     six pieces that are like it
 //   tips(day)    eight pieces for a day, the same for everybody
 //   size()       how many pieces there are
+//   spotted()    which letters of a title fit to what somebody has typed
 //
 // Pure: no DOM. The index has 140 KB on its way to the page and loads when find or more is called for the first time, also
 // with an empty text: find('') makes everything ready before the first letter. The tips have a file of their own, and a
@@ -129,7 +131,14 @@ function figureOf(c: Columns, i: number): Figure {
     from = c.home[c.key[i] % 12];
   let k = 0;
   const all = c.ranges[kind].map(([a, b]) => (a === b ? a : a + ((b - a) * SIGNS.indexOf(signs[k++])) / 63));
-  return { kind, p: c.petals[i], q: all.slice(0, 4), e: all.slice(4, 8), d: all.slice(8), hues: [from, from + c.hue[i]] };
+  return {
+    kind,
+    p: c.petals[i],
+    q: all.slice(0, 4),
+    e: all.slice(4, 8),
+    d: all.slice(8),
+    hues: [from, from + c.hue[i]],
+  };
 }
 
 function pieceOf(c: Columns, i: number): Piece {
@@ -212,7 +221,7 @@ function plain(text: string): string {
 const LETTERS: Record<string, string> = { ß: 'ss', ø: 'o', ł: 'l', æ: 'a', '♭': ' flat ', '’': "'" };
 
 // One word for the same thing in several languages. The names of single works stand in the index.
-const SAME: Record<string, string> = {};
+const SAME: Record<string, string> = Object.create(null);
 for (const row of `symphony sinfonie sinfonia symphonie simfonia
   sonata sonate sonaten sonatas
   concerto konzert concierto concertos
@@ -305,6 +314,69 @@ export function nearly(asked: string, word: string): boolean {
   );
 }
 
+// The words as they stand on the page, each with its place
+const WORD = /[\p{L}\p{M}]+(?:['’][\p{L}\p{M}]+)*|\d+/gu;
+
+/**
+ * For every text the places that fit to what was typed, as [from, to]: the page underlines them. A word with a slip in
+ * it fits to a whole word that sounds nearly like it, but only when no other word fits better.
+ */
+export function spotted(texts: string[], typed: string): [from: number, to: number][][] {
+  const all = wordsOf(typed, true),
+    must = all.filter((w) => !SMALL.has(w)),
+    last = /\s$/.test(typed) ? '' : all[all.length - 1],
+    words = texts.map((text) =>
+      [...text.matchAll(WORD)].map(({ 0: word, index }) => ({ word, from: index, to: index + word.length })),
+    ),
+    known = (word: string) => SAME[plain(word)] ?? plain(word),
+    out: [number, number][][] = texts.map(() => []);
+  for (const asked of all) {
+    const begins = asked === last || asked[0] > '9',
+      small = must.length > 0 && SMALL.has(asked),
+      [, sign, number] = asked.match(/^([a-z]+)(\d+)$/) ?? [];
+    let found = false;
+    const take = (text: number, from: number, to: number) => {
+      out[text].push([from, to]);
+      found = true;
+    };
+    words.forEach((list, text) =>
+      list.forEach(({ word, from, to }, i) => {
+        const next = list[i + 1];
+        if (sign) {
+          // Op. 27: the sign and its number, or as much of it as is there
+          if (
+            known(word) === sign &&
+            next &&
+            (next.word === number || (asked === last && next.word.startsWith(number)))
+          )
+            take(text, from, next.from + number.length);
+        } else if (known(word) === asked) take(text, from, to);
+        else if (!small && begins && plain(word).startsWith(asked)) {
+          let n = 1;
+          while (plain(word.slice(0, n)).length < asked.length) n++;
+          take(text, from, from + n);
+        } else if (!small && begins && known(word).startsWith(asked)) take(text, from, to);
+      }),
+    );
+    if (found || small || sign || asked.length < 4 || asked[0] <= '9') continue;
+    words.forEach((list, text) =>
+      list.forEach(({ word, from, to }) => {
+        if (nearly(sound(asked), sound(known(word)))) take(text, from, to);
+      }),
+    );
+  }
+  // in order, and what lies over each other becomes one
+  return out.map((list) => {
+    const one: [number, number][] = [];
+    for (const [from, to] of list.sort((a, b) => a[0] - b[0])) {
+      const before = one[one.length - 1];
+      if (before && from <= before[1]) before[1] = Math.max(before[1], to);
+      else one.push([from, to]);
+    }
+    return one;
+  });
+}
+
 // ---------------------------------------------------------------- looking for a piece
 
 // How much it counts where a word was found: in the title, as the name of the composer, as another name, as an instrument.
@@ -319,11 +391,11 @@ interface Shelf {
   index: Index;
   words: string[];
   /** The same words as they sound. */
-  sounds: () => string[];
+  sounds: string[];
   /** For every word: the pieces, each with the place where the word stands (piece * 4 + place). */
   where: number[][];
-  /** The words of a title up to the first comma or bracket, without the small ones. */
-  name: (piece: number) => string[];
+  /** For every piece the words of its title up to the first comma or bracket, without the small ones. */
+  names: string[][];
 }
 
 /** Makes the thing with this number only once, and only when somebody asks for it. */
@@ -332,8 +404,24 @@ function once<T>(make: (i: number) => T): (i: number) => T {
   return (i) => (kept[i] ??= make(i));
 }
 
-function shelve(index: Index): Shelf {
-  const where = new Map<string, number[]>(),
+/** Long work in portions of eight milliseconds: a weak phone goes on moving while the words are put in order. */
+function portions() {
+  let since = performance.now();
+  return {
+    full: () => performance.now() - since > 8,
+    next: () =>
+      new Promise<void>((go) => {
+        setTimeout(() => {
+          since = performance.now();
+          go();
+        });
+      }),
+  };
+}
+
+async function shelve(index: Index): Promise<Shelf> {
+  const portion = portions(),
+    where = new Map<string, number[]>(),
     by = once((i) => wordsOf(index.composers[i].filter((x) => typeof x === 'string').join(' '))),
     whom = once((i) => wordsOf(index.whom[i])),
     also = once((i) => wordsOf(index.also[i]));
@@ -343,16 +431,22 @@ function shelve(index: Index): Shelf {
     // the places come in the order of their weight; the first one counts
     else if (list[list.length - 1] >> 2 !== piece) list.push(piece * 4 + place);
   };
-  index.title.forEach((title, i) => {
+  const names: string[][] = [];
+  for (const [i, title] of index.title.entries()) {
     for (const w of by(index.by[i])) put(w, i, 1);
     for (const w of wordsOf(title)) put(w, i, 0);
     for (const w of also(index.work[i])) put(w, i, 2);
     for (const w of whom(index.for[i])) put(w, i, 3);
-  });
+    names.push(wordsOf(title.split(/[,(:]/)[0], true).filter((w) => !SMALL.has(w)));
+    if (portion.full()) await portion.next();
+  }
   const words = [...where.keys()].sort(),
-    sounds = once(() => words.map(sound)),
-    name = once((i) => wordsOf(index.title[i].split(/[,(:]/)[0], true).filter((w) => !SMALL.has(w)));
-  return { index, words, sounds: () => sounds(0), where: words.map((w) => where.get(w) as number[]), name };
+    sounds: string[] = [];
+  for (const word of words) {
+    sounds.push(sound(word));
+    if (portion.full()) await portion.next();
+  }
+  return { index, words, sounds, where: words.map((w) => where.get(w) as number[]), names };
 }
 
 /** For every piece how well one word fits, 0 if not at all. */
@@ -363,12 +457,11 @@ function fits(shelf: Shelf, asked: string, last: boolean, loose: boolean): Float
     };
   // a single letter or a number is a beginning only while it is being typed
   const begins = last || (asked.length > 1 && asked[0] > '9'),
-    like = loose && asked.length > 3 && asked[0] > '9' ? sound(asked) : '',
-    sounds = like ? shelf.sounds() : [];
+    like = loose && asked.length > 3 && asked[0] > '9' ? sound(asked) : '';
   shelf.words.forEach((word, k) => {
     if (word === asked) take(k, EXACT);
     else if (begins && word.startsWith(asked)) take(k, BEGINS);
-    else if (like && nearly(like, sounds[k])) take(k, NEARLY);
+    else if (like && nearly(like, shelf.sounds[k])) take(k, NEARLY);
   });
   return out;
 }
@@ -393,7 +486,7 @@ function search(shelf: Shelf, text: string): number[][] {
         each.reduce((sum, f) => sum + f[i], 0) / each.length +
         extra.filter((f) => f[i] > 0).length * 0.02 +
         (LIKED * liked[i]) / 10;
-      const name = short ? [] : shelf.name(i),
+      const name = short ? [] : shelf.names[i],
         whole = name.length > 0 && name.every((w) => asked.some((a) => w.startsWith(a)));
       let one = works.get(work[i]);
       if (!one) works.set(work[i], (one = { best: 0, versions: [] }));
@@ -433,17 +526,27 @@ export function library(get: (name: string) => Promise<unknown> = fetched) {
     }
     return file as Promise<T>;
   };
-  let shelf: Shelf | null = null;
-  const shelved = async () => (shelf ??= shelve(await load<Index>('index.json')));
+  let shelf: Promise<Shelf> | null = null;
+  const indexed = () => load<Index>('index.json');
+  const shelved = () => {
+    if (!shelf) {
+      const one = indexed().then(shelve);
+      one.catch(() => {
+        if (shelf === one) shelf = null;
+      });
+      shelf = one;
+    }
+    return shelf;
+  };
 
   /** Where a piece stands: what the index or the tips know of it, and where its notes are. */
   async function place(id: number): Promise<{ piece: Piece; file: number; at: number } | null> {
-    if (!shelf && kept.has('tips.json')) {
+    if (!kept.has('index.json') && kept.has('tips.json')) {
       const tips = await load<Tips>('tips.json').catch(() => null),
         i = tips ? tips.id.indexOf(id) : -1;
       if (tips && i >= 0) return { piece: pieceOf(tips, i), file: tips.at[i][0], at: tips.at[i][1] };
     }
-    const { index } = await shelved(),
+    const index = await indexed(),
       i = index.id.indexOf(id);
     if (i < 0) return null;
     let file = 0,
@@ -489,6 +592,9 @@ export function library(get: (name: string) => Promise<unknown> = fetched) {
       return { found, works: works.length, pieces: works.reduce((sum, versions) => sum + versions.length, 0) };
     },
 
+    /** What the index knows of the piece. null: there is none with this number. */
+    about: async (id: number): Promise<Piece | null> => (await place(id))?.piece ?? null,
+
     /** The piece as a score with its code. null: there is none with this number. */
     async open(id: number): Promise<Opened | null> {
       const found = await withNotes(id);
@@ -498,7 +604,7 @@ export function library(get: (name: string) => Promise<unknown> = fetched) {
     /** Six pieces that sound like this one. */
     async more(id: number): Promise<Piece[]> {
       const found = await withNotes(id),
-        { index } = await shelved();
+        index = await indexed();
       return found ? found.notes.more.map((k) => pieceOf(index, k)) : [];
     },
 
@@ -515,4 +621,4 @@ export function library(get: (name: string) => Promise<unknown> = fetched) {
   };
 }
 
-export const { find, open, more, tips, size } = library();
+export const { find, about, open, more, tips, size } = library();

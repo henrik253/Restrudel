@@ -5,7 +5,7 @@
     <title>Restrudel: turn a song into code you can play</title>
     <meta
       name="description"
-      content="Choose an mp3, mark the part you like, and get Strudel code that plays it. Change the code by hand or in words, and watch every song draw a figure of its own."
+      content="Look for a piece you know or choose your own mp3, and get Strudel code that plays it. Change the code, and watch every song draw a figure of its own."
     />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="color-scheme" content="light" />
@@ -16,7 +16,7 @@
     <meta property="og:title" content="Restrudel: turn a song into code you can play" />
     <meta
       property="og:description"
-      content="Choose an mp3, mark the part you like, and get Strudel code that plays it. Change the code by hand or in words, and watch every song draw a figure of its own."
+      content="Look for a piece you know or choose your own mp3, and get Strudel code that plays it. Change the code, and watch every song draw a figure of its own."
     />
     <meta property="og:image" content="https://restrudel.tech/card.jpg" />
     <meta property="og:image:width" content="1200" />
@@ -32,6 +32,10 @@
     <link rel="apple-touch-icon" href="/icon.png" />
     <link rel="stylesheet" href="/src/sketch/fonts.css" />
     <link rel="stylesheet" href="/src/sketch/page.css" />
+    <script>
+      // somebody comes with the address of a piece: the start sheet need not be seen before it
+      if (/[?&]piece=./.test(location.search)) document.documentElement.classList.add('opens');
+    </script>
   </head>
   <body>
     <canvas id="light" aria-hidden="true"></canvas>
@@ -60,35 +64,106 @@
             <div class="room"></div>
             <div class="corners" data-on="play" hidden>
               <span>
-                <button class="plain" type="button" data-home>New song</button>
+                <button class="plain" type="button" data-home>Find another</button>
                 <button class="plain" type="button" id="again" data-own hidden>Another part</button>
               </span>
               <button class="plain" type="button" id="full">Whole sheet</button>
             </div>
             <div class="hello" data-on="home">
               <h1 tabindex="-1">Turn a song into code you can play</h1>
-              <button class="gold own" type="button" data-choose>
-                <svg viewBox="0 0 44 30" aria-hidden="true">
-                  <path d="M2 13v4M7 9v12M12 4v22M17 10v10M22 1v28M27 7v16M32 3v24M37 10v10M42 13v4" />
-                </svg>
-                <span>
-                  Your own song
-                  <small>mp3, wav or m4a</small>
-                </span>
-              </button>
-              <p id="oops" tabindex="-1" hidden>This file could not be read. Is it an mp3 or wav?</p>
-              <button class="plain" type="button" id="goon" hidden>
-                <svg viewBox="0 0 21 21" aria-hidden="true">
-                  <path
-                    d="M3 11C4 5 9 2.500 13.500 4.200S19.500 12 16 15.500 6.500 18 5 14.500M3 6.500 3 11.300 7.800 10.800"
+              <p id="gone" role="status" hidden>There is no piece at this address. Look for one here:</p>
+              <form id="find" role="search" autocomplete="off">
+                <label class="unseen" for="words">Find a piece by its name or its composer</label>
+                <span class="field">
+                  <svg viewBox="0 0 26 26" aria-hidden="true">
+                    <path
+                      d="M17.200 16.800C13.500 20.300 7.500 19.800 5 15.800 2.500 11.600 4.200 6.200 8.700 4.400 13 2.700 18 5 19.200 9.400 19.900 12.200 19.200 14.900 17.200 16.800L23.800 23.400"
+                    />
+                  </svg>
+                  <input
+                    type="search"
+                    id="words"
+                    role="combobox"
+                    placeholder="Find a piece: Moonlight, Bach, waltz"
+                    enterkeyhint="search"
+                    autocomplete="off"
+                    autocorrect="off"
+                    autocapitalize="off"
+                    spellcheck="false"
+                    aria-autocomplete="list"
+                    aria-expanded="false"
+                    aria-controls="rows"
                   />
-                </svg>
-                <span></span>
-              </button>
-              <p class="sample">
-                No song at hand?
-                <button class="plain" type="button" id="sample">Take a sample recording</button>
-              </p>
+                  <button type="button" id="wipe" aria-label="Clear the search" hidden>
+                    <svg viewBox="0 0 21 21" aria-hidden="true">
+                      <path d="M4 4.500C9 9 12 12 17.500 17M17 4C12 9 9 12 4 17" />
+                    </svg>
+                  </button>
+                </span>
+              </form>
+              <div class="under">
+                <div class="begin">
+                  <button class="gold own" type="button" data-choose>
+                    <svg viewBox="0 0 44 30" aria-hidden="true">
+                      <path d="M2 13v4M7 9v12M12 4v22M17 10v10M22 1v28M27 7v16M32 3v24M37 10v10M42 13v4" />
+                    </svg>
+                    <span>
+                      Your own song
+                      <small>mp3, wav or m4a</small>
+                    </span>
+                  </button>
+                  <p id="oops" tabindex="-1" hidden>This file could not be read. Is it an mp3 or wav?</p>
+                  <button class="plain" type="button" id="goon" hidden>
+                    <svg viewBox="0 0 21 21" aria-hidden="true">
+                      <path
+                        d="M3 11C4 5 9 2.500 13.500 4.200S19.500 12 16 15.500 6.500 18 5 14.500M3 6.500 3 11.300 7.800 10.800"
+                      />
+                    </svg>
+                    <span></span>
+                  </button>
+                  <p class="sample">
+                    No song at hand?
+                    <button class="plain" type="button" id="sample">Take a sample recording</button>
+                  </p>
+                  <div class="tips">
+                    <p class="also">
+                      Good to start with
+                      <button class="plain" type="button" id="others">Eight others</button>
+                    </p>
+                    <ul class="tiles" id="tips"></ul>
+                    <p class="many">
+                      <b data-size></b>
+                      pieces, all free to use
+                    </p>
+                  </div>
+                </div>
+                <div id="found" hidden>
+                  <ul id="rows" role="listbox" aria-label="Pieces that fit"></ul>
+                  <div id="none" hidden>
+                    <p>
+                      <b id="unfound"></b>
+                      is not in the library. It holds old pieces whose rights have ended.
+                    </p>
+                    <button class="gold own" type="button" data-choose>
+                      <svg viewBox="0 0 44 30" aria-hidden="true">
+                        <path d="M2 13v4M7 9v12M12 4v22M17 10v10M22 1v28M27 7v16M32 3v24M37 10v10M42 13v4" />
+                      </svg>
+                      <span>
+                        Your own song
+                        <small>mp3, wav or m4a</small>
+                      </span>
+                    </button>
+                    <p class="also">Or try one of these</p>
+                    <ul class="tiles" id="instead"></ul>
+                  </div>
+                  <p id="shut" role="alert" hidden>
+                    The library could not be loaded.
+                    <button class="plain" type="button" id="anewer">Try again</button>
+                  </p>
+                  <p class="many" id="count"></p>
+                </div>
+              </div>
+              <p class="unseen" role="status" id="fits"></p>
             </div>
             <div class="mark" data-on="pick" hidden>
               <h2 tabindex="-1">Mark the part you like</h2>
@@ -146,6 +221,7 @@
                 <h2 tabindex="-1" id="title"></h2>
                 <p id="meter"></p>
               </div>
+              <p id="credit" class="small" data-leaf hidden></p>
               <p id="only" class="small" data-own hidden>A first draft to play with: some notes may be wrong.</p>
               <div id="which" class="chips" role="group" aria-label="What you hear" data-own hidden>
                 <button type="button" data-which="original" aria-pressed="true">Recording</button>
@@ -163,10 +239,6 @@
                 </div>
               </div>
             </div>
-            <div class="tries">
-              <p class="also">or play an example</p>
-              <ul id="songs"></ul>
-            </div>
           </div>
           <div class="code">
             <h3 class="wide">
@@ -174,6 +246,11 @@
               <small id="whatcode"></small>
             </h3>
             <div class="sheet"><pre id="code" tabindex="0" aria-label="The code of the song"></pre></div>
+            <p id="comes" class="small" role="status" hidden><span class="dots">Fetching the notes</span></p>
+            <div id="lost" role="alert" hidden>
+              <p>The notes of this piece could not be loaded.</p>
+              <button class="line" type="button" id="retry">Try again</button>
+            </div>
             <p id="loads" class="small" role="status" hidden><span class="dots">Loading the sounds</span></p>
             <p id="fault" role="alert" hidden></p>
             <form id="ask" data-own autocomplete="off" hidden>
@@ -224,6 +301,10 @@
               <button class="plain" type="button" id="details" aria-haspopup="dialog" hidden>Details</button>
             </div>
           </div>
+          <section class="likes" data-leaf aria-labelledby="alike" hidden>
+            <h3 class="also" id="alike">More like this</h3>
+            <ul class="tiles" id="likes"></ul>
+          </section>
           <a class="how" href="#wave">How it works</a>
         </div>
       </section>
@@ -288,8 +369,19 @@
         <span id="forgotten" role="status" hidden>It is gone.</span>
       </p>
       <p>
-        The code of the four classical examples is written by hand, from public domain scores of the Mutopia Project.
-        Strudel plays the sample recordings, on the
+        The notes of the
+        <span data-size>many</span>
+        pieces you can look for were typed by volunteers. They come from
+        <a href="https://zenodo.org/records/15571083">PDMX</a>
+        by Phillip Long, Zachary Novack, Taylor Berg-Kirkpatrick and Julian McAuley,
+        <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0,</a>
+        and are shortened here to a few bars and at most six lines. What you type into the search stays in this browser.
+        Is there a piece that should not be here?
+        <a href="https://github.com/henrik253/Restrudel/issues">Tell us.</a>
+      </p>
+      <p>
+        Four pieces are written by hand, from public domain scores of the Mutopia Project: Für Elise, In the Hall of the
+        Mountain King, Rondo alla turca and Gymnopédie No. 1. Strudel plays the sample recordings, on the
         <a href="https://archive.org/details/SalamanderGrandPianoV3">Salamander Grand Piano</a>
         by Alexander Holm,
         <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0.</a>

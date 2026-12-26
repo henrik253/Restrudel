@@ -19,6 +19,10 @@ import { createSlips } from './slips.js';
 import { changesIn, inWords } from './changes.ts';
 import { atTempo, cyclesOf, retimed, stepFrom, tempoOf } from './tempo.ts';
 import { encodeWavPcm16Mono } from '../lib/wav.ts';
+import { addressOf, nameOf, pieceIn, tabTitle } from './address.ts';
+import { createFinder } from './finder.js';
+import { HAND } from './hand.js';
+import { shortName, together, years } from './words.ts';
 
 const $ = (s, e = document) => e.querySelector(s),
   $$ = (s, e = document) => [...e.querySelectorAll(s)],
@@ -53,9 +57,11 @@ let mode = 'home',
   bloom = 0,
   inBloom = null,
   homeK = 1,
+  seekK = 0,
   foldK = 0,
   ringK = 0;
 const bench = $('#bench'),
+  header = $('header'),
   inTool = () => (sPos ?? 0) < 0.5;
 
 // The sheet. A phone may take the graphics memory away (many tabs, a call): then an empty sheet stands in until it
@@ -91,7 +97,8 @@ let forms = 0,
   place = { x: 0, half: 100, roof: 0.9, low: 0 },
   topNow = null,
   squat = false,
-  scoreTop = -0.3;
+  scoreTop = -0.3,
+  over = 0; // so many pixels is the workbench higher than the screen
 const unit = () => Math.min(W, H) / H,
   edge = () => (tall ? 9 : squat ? 13 : 26),
   rays = () => (tall || squat ? 51 : 85),
@@ -143,25 +150,35 @@ function resize(force) {
       dirty = 3;
     };
   make();
-  if (s) scrollTo(0, mix(at[Math.floor(s)], at[Math.ceil(s)], s % 1) + (low * H) / 2);
+  if (s) scrollTo(0, yOf(s) + (low * H) / 2);
   document.fonts?.ready.then(make);
 }
+
+// where the page has to be scrolled to for this place in the story
+const yOf = (s) => mix(at[Math.floor(s)] || over, at[Math.ceil(s)], s % 1);
 
 // at: the scroll position at which every scene rests. tops: where its words begin then; 1 is the upper edge of the
 // screen, -1 the lower one.
 function findRoom() {
+  // A small screen has no room for everything on the workbench. Then it can be scrolled like any other page, and the
+  // story begins below its end
+  const more = Math.round(bench.scrollHeight - scenes[1].firstElementChild.offsetHeight),
+    high = more > 5 ? more : 0;
+  if (high !== over) scenes[0].style.setProperty('--over', `${(over = high)}px`);
   at = scenes.map((e, i) =>
     i === 0 ? 0 : e.offsetTop + (e.offsetHeight - e.firstElementChild.offsetHeight) / (i === final ? 1 : 2),
   );
   // on the workbench the drawing gets the room that the words and papers leave free
   const b = bench.getBoundingClientRect(),
     r = $('.room', bench).getBoundingClientRect();
-  place = {
-    x: (r.left + r.right) / W - 1,
-    half: Math.min(r.width / 2, W / 2 - edge() - (tall ? 9 : 21)),
-    roof: Math.min(roof(), 1 - (2 * (r.top - b.top)) / H),
-    low: 1 - (2 * (r.bottom - b.top)) / H,
-  };
+  // while somebody looks for a piece on a small screen it has none, and waits where it was
+  if (r.width)
+    place = {
+      x: (r.left + r.right) / W - 1,
+      half: Math.min(r.width / 2, W / 2 - edge() - (tall ? 9 : 21)),
+      roof: Math.min(roof(), 1 - (2 * (r.top - b.top)) / H),
+      low: 1 - (2 * (r.bottom - b.top)) / H,
+    };
   if (topNow === null || still) topNow = place.low;
   scoreTop = 1 - (2 * $('#name').getBoundingClientRect().top) / H;
   tops = scenes.map((e, i) => {
@@ -173,7 +190,13 @@ function findRoom() {
 }
 
 // ---------------------------------------------------------------- where on the page are we?
-let lift = 0,
+let lift = 0, // the drawing leaves with the page: below the last scene,
+  rise = 0, // and on a workbench that is higher than the screen
+  // Such a workbench lies on a sheet that is longer by so much. Its upper and lower edge are so far out of the screen
+  longer = 0,
+  up = 0,
+  down = 0,
+  topped = 0,
   keys = false,
   soon = 0;
 const seen = [];
@@ -199,8 +222,12 @@ function position() {
   // below the last scene the drawing leaves with the page
   const y = scrollY;
   lift = (Math.max(0, y - at[final]) * 2) / H;
-  if (y <= 0 || keys || performance.now() < soon) return 0;
-  for (let i = 0; i < final; i++) if (y < at[i + 1]) return i + (y - at[i]) / (at[i + 1] - at[i]);
+  rise = (clamp(y, 0, over) * 2) / H;
+  if (y <= over || keys || performance.now() < soon) return 0;
+  for (let i = 0; i < final; i++) {
+    const from = i ? at[i] : over;
+    if (y < at[i + 1]) return i + (y - from) / (at[i + 1] - from);
+  }
   return final;
 }
 
@@ -305,7 +332,10 @@ function written(s, act) {
     add = (n, o) => {
       if (G[n] && (o.gain ?? 1) > 0.004) list.push({ ...G[n], ...o });
     };
-  add('frame', { write: still ? 1 : smooth(birth * 2.6) });
+  const border = { write: still ? 1 : smooth(birth * 2.6) };
+  add('head', { ...border, y: (2 * up) / H });
+  add('foot', { ...border, y: (-2 * down) / H });
+  add('sides', { ...border, y: (up - down) / H });
   // comes: from here to here it is written; goes: from here to here it fades
   const show = (i, from = 0.45, to = 0.98, gone = 0.12, over = 0.3) => {
     const f = s - i;
@@ -320,9 +350,9 @@ function written(s, act) {
       o = spot.whirl(topNow);
     add('whirl', {
       write: still ? 1 : clamp((birth - 0.12) / 0.88),
-      gain: v.gain * quiet * homeK * (1 - smooth(bloom * 3)),
+      gain: v.gain * quiet * homeK * (1 - smooth(bloom * 3)) * away(),
       x: o.x,
-      y: o.y + lift,
+      y: o.y + lift + rise,
       size: o.size / (G.whirl.made ?? o.size),
     });
   }
@@ -373,7 +403,18 @@ function rest(i) {
       w = spot.whirl(t),
       r = spot.bench(t),
       b = bloom,
-      o = { ...golden, draw: birth, pool: smooth((birth - 0.5) / 0.5), gain: 1, ...w, rose: r, lines: [rays(), 21] };
+      o = {
+        ...golden,
+        draw: birth,
+        pool: smooth((birth - 0.5) / 0.5),
+        gain: away(),
+        ...w,
+        rose: r,
+        lines: [rays(), 21],
+      };
+    w.y += rise;
+    r.y += rise;
+    o.y = w.y;
     if (mode === 'fold') return { ...o, form: [wait.wave, 0, 0], draw: still ? 1 : clamp(wait.t / 0.9), pool: 0 };
     if (b <= 0 || !inBloom) return o;
     const m = resting(inBloom);
@@ -411,7 +452,10 @@ function rest(i) {
   };
 }
 
-const base = (k) => (k === 'gain' || k === 'deep' ? 1 : 0);
+// While somebody looks for a piece the drawing steps back: on a small screen the list takes its place. A phone held sideways
+// has it on the left, where it is in nobody's way
+const away = () => 1 - seekK * (finder.atop && !squat ? 1 : 0.62),
+  base = (k) => (k === 'gain' || k === 'deep' ? 1 : 0);
 const blend = (a, b, u) => {
   const o = { ...(u < 0.5 ? a : b), main: false };
   for (const k of ['x', 'y', 'size', 'whirl', 'fold', 'open', 'tilt', 'gain', 'deep', 'pool'])
@@ -540,7 +584,7 @@ const kept = {};
 
 function keep(act) {
   if (!act?.petals || !act.look || act.wait || act.show) return;
-  $$(`[data-piece="${act.id}"]`).forEach((e) => e.classList.add('heard'));
+  if (!own) finder.heard(act.id);
   kept[act.look.id] = {
     petals: act.petals.map((x, i) => (i % 2 ? x : Math.min(1, x))),
     tones: act.tones.map((x, i) => (i % 4 === 3 ? 0 : i % 4 === 2 ? 1 : i % 4 === 1 ? Math.min(0.6, x) : x)),
@@ -710,6 +754,7 @@ let toolSeen = true,
   last = null,
   ending = null,
   drawn = '',
+  risen = 0,
   begun = 0,
   until = Infinity,
   shot = 0;
@@ -739,6 +784,7 @@ function frame(now) {
   if (Math.abs(target - sPos) < 0.0004) sPos = target;
   words(sPos);
   root.classList.toggle('below', sPos > 0.5);
+  root.classList.toggle('risen', rise > 0);
   let act = null;
   const p = player.piece;
   // when the music ends or is stopped, the drawing stays; for another song the sheet is opened first
@@ -783,17 +829,28 @@ function frame(now) {
     on = music && mode !== 'pick' && Math.abs(sPos - begun) < 0.16 && (!tool || full);
   stage += ((on ? 1 : 0) - stage) * slow(still ? 0.001 : 0.72);
   concert(on);
+  // in the story, and when the music has the whole sheet, the paper is as large as the screen
+  longer = still || Math.abs(over - longer) < 0.5 ? over : longer + (over - longer) * slow(0.21);
+  up = clamp(scrollY, 0, over) * (1 - smooth(stage)) * (1 - smooth(clamp(sPos * 2.6)));
+  down = Math.max(0, longer - clamp(scrollY, 0, over)) * (1 - smooth(stage));
+  const above = Math.min(edge(), Math.round(up));
+  if (above !== topped) header.style.setProperty('--up', `${(topped = above)}px`);
   // the whirlpool becomes the drawing of a song: folded by the music itself, or by hand when there is none
   if (bloom < 0.02) {
     inBloom = shown?.look ?? null;
     if (!ending) swap = false;
   }
   const bloomTo =
-    mode === 'play' && !swap && (bloom > 0.5 || (music ? act?.fold >= 1 && act.sound > 0.98 : !ending)) ? 1 : 0;
+    mode === 'play' && shown.look && !swap && (bloom > 0.5 || (music ? act?.fold >= 1 && act.sound > 0.98 : !ending))
+      ? 1
+      : 0;
   bloom = still ? bloomTo : bloom + (bloomTo - bloom) * slow(0.21);
   if (Math.abs(bloomTo - bloom) < 0.004) bloom = bloomTo;
   homeK += ((mode === 'home' ? 1 : 0) - homeK) * slow(still ? 0.001 : 0.16);
   foldK += ((mode === 'fold' ? 1 : 0) - foldK) * slow(still ? 0.001 : 0.21);
+  const seekTo = +(mode === 'home' && (finder.lists || finder.atop));
+  seekK += (seekTo - seekK) * slow(still ? 0.001 : 0.13);
+  if (Math.abs(seekTo - seekK) < 0.004) seekK = seekTo;
   const ringTo =
     ((music || mode === 'fold') && tool) || on
       ? 1
@@ -816,15 +873,19 @@ function frame(now) {
     flow += dt * (0.0055 + (act ? 0.004 * Math.min(4, act.energy) : 0));
   }
   if (!flower) return;
-  const state = `${sPos} ${lift} ${topNow} ${mode} ${bloom} ${shown?.look.id} ${wait.wave > 0} ${wait.song?.id} ${grip.yaw} ${grip.tilt}`;
+  const state = `${sPos} ${lift} ${rise} ${longer} ${topNow} ${mode} ${seekK} ${bloom} ${shown?.look?.id} ${wait.wave > 0} ${wait.song?.id} ${grip.yaw} ${grip.tilt}`,
+    moves = rise !== risen || longer !== over;
   if (still && (!act || act.show) && state === drawn && dirty <= 0) return;
   drawn = state;
+  risen = rise;
   dirty--;
   pace(raw);
   // a drawing moves in steps, like a flip book: twelve pictures a second at rest, more with music, all of them while
   // somebody scrolls
   const quiet =
     target === sPos &&
+    !moves &&
+    seekK === seekTo &&
     hand.k < 0.02 &&
     birth === 1 &&
     !ending &&
@@ -856,7 +917,8 @@ function frame(now) {
       pigments: act?.wash ? WASH : L?.paints,
       wetColour: L && act ? PAPER.wet.map((x, i) => mix(x, L.wetInk[i], act.wait ? 1 : clamp(act.sound))) : PAPER.wet,
       lace: lacework(main, act),
-      room: [W / 2, H / 2, W / 2 - e, H / 2 - e],
+      room: [W / 2, (H + up - down) / 2, W / 2 - e, (H + up + down) / 2 - e],
+      shift: Math.round((rise * H * d) / 2),
       tape: tall ? [34, 3, 9] : [55, 5, 13],
       marks: written(sPos, act),
     },
@@ -1012,12 +1074,11 @@ function sounds(p, code = p) {
   tick.textContent = p.by ?? '';
   dye(p);
   $$('[data-play]').forEach((b) => set(b, true));
-  $$('[data-piece]').forEach((b) => b.classList.toggle('live', mode === 'play' && !own && b.dataset.piece === p.id));
   barText.textContent = p.title;
   showBar();
 }
 
-const dye = (p) => root.style.setProperty('--pigment', tint((p.look.hues[0] + p.look.hues[1]) / 2, 0.8, 0.1));
+const dye = (p) => p.look && root.style.setProperty('--pigment', tint((p.look.hues[0] + p.look.hues[1]) / 2, 0.8, 0.1));
 let awake = null; // the screen stays lit while music plays
 
 function light(on) {
@@ -1052,7 +1113,6 @@ function stop() {
       v.on = new Set();
     }
   $$('[data-play], #listen').forEach((b) => set(b, false));
-  $$('[data-piece]').forEach((b) => b.classList.remove('live'));
   showBar();
 }
 
@@ -1065,16 +1125,25 @@ function set(b, on) {
 $$('[data-play]').forEach((b) => {
   b.dataset.label = $('.label', b)?.textContent;
   b.addEventListener('click', () => {
-    if (b.classList.contains('live')) return stop();
+    if (b.classList.contains('live')) {
+      leaf.plays = false;
+      return stop();
+    }
     starter = b;
     play();
   });
 });
 
-// plays what stands on the workbench: an example, or a converted song: the recording it was made from, or its code
+// plays what stands on the workbench: a piece of the library, or a converted song: the recording it was made from, or its
+// code. The notes of a piece may still be on their way: then it plays as soon as they are here
 function play(at = 0) {
   go('play');
-  if (!own) start(shown, { from: at });
+  if (!own && leaf.lost) retry(true);
+  else if (!own && !leaf.score) {
+    player.ready();
+    leaf.plays = true;
+    $$('[data-play]').forEach((b) => set(b, true));
+  } else if (!own) start(shown, { from: at });
   else if (original) startLive(at);
   else if (pen) startCode(at);
   else start(shown, { from: at });
@@ -1099,7 +1168,7 @@ document.addEventListener('visibilitychange', () => {
 });
 document.addEventListener('keydown', (e) => {
   // Strudel's editor has keys of its own, and in a field one writes
-  if ($('dialog[open]') || e.target.closest?.('.pen, #ask')) return;
+  if ($('dialog[open]') || e.target.closest?.('.pen, #ask, #find')) return;
   if (e.key === 'Escape') {
     if (full) full = false;
     else if (inTool() && mode !== 'home') home();
@@ -1137,8 +1206,10 @@ showStill();
 // mine: the visitor's own song { name, file, buffer, length, env, piece }; piece: what the converter made of the
 // marked part, see bring()
 // own: a visitor's song; original: the recording sounds, not the code
+// leaf: otherwise it is a piece of the library, see fetchLeaf()
 const file = $('#file');
-let mine = null,
+let leaf = null,
+  mine = null,
   shown = null,
   source = null,
   analyser = null,
@@ -1148,15 +1219,30 @@ let mine = null,
   liveE = 0,
   own = false,
   original = true;
-const seenNow = (e) => !!e?.getClientRects().length;
+const seenNow = (e) => !!e?.getClientRects().length,
+  finder = createFinder({ choose: (piece) => fetchLeaf(piece), moved: () => findRoom() });
 
-// from one step to the next. All steps but the first are one step in the browser's history: Back leads to the beginning
-function go(where) {
+// From one step to the next. In the browser's history the beginning is one entry, every piece of the library has one of
+// its own with its address, and all steps with a song of one's own are one together: Back leads to the beginning, or to
+// the piece before. enter: false when the browser itself has gone there, or somebody came with that address
+const TITLE = document.title,
+  START = location.pathname;
+let homeY = 0,
+  titled = TITLE;
+
+// what stands on the tab of the browser
+function entitle(piece) {
+  const title = piece ? tabTitle(piece) : TITLE;
+  if (title !== titled) document.title = titled = title;
+}
+
+function go(where, enter = true) {
+  const from = mode;
   if (mode !== where) {
-    const from = mode;
     news.clear();
     unmark();
     mode = where;
+    if (from === 'home') homeY = scrollY;
     bench.dataset.step = where;
     $$('[data-on]', bench).forEach((e) => {
       e.hidden = !e.dataset.on.split(' ').includes(where);
@@ -1168,12 +1254,21 @@ function go(where) {
     }
     try {
       sessionStorage.setItem('restrudel.step', where === 'play' && !own ? 'home' : where);
-      if (from === 'home') history.pushState('tool', '');
     } catch {}
   }
-  $('#oops').hidden = $('#nothing').hidden = $('#forgotten').hidden = true;
+  const it = where === 'play' && !own ? leaf : null,
+    address = it ? addressOf(it.id, START) : START;
+  if (enter && where !== 'home' && (from === 'home' || pieceIn(location.search) !== (it?.id ?? null)))
+    try {
+      // deep: so many steps back is the beginning, 0 when there is none, see home()
+      const { deep = 0 } = history.state ?? {};
+      history.pushState({ deep: from === 'home' ? 1 : deep && deep + 1 }, '', address);
+    } catch {}
+  entitle(it?.piece);
+  for (const word of ['#oops', '#gone', '#nothing', '#forgotten']) $(word).hidden = true;
   returns = false;
   heed();
+  finder.look();
   findRoom();
   dirty = 3;
   const f = document.activeElement;
@@ -1184,24 +1279,33 @@ function go(where) {
 function home() {
   full = false;
   stop();
+  const came = mode !== 'home';
   go('home');
+  if (!came) return;
   try {
-    if (history.state === 'tool') history.back();
+    const { deep = 0 } = history.state ?? {};
+    if (deep) history.go(-deep);
+    else if (pieceIn(location.search) !== null) history.pushState(null, '', START);
   } catch {}
+  scrollTo(0, homeY);
 }
 
 addEventListener('popstate', () => {
-  if (mode !== 'home') {
+  const id = pieceIn(location.search);
+  if (id !== null) {
+    if (mode !== 'play' || own || leaf.id !== id) fetchLeaf(id, { enter: false });
+  } else if (mode !== 'home') {
     full = false;
     stop();
     go('home');
+    scrollTo(0, homeY);
   }
 });
 $$('[data-home]').forEach((b) => b.addEventListener('click', home));
 $$('[data-tool], #open').forEach((b) =>
   b.addEventListener('click', () => {
     jump(0);
-    quietly(mode === 'home' ? $('.own') : $('#title'));
+    quietly($(mode === 'home' ? '.hello h1' : '#title'));
   }),
 );
 // one step back, and the marked part is still marked
@@ -1213,26 +1317,135 @@ $('#halt').addEventListener('click', () => {
   stop();
   go('pick');
 });
-// one tap on an example: its drawing, its music and its code. The second tap stops it
 const mods = { fast: false, back: false, synth: false },
   tidy = () => {
     for (const k in mods) mods[k] = false;
     own = false;
   };
 
-function choose(id, b) {
-  if (b?.classList.contains('live')) return stop();
+// A piece of the library is chosen: somebody has tapped its row or its small figure, or came with its address. There is
+// nothing to wait for: its figure begins to grow from the numbers of the index, and when the notes are here, a moment
+// later, the code writes itself. id: a number, or the name of one that is written by hand. piece: what the index
+// knows of it. score: its notes. plays: Play was pressed before they were here
+const handmade = (id) => ({ id, piece: HAND[id], score: SONGS[id], plays: false });
+
+async function fetchLeaf(which, { enter = true, plays = false } = {}) {
+  const id = which?.id ?? which,
+    it = HAND[id] ? handmade(id) : { id, piece: which?.id ? which : null, score: null, plays: false },
+    here = () => leaf === it && !own && mode === 'play';
+  // who listens goes on listening
+  it.plays = plays || (enter && mode === 'play' && busy());
+  if (it.plays) player.ready();
   if (!inTool()) jump(0);
-  starter = b ?? starter;
+  full = false;
   stop();
   tidy();
-  edit(id);
-  go('play');
-  start(shown);
+  leaf = it;
+  layLeaf();
+  go('play', enter);
+  scrollTo(0, 0);
+  starter = $$('[data-play]').find(seenNow) ?? starter;
+  begins();
+  try {
+    const { library } = await finder.load();
+    if (!it.piece) {
+      it.piece = await library.about(id);
+      if (!here()) return;
+      if (!it.piece) return nowhere();
+      layLeaf();
+      entitle(it.piece);
+    }
+    if (!it.score) {
+      const score = await library.open(id);
+      if (!score) throw new Error(`there are no notes for ${id}`);
+      it.score = { ...score, id: nameOf(id) };
+      if (!here()) return;
+      layLeaf();
+      begins();
+    }
+    // the others need the index, and that has time
+    await finder.more(id);
+  } catch (error) {
+    console.warn(error);
+    if (!here()) return;
+    if (it.score) $('.likes').hidden = true;
+    else {
+      it.plays = false;
+      it.lost = true;
+      stop();
+      return layLeaf();
+    }
+  }
+  if (here()) findRoom();
 }
 
-$$('[data-piece]').forEach((b) => b.addEventListener('click', () => choose(b.dataset.piece, b)));
-$$('[data-code]').forEach((b) => b.addEventListener('click', () => choose(b.dataset.code)));
+// an address that leads to nothing: the beginning, and a word about it
+function nowhere() {
+  try {
+    history.replaceState(null, '', START);
+  } catch {}
+  leaf = handmade('elise');
+  edit();
+  go('home');
+  $('#gone').hidden = false;
+  findRoom();
+}
+
+// as much of it on the workbench as is known by now
+function layLeaf() {
+  const { id, piece, score, lost } = leaf,
+    before = inBloom;
+  bench.classList.toggle('coming', !score);
+  bench.classList.toggle('lost', !!lost);
+  $('#comes').hidden = !!score || !!lost;
+  $('#lost').hidden = !lost;
+  for (const box of [$('#mods'), $('.tools')]) box.inert = !score;
+  if (score) edit();
+  else {
+    const it = {
+      id: nameOf(id),
+      title: piece?.title ?? '',
+      by: piece?.by ?? '',
+      look: piece && sketched(piece),
+      code: '',
+      spots: [],
+      list: [],
+    };
+    put(it, it, piece ? `${piece.by}, ${years(piece)}` : '');
+  }
+  // the figure from the index and the one from the notes are the same: it goes on growing
+  if (before?.id === `sketch${id}` && shown.look) inBloom = shown.look;
+  else if (bloom > 0.02 && before !== shown.look) swap = true;
+  findRoom();
+}
+
+// the notes are here: the code writes itself, and whoever has asked for it hears it
+function begins() {
+  if (!leaf.score) return;
+  writeItself();
+  if (leaf.plays) start(shown);
+  leaf.plays = false;
+}
+
+// the drawing of a piece whose notes are not here yet. The index has its figure and its colours; how many lines the
+// pencil draws is nearly always this
+function sketched({ id, figure }) {
+  const { kind, p, q, e, d, hues } = figure,
+    a = measure({ kind: KIND[kind], p, q: [...q], e: [...e], d: [...d] });
+  return {
+    id: `sketch${id}`,
+    a,
+    hues,
+    wet: (hues[0] + hues[1]) / 2 + 180,
+    lines: [p * Math.max(3, Math.round(56 / p)), 13],
+  };
+}
+
+// if a part of the page itself is missing, only a new start helps: the address knows the piece
+const retry = (plays) =>
+  finder.loaded ? fetchLeaf(leaf.piece ?? leaf.id, { enter: false, plays }) : location.reload();
+$('#retry').addEventListener('click', () => retry(false));
+$$('[data-code]').forEach((b) => b.addEventListener('click', () => fetchLeaf(b.dataset.code, { plays: true })));
 $('#full').addEventListener('click', () => {
   full = true;
   starter = $('#full');
@@ -1249,7 +1462,8 @@ function put(s, code, line) {
     rollTo = null;
     pre.scrollTop = 0;
   }
-  $('#title').textContent = $('#whatcode').textContent = s.title;
+  $('#title').textContent = own ? s.title : together(s.title);
+  $('#whatcode').textContent = own ? s.title : shortName(s.title);
   $('#title').style.setProperty('--n', s.title.length);
   meter.textContent = line;
   dye(s);
@@ -1258,6 +1472,11 @@ function put(s, code, line) {
   $$('[data-own]').forEach((e) => {
     e.hidden = !own;
   });
+  $$('[data-leaf]').forEach((e) => {
+    e.hidden = own;
+  });
+  $('[data-home]').textContent = own ? 'New song' : 'Find another';
+  if (!own) credit();
   $('#mods').hidden = own && !!pen;
   slips.show(converter.getState());
   $$('[data-mod]').forEach((b) => b.setAttribute('aria-pressed', mods[b.dataset.mod]));
@@ -1266,9 +1485,26 @@ function put(s, code, line) {
   stand();
 }
 
-function edit(id) {
-  const s = song(id, { ...mods, rounds: 13 });
-  put(s, s, s.by);
+function edit() {
+  const { id, piece, score } = leaf,
+    s = song(HAND[id] ? id : score, { ...mods, rounds: HAND[id] ? 13 : score.rounds });
+  put(s, s, `${piece.by}, ${years(piece)}`);
+}
+
+// who has written down the notes, and where the original is
+function credit() {
+  const { id, score } = leaf,
+    source = HAND[id]?.source ?? score?.source,
+    link = Object.assign(document.createElement('a'), {
+      href: source ?? '',
+      target: '_blank',
+      rel: 'noreferrer',
+      textContent: HAND[id] ? 'Written by hand' : 'Notes typed by volunteers',
+    });
+  $('#credit').replaceChildren(
+    source ? link : link.textContent,
+    HAND[id] ? ' from a free score of the Mutopia Project' : ', from PDMX, CC BY 4.0',
+  );
 }
 
 const which = () =>
@@ -2138,9 +2374,10 @@ $('#forget').addEventListener('click', async () => {
   const gone = converter.forget(true);
   if (here) {
     stop();
-    own = false;
+    tidy();
     if (mode !== 'home') home();
-    edit('elise');
+    leaf = handmade('elise');
+    edit();
   }
   mine = null;
   heed();
@@ -2463,11 +2700,12 @@ new ResizeObserver(() => {
 // the music
 $$('[data-mod]').forEach((b) =>
   b.addEventListener('click', () => {
+    if (!own && !leaf.score) return;
     const beat = player.piece ? player.time / player.piece.sec : 0;
     mods[b.dataset.mod] = !mods[b.dataset.mod];
     original = false;
     if (own) bring();
-    else edit(shown.id);
+    else edit();
     go('play');
     starter = $$('[data-play]').find(seenNow);
     stop();
@@ -2714,14 +2952,22 @@ $$('a[href^="#"]').forEach((l) =>
 );
 if (converter.about) $('#about').textContent = converter.about;
 history.scrollRestoration = 'manual';
-try {
-  if (history.state) history.replaceState(null, '');
-} catch {}
-edit('elise');
+leaf = handmade('elise');
+edit();
 resize(true);
 converter.subscribe(heed);
 converter.open();
 heed();
+{
+  const id = pieceIn(location.search);
+  if (id !== null) fetchLeaf(id, { enter: false });
+  else
+    try {
+      if (history.state) history.replaceState(null, '');
+    } catch {}
+  root.classList.remove('opens');
+}
+finder.begin();
 requestAnimationFrame((t) => {
   prev = t;
   frame(t);
@@ -2738,7 +2984,7 @@ window.sketch = {
   dance,
   golden,
   kept,
-  choose,
+  choose: (id) => fetchLeaf(id, { plays: true }),
   go,
   home,
   jump,
@@ -2816,11 +3062,7 @@ window.sketch = {
   get busy() {
     return busy();
   },
-  goTo: (s) => {
-    const i = Math.floor(s),
-      f = s - i;
-    scrollTo(0, at[i] + (f ? f * (at[i + 1] - at[i]) : 0));
-  },
+  goTo: (s) => scrollTo(0, s ? yOf(s) : 0),
   fix(n) {
     level = n;
     speed.done = 'fixed';

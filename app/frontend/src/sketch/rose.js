@@ -447,15 +447,16 @@ out vec4 o;
 uniform sampler2D uTex, uSmear, uWash, uGrain;
 uniform vec3 uPaper, uLead, uInk, uWet, uBlue, uPigments[16];
 uniform vec2 uScale, uStep;
-uniform float uDim, uEdge, uPxl;
+uniform float uDim, uEdge, uPxl, uShift;
 uniform vec4 uRoom;
 uniform vec3 uTape;
 uniform vec3 uDesk;
 uniform sampler2D uDepth;
 
 void main() {
-  vec4 g = texture(uGrain, gl_FragCoord.xy * uScale), g2 = texture(uGrain, gl_FragCoord.xy * uScale * .137 + .37),
-      g3 = texture(uGrain, gl_FragCoord.yx * uScale * .061 + .71);
+  vec2 gp = gl_FragCoord.xy - vec2(0., uShift); // a place on the paper, also when the paper is scrolled
+  vec4 g = texture(uGrain, gp * uScale), g2 = texture(uGrain, gp * uScale * .137 + .37),
+      g3 = texture(uGrain, gp.yx * uScale * .061 + .71);
   float tooth = g.r, cloud = g2.g;
   vec3 c = uPaper * (1. - .035 * (tooth - .5) - .05 * (cloud - .5)
       - .10 * smoothstep(.35, 1.25, length((v - vec2(.42, .60)) * vec2(1., .9))));
@@ -489,7 +490,7 @@ void main() {
     vec2 q = hp - (i == 0 ? vec2(.71, -.05) : i == 1 ? vec2(-.80, .33) : vec2(.34, -.87)) * uRoom.zw;
     float w = i == 1 ? 1.1 : .45;
     q = vec2(q.x * cos(w) + q.y * sin(w), q.y * cos(w) - q.x * sin(w)) / (i == 0 ? vec2(46., 17.) : vec2(34., 13.));
-    rub += exp(-dot(q, q)) * smoothstep(.25, .75, g3.g * .5 + .5 * texture(uGrain, gl_FragCoord.xy * uScale * .4).g);
+    rub += exp(-dot(q, q)) * smoothstep(.25, .75, g3.g * .5 + .5 * texture(uGrain, gp * uScale * .4).g);
   }
   c = mix(c, uLead, .15 * rub * mix(.5, 1.3, tooth) * step(1., uRoom.z)); // where a hand rested on the graphite
   float blue = smoothstep(.0, 1.5, l.a * 1.6 - .60 * tooth + .08);
@@ -1018,6 +1019,7 @@ export function createFlower(canvas, { points = 121393 } = {}) {
       gl.uniform1f(final.u.uDim, s.dim ?? 1);
       gl.uniform1f(final.u.uEdge, s.edge ?? 0.8);
       gl.uniform1f(final.u.uPxl, dpr);
+      gl.uniform1f(final.u.uShift, s.shift ?? 0);
       gl.uniform4f(final.u.uRoom, ...(s.room ?? [0, 0, 0, 0]));
       gl.uniform3f(final.u.uTape, ...(s.tape ?? [34, 3, 9]));
       for (const [k, x] of Object.entries({
