@@ -246,8 +246,11 @@ describe('the works that are written by hand', () => {
       assert.ok(source.startsWith('https://www.mutopiaproject.org/'));
       const twin = await library(fromDisk).about(of);
       assert.deepEqual([twin?.title, twin?.by, twin?.born, twin?.died], [title, by, born, died]);
-      const { a, hues } = look(SONGS[id]);
-      assert.deepEqual(piece.figure, { kind: a.name, p: a.p, q: a.q, e: a.e, d: a.d, hues });
+      // when the rules in look.js change, these are the numbers for hand.js
+      const { a, hues } = look(SONGS[id]),
+        short = (list: number[]) => list.map((x) => +x.toFixed(4) + 0);
+      const own = { kind: a.name, p: a.p, q: short(a.q), e: short(a.e), d: short(a.d), hues: short(hues) };
+      assert.deepEqual(piece.figure, own, `${id}: ${JSON.stringify(own)}`);
     }
   });
 

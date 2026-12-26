@@ -91,7 +91,7 @@ and everything else works.
 | `lead.ts` | which tones are the melody |
 | `score.ts` | the converter's result as a song this page can draw and follow |
 | `library.ts` | finds one of the free scores in `../../public/library/`, opens it, and says what is like it |
-| `hand.js` | the four works that are there twice, as a score of the library and in `examples.js` |
+| `hand.js` | the four works that are there twice, as a score of the library and in `examples.js`, with the numbers of their figures |
 | `pieces.js` | the library as the page uses it: `library.ts`, and of these four works the one by hand first |
 | `address.ts` | the address of a piece, and what stands on the tab of the browser |
 | `words.ts` | names as short as people say them ("Winter Wind Étude"), and how many pieces fit |

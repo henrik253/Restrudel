@@ -1,22 +1,10 @@
 // pieces.js: the library as the page uses it. It is library.ts, and in the four works that are written by hand
 // (hand.js) that version stands first.
 import { HAND } from './hand.js';
-import { SONGS } from './examples.js';
-import { look } from './look.js';
 import { library } from './library.ts';
 
-const twins = new Map(Object.values(HAND).map((piece) => [piece.of, piece.id]));
-const drawn = new Map();
-
-/** The numbers of its own drawing, in the form of the index. */
-function figureOf(id) {
-  if (!drawn.has(id)) {
-    const { a, hues } = look(SONGS[id]);
-    drawn.set(id, { kind: a.name, p: a.p, q: a.q, e: a.e, d: a.d, hues });
-  }
-  return drawn.get(id);
-}
-const byHand = (id, twin) => ({ ...twin, ...HAND[id], figure: figureOf(id) }),
+const twins = new Map(Object.values(HAND).map((piece) => [piece.of, piece.id])),
+  byHand = (id, twin) => ({ ...twin, ...HAND[id] }),
   better = (piece) => (twins.has(piece.id) ? byHand(twins.get(piece.id), piece) : piece);
 
 export function pieces(shelf = library()) {
