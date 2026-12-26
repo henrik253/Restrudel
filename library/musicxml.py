@@ -86,6 +86,7 @@ class Bar:
 class Piece:
     title: str = ""
     credits: dict[str, list[str]] = field(default_factory=dict)
+    rights: list[str] = field(default_factory=list)  # what the file itself says about them
     staves: list[Staff] = field(default_factory=list)
     bars: list[Bar] = field(default_factory=list)
     notes: list[Note] = field(default_factory=list)
@@ -148,6 +149,7 @@ def understand(root: ET.Element) -> Piece:
         text = " ".join(" ".join(w.itertext()) for w in credit.findall("credit-words"))
         if text.strip():
             piece.credits.setdefault(kind, []).append(re.sub(r"\s+", " ", text).strip())
+    piece.rights = [re.sub(r"\s+", " ", e.text).strip() for e in root.iter("rights") if e.text]
 
     heads = {p.get("id"): p for p in root.iter("score-part")}
     by_voice = any("MuseScore" in (x.text or "") for x in root.iter("software"))

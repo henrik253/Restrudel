@@ -39,6 +39,21 @@ test('titles: a flat of which only one byte is left, and texts that are lost', (
   assert.match(titleOf(row('BWV 1007', 'Johann Sebastian Bach', { work: 'Cello Suite No.1 BWV 1007' })), /^Cello Suite No\. 1/);
 });
 
+test('titles: the words come first and the number of the catalogue after them', () => {
+  const bach = 'Johann Sebastian Bach';
+  for (const [from, to] of [
+    ['BWV 855: The Well-tempered Clavier Book I - X (A = 415 Hz) - Harpsichord sound', 'Prelude and Fugue in E minor, BWV 855 (Well-Tempered Clavier, Book 1)'],
+    ['BWV 886 The Well-Tempered Clavier Part II Praeludium XVII', 'Prelude in A-flat major, BWV 886 (Well-Tempered Clavier, Book 2)'],
+    ['BWV 812 French Suite I Menuet I & II', 'French Suite No. 1 in D minor, BWV 812: Menuet I & II'],
+    ['BWV 779: Invention VIII', 'Invention No. 8 in F major, BWV 779'],
+    ['BWV 988 Goldberg Variations: Variation IV', 'Goldberg Variations, BWV 988: Variation IV'],
+    ['BWV 1047 Brandenburg Concerto II in F major', 'Brandenburg Concerto No. 2 in F major, BWV 1047'],
+    ['BWV 593 - Organ Concerto in A Minor', 'Organ Concerto in A Minor, BWV 593'],
+    ['Aria from BWV 1068', 'Aria from BWV 1068'],
+  ])
+    assert.equal(clean(from, bach), to);
+});
+
 test('numbers of catalogues', () => {
   assert.deepEqual(catalogue('Nocturnes Op.9 No.2'), { name: 'op', number: '9', part: '2' });
   assert.deepEqual(catalogue('Toccata', 'BWV 565'), { name: 'bwv', number: '565', part: '' });

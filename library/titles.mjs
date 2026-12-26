@@ -18,7 +18,7 @@ export const plain = (text) =>
 // ---------------------------------------------------------------- letters
 
 // Letters that are left when a text in another alphabet was stored with the wrong code. Nobody can read them again.
-const LOST = /[\u0080-\u009f\u00ad]|Ð|Ñ|Ã|Â|Å(?![a-zå])|â€|\ufffd|[^\s]*[æçéèäåã][¸·°»¼½¾¹²³´µ¶¢£¤¥¦§©«¬®¯][^\s]*/u;
+const LOST = /[\u0080-\u009f\u00ad]|Ð|Ñ|Ã|Â|Å(?![a-zå])|(?<=\p{Ll})Ä|â€|\ufffd|[^\s]*[æçéèäåã][¸·°»¼½¾¹²³´µ¶¢£¤¥¦§©«¬®¯][^\s]*/u;
 const lost = (text) => LOST.test(text);
 
 const SPELL = [
@@ -33,6 +33,13 @@ const SPELL = [
     /\b([A-G])â(?= (major|minor)\b)/gi,
     (_, tone, mode) => `${tone}-${(/minor/i.test(mode) ? 'CDFG' : 'CF').includes(tone) ? 'sharp' : 'flat'}`,
   ],
+  // an accent of its own behind the letter, of which only the first byte is left: "GenevieÌve"
+  [/aÌ/g, 'à'],
+  [/eÌ(?=[vrnm]e\b)/g, 'è'],
+  [/eÌ/g, 'é'],
+  // how two people number their scores: a whole opera, and the tunes of old handwritten books ("Waltz. CJF.019")
+  [/^DA2017 0*(\d+[a-z]?) (?:- )?/, 'Dido and Aeneas, No. $1: '],
+  [/\.?\s[A-Z]{2,4}\d?[./]\d[\d.]*$/, ''],
   // accents as they are typed in TeX
   [/\\'e/g, 'é'],
   [/\\'E/g, 'É'],
@@ -80,7 +87,8 @@ function cut(text, pattern, by = ' ') {
 const WORKSHOP = [
   /\{(?!from)[^}]*\}/gi,
   /\[[^\]]*(?:production|unfinished|score|complete)[^\]]*\]/gi,
-  /\((?:wip|unfinished|incomplete|complete|abandoned|work(?:ing)? in progress|draft|preview|fixed|updated?|revised|corrected|contest submission|full|original)\)/gi,
+  /\((?:wip|unfinished|incomplete|complete|abandoned|work(?:ing)? in progress|draft|preview|fixed|updated?|revised|corrected|finished|contest submission|full|original|real audio|change audio source)!*\)/gi,
+  /[-(\s]*\b(?:cello|violin|flute|harp|lute|h\w*si\w*ord) sound\b\)?/gi,
   /\bwip\b/gi,
   /[([]?\bA\s*=\s*4\d\d(?:\s*hz)?\s*[)\]]?/gi,
   /[-+(]*\s*\b(?:with |and )?(?:tablature|tabs?)\b\s*\)?/gi,
@@ -105,14 +113,14 @@ const NUMBERS = [
   // "BWV123 05" and "HWV56N08" are parts of a work
   [
     /\b(bwv|hwv|rv|wwv|buxwv|fbwv|swv|woo|wab)\.?:?\s*(anh\.?\s*)?(\d+[a-z]?(?:\/\d+)?)(?:\s?n0*(\d+)[a-z]?|\s0(\d))?(?!\d)/gi,
-    (_, sign, extra, number, a, b) => `${SIGNS[sign.toLowerCase()]} ${extra ? 'Anh. ' : ''}${number}${a || b ? `, No. ${a || b}` : ''}`,
+    (_, sign, extra, number, a, b) => `${SIGNS[sign.toLowerCase()]} ${extra ? 'Anh. ' : ''}${number.replace(/^0+/, '')}${a || b ? `, No. ${a || b}` : ''}`,
   ],
   [/\b(BWV \d+[a-z]?)\s+anh\b\.?/gi, (_, x) => x.replace('BWV', 'BWV Anh.')],
   [/\btwv\.?\s*(\d+(?::\w+)?)/gi, 'TWV $1'],
   [/\bhob\.?\s*([\dIVX]+[a-z]?(?:[:/]\d+[a-z]?)*)/gi, 'Hob. $1'],
   [/\bk(?:v|v\.|\.)?\s*(\d{1,3}[a-z]?)\b(?!\w)/gi, 'K. $1'],
   // "Symphony No. 9. Mvt.1." is one title and not three sentences
-  [/\b(mvt|mov|var|act|vol|pt)\.?\s*(?=[\dIVX]+\b)/gi, (_, x) => `${x[0].toUpperCase()}${x.slice(1).toLowerCase()}${x.length < 4 && !/act/i.test(x) ? '.' : ''} `],
+  [/\b(mvt|mov|var|act|vol|pt)\.?\s*(?=[\dIVX]+(?![\p{L}\d]))/giu, (_, x) => `${x[0].toUpperCase()}${x.slice(1).toLowerCase()}${x.length < 4 && !/act/i.test(x) ? '.' : ''} `],
   [/([\p{L}\d])\.(?=\p{Lu}\p{Ll}{2,})/gu, '$1. '],
   [/\.\s+(?=(?:BWV|WWV|BuxWV|HWV|RV|Op\.|K\.|Mvt\.)\s*\d)/g, ', '],
 ];
@@ -150,6 +158,7 @@ const FIRST = [
   'Orlando Orlandus Roland',
   'Amadeus Amade',
   'Sebastian Sebastien',
+  'Anatoly Anatoliy Anatol',
 ].map((l) => l.split(' '));
 // first names that are not in the table
 const MORE = { 'Joseph Haydn': 'Franz', 'Michael Haydn': 'Johann', 'Niels W. Gade': 'Wilhelm', 'Joseph Barnby': 'Sir', 'Hubert Parry': 'Sir C.' };
@@ -169,7 +178,8 @@ const LAST = {
   Lasso: 'Lass(?:o|us)',
   Kohler: 'Ko(?:e|)hler',
   Burgmuller: 'Burgmue?ller',
-  Praetorius: 'Pr(?:ae|e|a)torius',
+  Praetorius: 'Pr(?:ae|e|a|æ)torius',
+  Bortniansky: 'Bortn[iy]?j?ansk[iyj]+',
 };
 const names = new Map();
 /** Patterns for the name of a composer: { last, first (at least one first name or its letter), full (first and last) }. */
@@ -198,6 +208,7 @@ const YEARS = '(?:\\s*[([]?\\s*\\d{4}\\s*-+\\s*\\d{4}\\s*[)\\]]?)?',
   WRITTEN = '(?:(?:composed |written |music )?(?:by|von|di|de|par|por|af|of)[\\s:]+)';
 
 function withoutName(t, composer) {
+  if (/Carolan/.test(composer)) return t.replace(/^(?:Turlough )?(?:O'\s?)?Carolan\s*-\s*/, ''); // "Carolan's Dream" keeps him
   const { last, first, full, named } = namesOf(composer),
     without = (t, source, flags = 'giu') => {
       const now = cut(t, new RegExp(source, flags));
@@ -232,7 +243,7 @@ function tidy(t) {
   for (let i = 0; i < 3; i++)
     t = t
       .replace(/\(\s*[-,;:.+]*\s*\)|\[\s*\]|"\s*"/g, ' ')
-      .replace(/\(\s+/g, '(')
+      .replace(/\(\s*[-,;:.\s]+/g, '(')
       .replace(/\s+([),.;:])/g, '$1')
       .replace(/\b(for|by|and|arr\.?|von|mit)(?=\s*(?:$|\)|-\s))/gi, ' ') // what was after it has gone
       .replace(/^[\s\-,:;./|)&]+|[\s\-,:;/|(&]+$/g, '')
@@ -246,6 +257,36 @@ function tidy(t) {
   t = [...t].filter((c) => (c === '(' ? ++open : c === ')' ? open-- > 0 || ((open = 0), false) : true)).join('');
   if (open > 0) t = t.replace(/\s*\(([^()]*)$/, (_, x) => (x.length > 3 ? ` (${x})` : ''));
   return t.replace(/(?<!\b(?:op|no|mvt|etc|jr|st|min|maj|mov|\p{L}))\.$/iu, '').trim();
+}
+
+// Sets by Bach that some people name by the catalogue alone, "BWV 855: The Well-tempered Clavier Book I - X": the first
+// number of the set, what one of its pieces is called, and the keys, capital letters for major
+const SETS = [
+  [772, 'Invention', 'C c D d Eb E e F f G g A a Bb b'],
+  [787, 'Sinfonia', 'C c D d Eb E e F f G g A a Bb b'],
+  [806, 'English Suite', 'A a g F e d'],
+  [812, 'French Suite', 'd c b Eb G E'],
+  [825, 'Partita', 'Bb c a D G e'],
+  [846, 'Book 1', 'C c C# c# D d Eb eb E e F f F# f# G g Ab g# A a Bb bb B b'],
+  [870, 'Book 2', 'C c C# c# D d Eb d# E e F f F# f# G g Ab g# A a Bb bb B b'],
+];
+const ROMAN = 'I II III IV V VI VII VIII IX X XI XII XIII XIV XV'.split(' ');
+const keyOf = (k) => `${k[0].toUpperCase()}${{ b: '-flat', '#': '-sharp' }[k[1]] ?? ''} ${k[0] < 'a' ? 'major' : 'minor'}`;
+
+/** "BWV 815 French Suite IV Gigue" becomes "French Suite No. 4 in E-flat major, BWV 815: Gigue". */
+function numberLast(t) {
+  const [, sign, n, rest] = t.match(/^((?:BWV|HWV|RV) (\d+)[a-z]?)[\s:.,-]+(?=\p{L}{3})(.+)$/u) ?? [];
+  if (!sign) return t;
+  const [first, name, keys] = (/BWV/.test(sign) && SETS.find(([from, , all]) => n >= from && n < from + all.split(' ').length)) || [],
+    m = name && rest.match(/^(?:the )?(?:well.tempered clavier(?: book| part)? I{1,2}|english suites?|french suite|partita|invention|sinfonia)[-\s]*(praeludium |fuga )?[IVX]+(?![\p{L}\d])[-\s]*(.*)$/iu);
+  if (m) {
+    const key = keyOf(keys.split(' ')[n - first]),
+      what = /Book/.test(name) ? (/prae/i.test(m[1]) ? 'Prelude' : /fuga/i.test(m[1]) ? 'Fugue' : 'Prelude and Fugue') : `${name} No. ${n - first + 1}`;
+    return `${what} in ${key}, ${sign}${/Book/.test(name) ? ` (Well-Tempered Clavier, ${name})` : ''}${m[2] ? `: ${m[2]}` : ''}`;
+  }
+  const work = rest.match(/^(goldberg variations|musical offering|the art of fugue|magnificat in e-flat major)[-:\s]+(?:\d+ |[A-D] (?=\p{Lu}))?(.+)$/iu);
+  if (work) return `${work[1]}, ${sign}: ${work[2]}`;
+  return rest.replace(/\b(Con\w+|Suite) ([IVX]+)\b/g, (_, a, b) => `${/^Con/.test(a) ? 'Concerto' : a} No. ${ROMAN.indexOf(b) + 1}`).replace(/(?= - )|$/, `, ${sign}`);
 }
 
 const LONG = 90; // signs
@@ -278,8 +319,10 @@ export function clean(title, composer) {
     t = t.replace(/(?<![\p{L}\d])\p{Lu}{4,}(?![\p{L}\d])/gu, (w) => (/^([SATB]+|\p{Lu}+WV|[IVXLC]+)$/u.test(w) ? w : w[0] + w.slice(1).toLowerCase()));
   t = t
     .replace(/ - (?=(?:Op|BWV|K|RV|HWV|WWV|BuxWV|WoO|TWV|D|S|Hob)\.? \d)/g, ', ')
-    .replace(/(?<!^\p{L}+|[,;:(])\s+(?=(?:BWV|RV|HWV|WWV|BuxWV|K\.|D\.|S\.|WoO|TWV) (?:Anh\. )?\d)/gu, ', ')
-    .replace(/^((?:BWV|RV|HWV|WWV|BuxWV|WoO|TWV) (?:Anh\. )?\d+[a-z]?(?:\/\d+)?)\.\s+/, '$1, ');
+    .replace(/(?<!^\p{L}+|[,;:(]|\b(?:from|of|aus))\s+(?=(?:BWV|RV|HWV|WWV|BuxWV|K\.|D\.|S\.|WoO|TWV) (?:Anh\. )?\d)/gu, ', ')
+    .replace(/^((?:BWV|RV|HWV|WWV|BuxWV|WoO|TWV) (?:Anh\. )?\d+[a-z]?(?:\/\d+)?)\.\s+/, '$1, ')
+    .replace(/\.,/g, ',');
+  t = numberLast(t);
   if (t.length > LONG) {
     const short = t.slice(0, LONG).replace(/[\s,;:(-]*[^\s]*$/, '');
     t = `${short}${short.split('(').length > short.split(')').length ? '…)' : '…'}`;

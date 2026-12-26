@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 import musicxml  # noqa: E402
 import openings  # noqa: E402
+from read import CHOIRS, claimed  # noqa: E402
 
 
 def note(name: str, long: int, voice: int = 1, more: str = "") -> str:
@@ -200,6 +201,32 @@ class Choosing(unittest.TestCase):
         three = "".join(note("C5", 2) for _ in range(3))
         o = openings.opening(read(("Flute", 74, [tempo_text("", 72) + three] + [three] * 9), meter="3/8"))
         self.assertEqual((o["beat"], o["bpm"]), (1.5, 72))
+
+
+class Rights(unittest.TestCase):
+    """Marked as free by the person who uploaded it, but the score or its description says something else."""
+
+    def says(self, printed: str = "", text: str = "", user: int = 1) -> str:
+        piece = musicxml.understand(ET.fromstring(
+            f"<score-partwise><identification><rights>{printed}</rights></identification><credit><credit-words>Minuet"
+            f"</credit-words></credit><part-list/></score-partwise>"))
+        return claimed(piece, user, text)
+
+    def test_a_claim_in_the_score(self):
+        for claim in ("© 2012", "All Rights Reserved", "Please don't copy", "© 2000 by the Choral Public Domain Library"):
+            self.assertEqual(self.says(claim), "somebody claims rights in it", claim)
+        for fine in ("", "Public Domain", "No copyright. Transcribed from a print of 1621", "MuseScore 2013"):
+            self.assertEqual(self.says(fine), "", fine)
+
+    def test_another_licence_in_the_description(self):
+        self.assertTrue(self.says(text="From a tunebook, Creative Commons cc by-nc-sa licenced."))
+        self.assertTrue(self.says(text="Reproduced under the terms of the Choral Public Domain Library (CPDL) License"))
+        for fine in ("Released under Creative Commons Zero", "Copyright: Public Domain", "removed because of copyright, by mistake"):
+            self.assertEqual(self.says(text=fine), "", fine)
+
+    def test_the_account_with_editions_of_a_choir_library(self):
+        self.assertTrue(self.says(user=CHOIRS))
+        self.assertEqual(self.says("This edition is released into the public domain", user=CHOIRS), "")
 
 
 class Lines(unittest.TestCase):
