@@ -61,7 +61,10 @@ from heard import heard, sound_name  # noqa: E402
 from programs import DRUM_PITCH, assign_programs, base_sound  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-NODE_TIMEOUT = 180  # seconds per song; corpus snippets can be pathological
+NODE_TIMEOUT = {  # seconds per song
+    "extract_labels.mjs": 180,  # corpus snippets can be pathological
+    "render_offline.mjs": 900,  # 200 distorted supersaws in ten seconds of music take minutes
+}
 
 # ---------------------------------------------------------------- amt/src ---
 def import_amt(amt_src: Path):
@@ -185,7 +188,7 @@ SILENT = 2
 def run_node(script: str, song_js: Path, extra: list) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["node", str(REPO / "data_gen" / script), "--file", str(song_js), *extra],
-        cwd=REPO / "data_gen", capture_output=True, text=True, timeout=NODE_TIMEOUT,
+        cwd=REPO / "data_gen", capture_output=True, text=True, timeout=NODE_TIMEOUT[script],
     )
 
 
@@ -281,11 +284,11 @@ def build_song(song, out_dir: Path, cycles: int, amt, stats):
     np.save(notes_file, {"strudel_id": sid, "program": program_list + ([128] if has_drum else []),
                          "is_drum": [0] * len(program_list) + ([1] if has_drum else []),
                          "duration_sec": duration, "notes": notes},
-            allow_pickle=True, fix_imports=False)
+            allow_pickle=True)
     np.save(note_events_file, {"strudel_id": sid, "program": program_list + ([128] if has_drum else []),
                                "is_drum": [0] * len(program_list) + ([1] if has_drum else []),
                                "duration_sec": duration, "note_events": note_events},
-            allow_pickle=True, fix_imports=False)
+            allow_pickle=True)
     midi_file = d / f"{sid}.mid"
     note_event2midi(note_events, str(midi_file))
 
@@ -406,8 +409,8 @@ def main():
         for i, song in enumerate(songs):
             try:
                 entry = build_song(song, out_dir, args.cycles, amt, stats)
-            except subprocess.TimeoutExpired:
-                stats["failed_render"].append((song["id"], f"node timeout ({NODE_TIMEOUT}s)"))
+            except subprocess.TimeoutExpired as e:
+                stats["failed_render"].append((song["id"], f"node timeout ({e.timeout:.0f}s)"))
                 entry = None
             except Exception as e:  # keep the batch going; log the song
                 stats["failed_eval"].append((song["id"], f"{type(e).__name__}: {e}"))

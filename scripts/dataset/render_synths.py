@@ -360,10 +360,10 @@ def main():
         meta = {"synth_id": midi_id, "program": programs,
                 "is_drum": [0] * len(programs), "duration_sec": label_dur}
         np.save(song_dir / f"{midi_id}_notes.npy", {**meta, "notes": notes},
-                allow_pickle=True, fix_imports=False)
+                allow_pickle=True)
         np.save(song_dir / f"{midi_id}_note_events.npy",
                 {**meta, "note_events": note_events},
-                allow_pickle=True, fix_imports=False)
+                allow_pickle=True)
         (song_dir / "patches.json").write_text(json.dumps(patches, indent=2))
         entries[midi_id] = {
             "synth_id": midi_id, "n_frames": n_frames,
