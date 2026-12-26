@@ -104,8 +104,8 @@ describe('the engine in the sandbox', { skip }, () => {
     const songs = [...file.matchAll(/= `(.*?)`/gs)].map((m) => m[1]).slice(0, 5);
     assert.equal(songs.length, 5);
     for (const song of songs) {
-      const { pattern } = await evalStrudel(song);
-      const events = pattern.queryArc(0, 4).filter((h) => h.hasOnset()).length;
+      const { pattern, cps } = await evalStrudel(song);
+      const events = pattern.queryArc(0, 4, { _cps: cps }).filter((h) => h.hasOnset()).length;
       assert.deepEqual(await validateStrudel(song, { config }), { ok: true, events });
     }
   });

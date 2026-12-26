@@ -1134,8 +1134,13 @@ re-splitting would bake the leak in again).
         three were completely silent before and had been left out.
   - [ ] **Before the next training:** build every song again, and measure the old
         checkpoints on the new test songs.
-  - [ ] The generator asks for names that no bank has (the 8.7 % above). They lose
-        their labels now; better it does not ask.
+  - [x] **The generator asks only for sounds that exist** (branch `real-songs`). In
+        500 sketches of the old one 28.9 % of the events named a sound that strudel.cc
+        does not have (`fm` as a waveform, `emudrumulator_sawtooth`, words from other
+        people's sample folders), 176 a chord as a note, 16 sketches had nothing at
+        all to play, and a voice with `.scale("G4 minor")` lost half of its notes. In
+        500 of the new one all of this is 0, and the drums come from 71 machines
+        instead of 8.
   - [ ] **More real songs.** 60 of the 124 test songs and 174 of the 731 for the
         training do not run in `strudel_eval.mjs`; about 50 in each set only because
         it lacks a function that strudel.cc has (`setCps`, `all`, `samples`, `.piano`,
