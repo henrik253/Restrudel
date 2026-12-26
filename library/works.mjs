@@ -64,10 +64,11 @@ const VERSION = new Set(
 );
 /** "Canon in D major" and "Canon in D (string quartet)" say the same; "Minuet" alone says nothing. */
 function sayings(title, by, number) {
+  if (/Pachelbel/.test(by) && /canon/i.test(title) && !/variation/i.test(title)) return 'canon';
   const short = title.replace(/\([^()]*\)/g, ' ');
   if (said(short).length > 1) title = short;
   const words = plain(title).split(' ').filter((w) => !VERSION.has(w)),
-    own = said(words.join(' ')).length || (/Pachelbel/.test(by) && words.includes('canon'));
+    own = said(words.join(' ')).length;
   return number || own ? [...new Set(words)].sort().join(' ') : '';
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// build.mjs: makes the files that the page loads: app/frontend/public/library/index.json and the notes beside it.
+// build.mjs: makes the files that the page loads: app/frontend/public/library/index.json, tips.json and the notes.
 //
 //     node library/build.mjs WORK [--dry]
 //
@@ -106,7 +106,8 @@ for (const p of pieces) p.named = [plain(p.title), plain(p.work)];
 for (const g of groups.values()) {
   const mine = names.filter((n) => g[0].by.endsWith(n.composer) && g.some((p) => p.named.some((t) => n.words.test(t)))),
     fame = Math.max(0, ...mine.map((n) => +n.fame));
-  for (const p of g) p.liked += FAME * fame;
+  // the most famous ones never stand far behind, however few have seen the scores that are in this collection
+  for (const p of g) p.liked = Math.max(p.liked + FAME * fame, fame === 2 ? 6 + p.liked / 10 : 0);
   // the words by which somebody may look for it and that stand in no title: nicknames, and the name of the whole work
   const known = new Set(g.flatMap((p) => plain(`${p.title} ${p.by}`).split(' '))),
     also = [...mine.map((n) => n.also), ...g.map((p) => p.work)].flatMap((t) => plain(t).split(' '));
@@ -151,9 +152,9 @@ const NOTES = [];
 {
   let list = [],
     size = 0;
-  for (const p of pieces) {
+  for (const [i, p] of pieces.entries()) {
     const { fifths, lines } = p.score,
-      text = JSON.stringify({ user: user.get(p.id) ?? 0, fifths, lines: lines.map((l) => [l.name, l.sound]), notes: packed(p.score) });
+      text = JSON.stringify({ user: user.get(p.id) ?? 0, fifths, lines: lines.map((l) => [l.name, l.sound]), more: more[i], notes: packed(p.score) });
     const now = gzipSync(text).length * 0.8; // together they pack better
     if (list.length && size + now > FILE) {
       NOTES.push(list);
@@ -165,57 +166,85 @@ const NOTES = [];
   }
   if (list.length) NOTES.push(list);
 }
-const list = (f) => [...new Set(pieces.map(f))];
-const composers = list((p) => p.by).sort(),
-  meters = list((p) => p.meter),
-  whom = list((p) => p.whom),
-  kinds = list((p) => p.figure.kind),
-  works = [...new Map(pieces.map((p) => [p.work2, p.also])).values()], // in the order of their numbers
+const { ranges, signs } = figures(pieces.map((p) => p.figure)),
   home = Array(12).fill(0);
-for (const p of pieces) home[p.score.key] = p.figure.hues[0];
-const { ranges, signs } = figures(pieces.map((p) => p.figure));
-const index = {
-  about: 'Made by library/build.mjs from PDMX (zenodo.org/records/15571083), CC BY 4.0. See library/README.md.',
-  composers: composers.map((name) => {
-    const p = pieces.find((x) => x.by === name);
-    return [name, p.born, p.died];
-  }),
-  meters,
-  whom,
-  kinds,
-  files: NOTES.map((l) => l.length),
-  home,
-  ranges,
-  also: works,
-  id: pieces.map((p) => +p.id),
-  title: pieces.map((p) => p.title),
-  by: pieces.map((p) => composers.indexOf(p.by)),
-  work: pieces.map((p) => p.work2),
-  meter: pieces.map((p) => meters.indexOf(p.meter)),
-  bars: pieces.map((p) => p.score.bars),
-  bpm: pieces.map((p) => p.score.bpm),
-  for: pieces.map((p) => whom.indexOf(p.whom)),
-  key: pieces.map((p) => p.score.key + (p.score.minor ? 12 : 0)),
-  rounds: pieces.map((p) => p.score.rounds),
-  liked: pieces.map((p) => Math.round(p.liked * 10)),
-  kind: pieces.map((p) => kinds.indexOf(p.figure.kind)),
-  figure: signs,
-  petals: pieces.map((p) => p.figure.p),
-  hue: pieces.map((p) => Math.round(p.figure.hues[1] - p.figure.hues[0])),
-  more,
+pieces.forEach((p, i) => {
+  home[p.score.key] = p.figure.hues[0];
+  p.signs = signs[i];
+});
+// how else people write a name; what differs in one letter is found anyway (library.ts)
+const SPELLED = {
+  'Pyotr Ilyich Tchaikovsky': 'Peter Tschaikowsky Chaikovski Czajkowski',
+  'Modest Mussorgsky': 'Moussorgski Musorgski',
+  'Nikolai Rimsky-Korsakov': 'Rimski Korsakow Korsakoff',
+  'Frédéric Chopin': 'Szopen Schopin',
+  'Johann Pachelbel': 'Pachabel Pachebel Packelbel',
+  'Antonín Dvořák': 'Dvorschak Dworzak',
+  'Franz Liszt': 'List Ferenc',
+  'Mykola Leontovych': 'Leontowitsch',
+  'Alexander Scriabin': 'Skrjabin',
+  'Mikhail Glinka': 'Michail',
+  'Claude Joseph Rouget de Lisle': 'National anthem',
+  'Johann Strauss II': 'Jr junior Sohn',
 };
+/** What the page knows of these pieces before it has their notes. Read by app/frontend/src/sketch/library.ts. */
+function columns(some) {
+  const list = (f) => [...new Set(some.map(f))],
+    composers = list((p) => p.by).sort(),
+    meters = list((p) => p.meter),
+    whom = list((p) => p.whom),
+    kinds = list((p) => p.figure.kind);
+  return {
+    composers: composers.map((name) => {
+      const p = some.find((x) => x.by === name);
+      return [name, p.born, p.died, ...(SPELLED[name] ? [SPELLED[name]] : [])];
+    }),
+    meters,
+    whom,
+    kinds,
+    home,
+    ranges,
+    id: some.map((p) => +p.id),
+    title: some.map((p) => p.title),
+    by: some.map((p) => composers.indexOf(p.by)),
+    work: some.map((p) => p.work2),
+    meter: some.map((p) => meters.indexOf(p.meter)),
+    bars: some.map((p) => p.score.bars),
+    bpm: some.map((p) => p.score.bpm),
+    for: some.map((p) => whom.indexOf(p.whom)),
+    key: some.map((p) => p.score.key + (p.score.minor ? 12 : 0)),
+    rounds: some.map((p) => p.score.rounds),
+    kind: some.map((p) => kinds.indexOf(p.figure.kind)),
+    figure: some.map((p) => p.signs),
+    petals: some.map((p) => p.figure.p),
+    hue: some.map((p) => Math.round(p.figure.hues[1] - p.figure.hues[0])),
+  };
+}
+const ABOUT = 'Made by library/build.mjs from PDMX (zenodo.org/records/15571083), CC BY 4.0. See library/README.md.';
+const index = {
+  about: ABOUT,
+  ...columns(pieces),
+  files: NOTES.map((l) => l.length),
+  also: [...new Map(pieces.map((p) => [p.work2, p.also])).values()], // in the order of the numbers of the works
+  liked: pieces.map((p) => Math.round(p.liked * 10)),
+};
+// the recommendations have a small file of their own, so that the page need not wait for the index
+const stands = NOTES.flatMap((l, file) => l.map((_, i) => [file, i])),
+  hands = { about: ABOUT, ...columns(tips.flat().map((i) => pieces[i])), at: tips.flat().map((i) => stands[i]) };
 const text = JSON.stringify(index),
   kb = (n) => `${(n / 1024).toFixed(0)} KB`;
 if (process.argv[1]?.endsWith('build.mjs')) {
   const sizes = NOTES.map((l) => [l.length, `[${l.join(',\n')}]`]).map(([n, t]) => [n, t.length, gzipSync(t).length]);
-  console.log(`${pieces.length} pieces, ${groups.size} works, ${composers.length} composers; left out:`, left);
+  console.log(`${pieces.length} pieces, ${groups.size} works, ${index.composers.length} composers; left out:`, left);
   console.log(`index ${kb(text.length)}, packed ${kb(gzipSync(text, { level: 9 }).length)}`);
   for (const [k, v] of Object.entries(index)) console.log(`  ${k}: packed ${kb(gzipSync(JSON.stringify(v), { level: 9 }).length)}`);
+  console.log(`tips for ${tips.length} days, packed ${kb(gzipSync(JSON.stringify(hands)).length)}`);
   console.log(`${sizes.length} files of notes, largest ${kb(Math.max(...sizes.map((s) => s[2])))} packed, together ${kb(sizes.reduce((a, s) => a + s[1], 0))}, packed ${kb(sizes.reduce((a, s) => a + s[2], 0))}`);
   if (!flags.includes('--dry')) {
     if (existsSync(OUT)) rmSync(OUT, { recursive: true });
     mkdirSync(OUT, { recursive: true });
     writeFileSync(new URL('index.json', OUT), text);
+    writeFileSync(new URL('tips.json', OUT), JSON.stringify(hands));
     NOTES.forEach((l, i) => writeFileSync(new URL(`${i}.json`, OUT), `[${l.join(',\n')}]\n`));
   }
 }

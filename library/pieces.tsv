@@ -328,7 +328,7 @@ id	title	from	bars	bpm	tip	strike
 1509886	Symphony No. 9 ("From the New World"), Op. 95: Scherzo					
 6353836	Slavonic Dance in E minor, Op. 72 No. 2				yes	
 3311716	Symphony No. 40 in G minor, K. 550: Andante					
-5966939	The Entertainer				yes	
+5966939	The Entertainer (guitar)					
 1214846	Libiamo ne' lieti calici (La traviata), choir parts					
 5951904	Csárdás (violin and ensemble)					
 5848442	Twelve Variations on Ah! vous dirai-je, maman, K. 265					
@@ -356,7 +356,7 @@ id	title	from	bars	bpm	tip	strike
 6305197	La cathédrale engloutie (The Sunken Cathedral)					
 5946841	Der Hölle Rache (Queen of the Night, The Magic Flute)				yes	
 825076	Der Vogelfänger bin ich ja (Papageno, The Magic Flute)				yes	
-87724	Morning Mood (Peer Gynt)		8	56		
+87724	Morning Mood (Peer Gynt)					
 4205406	Piano Concerto No. 5 ("Emperor"), Op. 73: Rondo					
 5766926	Ave Maria, D. 839 (clarinet and piano)					
 5977910	Méditation (Thaïs)				yes	
@@ -480,7 +480,7 @@ id	title	from	bars	bpm	tip	strike
 5361920	Songs Without Words, Op. 19 No. 3 ("Hunting Song")		12			
 34042	Away in a Manger				yes	
 1635126	Sonatina in F major, Anh. 5					
-5854422	Lacrimosa (Requiem in D minor, K. 626), woodwinds					
+5854422	Lacrimosa (Requiem in D minor, K. 626)					
 6428530	Piano Sonata No. 8 ("Pathétique"), Op. 13: Grave				yes	
 5993893	Oboe Concerto in D minor, Op. 9 No. 2					
 2796426	Funeral March (guitar)					
@@ -522,3 +522,17 @@ id	title	from	bars	bpm	tip	strike
 3587201	Great Mass in C minor, K. 427: Kyrie					
 22010	Großer Gott, wir loben dich (Holy God, We Praise Thy Name)					
 5919707	Flower Duet (Lakmé)					
+4907089	Symphony No. 5 in C minor, Op. 67 (piano: Liszt)					
+5843286	Carol of the Bells (piano, four hands)					
+5845493	Carol of the Bells (piano)					
+5845553	Carol of the Bells (piano)					
+5874177	Carol of the Bells (strings and clarinets)					
+5926462	Ode to Joy (harmonization)					
+5716030	Ode to Joy (two voices)					
+32952	Ode to Joy (Ode an die Freude)					
+6029363	Ode to Joy (Freude, schöner Götterfunken)					
+1832781	Habanera (Carmen)					
+5906465	Nessun dorma (four horns)					
+5780069	Bridal Chorus (Lohengrin)					
+971461	The Entertainer				yes	
+6154016	Maple Leaf Rag				yes	

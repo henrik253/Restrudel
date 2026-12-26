@@ -24,7 +24,8 @@ from openings import find_theme, opening, plain  # noqa: E402
 
 HERE = Path(__file__).parent
 AGREE = 0.98  # so many notes have to be in the MIDI file as well
-EXACT = 0.88  # and so many at the very same moment
+FEW = 0.95    # so many are enough when all but two are there: four bars have only forty notes
+EXACT = 0.88  # so many have to be there at the very same moment
 
 
 def decided() -> dict[str, dict[str, str]]:
@@ -66,8 +67,10 @@ def score_of(row: dict, work: Path, hand: dict[str, str]) -> dict:
         return {"why": str(e)}
     except (KeyError, IndexError, StopIteration, OSError, SyntaxError) as e:  # a broken file; ParseError is a SyntaxError
         return {"why": f"the file cannot be read ({type(e).__name__})"}
-    exact, agree = played.agreement(o.pop("chosen"))
-    if agree < AGREE or exact < EXACT:
+    chosen = o.pop("chosen")
+    exact, agree = played.agreement(chosen)
+    missing = round((1 - agree) * len(chosen))
+    if exact < EXACT or agree < (FEW if missing <= 2 else AGREE):
         return {"why": f"only {min(agree, exact):.1%} of the notes are in both files"}
     return {**o, "agree": round(exact, 4), "octaves": octaves,
             "credits": [t for kind in ("title", "subtitle") for t in piece.credits.get(kind, [])][:3]}
