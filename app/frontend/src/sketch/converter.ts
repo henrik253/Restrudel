@@ -58,8 +58,8 @@ export interface ConverterState {
   step: 0 | 1 | 2 | null;
   /** What is awaited, in words. */
   said: string | null;
-  /** What went wrong last. A new object for every new problem. */
-  problem: { text: string } | null;
+  /** What went wrong last. A new object for every new problem. `library`: that is where to go on now. */
+  problem: { text: string; library?: boolean } | null;
   /** The newest result. It stays while the next one is made. */
   piece: Piece | null;
   /** The text on the sheet, with everything the visitor has typed. */

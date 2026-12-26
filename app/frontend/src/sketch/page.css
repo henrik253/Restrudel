@@ -1958,6 +1958,12 @@ mark {
   margin-top: 5px;
 }
 
+/* as high as a finger needs, without pushing the lines of the sentence apart */
+#nothing .plain {
+  margin: -11px 0;
+  padding: 0 3px;
+}
+
 #goes {
   margin-top: 13px;
   line-height: 1.3;
