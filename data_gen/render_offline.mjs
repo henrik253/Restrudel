@@ -256,6 +256,8 @@ async function playUntil(time) {
 
 // Second by second. A worklet costs time from the moment it exists until its note ends:
 // with all of them there from the start, a song full of supersaws takes many times longer.
+// (An effect such as distort even costs time until the song ends. In a browser its input
+// is empty after the note, here it only gets zeros and waits for more.)
 await playUntil(1);
 for (let second = 1; second < duration; second++) {
   ctx

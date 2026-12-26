@@ -90,6 +90,10 @@ Node tooling that turns Strudel pattern strings into training samples.
   else sounds at the same time, and an effect that stops working in the middle of a
   song is not found at all.
 
+  Most songs take a few seconds. Many notes with `supersaw`, `pulse`, `distort` or
+  `crush` take longer: 192 distorted supersaws in eleven seconds of music needed
+  three and a half minutes of processor time.
+
 `npm install` in this folder once (a `postinstall` hook fixes `@kabelsalat/web`'s
 broken entry point for Node), `npm test` for the tests (no internet needed).
 

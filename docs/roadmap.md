@@ -1127,7 +1127,11 @@ re-splitting would bake the leak in again).
         | generated sketches (438 songs, 24,066 notes) | 13.3 % | 8.7 % |
         | test (51 songs, 6,796 notes) | 15.7 % | 0 |
 
-        PLAYED
+        Played for real with the new player: all 64 test songs that have a label and a
+        sound (the first training had 48), 7,671 labelled notes. 6,224 of them are in
+        the audio. The other 1,447, in five songs, are silent in the song itself
+        (volume 0), and their labels go. The table has 51 test songs, not 48, because
+        three were completely silent before and had been left out.
   - [ ] **Before the next training:** build every song again, and measure the old
         checkpoints on the new test songs.
   - [ ] The generator asks for names that no bank has (the 8.7 % above). They lose
