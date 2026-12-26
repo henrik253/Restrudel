@@ -10,7 +10,9 @@ Strudel code by itself: no server, no graphics card, no recording.
 | [`app/frontend/public/library/`](../app/frontend/public/library/) | the files that the page loads: notes only, no code |
 | [`app/frontend/src/sketch/library.ts`](../app/frontend/src/sketch/library.ts) | finds a piece, opens it, and says what is like it |
 
-Not on the page yet: the search field comes with the next step (`docs/roadmap.md`).
+The search line of the start page uses it, and so do "Good to start with" and "More like
+this". How they work: [`app/frontend/src/sketch/`](../app/frontend/src/sketch/README.md).
+Every piece has an address on the site, `/?piece=` and its number in the index.
 
 **Is something here that should not be?** Please
 [open an issue](https://github.com/henrik253/Restrudel/issues) with the name of the
@@ -137,9 +139,9 @@ cards from the 184 that were read and found good (`tip` in `pieces.tsv`). After
 
 | file | size | what is in it |
 | --- | --- | --- |
-| `index.json` | 142 KB | all pieces, best liked first, one column for each thing: title, composer, work, meter, tempo, key, and the figure that the page draws |
+| `index.json` | about 150 KB | all pieces, best liked first, one column for each thing: title, composer, work, meter, tempo, key, and the figure that the page draws |
 | `tips.json` | 11 KB | the same columns for the recommendations, and how many pieces there are: this much needs no index |
-| `0.json` to `32.json` | at most 29 KB each | the notes of about 120 pieces each, and the six similar ones |
+| `0.json` to `32.json` | about 30 KB each | the notes of about 120 pieces each, and the six similar ones |
 
 Packed as they travel. All together they are 5.7 MB on the disk. Please write them
 only when there is a reason: every version stays in the history of Git for ever. The

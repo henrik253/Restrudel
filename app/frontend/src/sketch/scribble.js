@@ -44,24 +44,28 @@ export function bowl(deep) {
 export function scribbles({ m, U, W, H, edge, tall, low, whirl }) {
   const X = W / 2 - edge,
     Y = H / 2 - edge;
-  // the border of a technical drawing, with marks in the middle of every side
-  m.group('frame', (p) => {
-    const d = tall ? 8 : 13,
-      x = X - d,
-      y = Y - d,
-      o = { w: 1, grey: 0.75, shake: 0.7, beside: true },
-      k = tall ? 4 : 8;
+  // The border of a technical drawing, with marks in the middle of every side. Top, bottom and sides are groups of their
+  // own, because a sheet can be longer than the screen (page.js). What runs on beyond the paper is not to be seen
+  const d = tall ? 8 : 13,
+    x = X - d,
+    y = Y - d,
+    o = { w: 1, grey: 0.75, shake: 0.7, beside: true },
+    dark = { ...o, w: 1.6, grey: 1 },
+    k = tall ? 4 : 8;
+  m.group('head', (p) => {
     p.line(-x - k, -y, x + k, -y + 0.6, o);
+    p.line(0, -y - 4, 0, -y + 6, dark);
+  });
+  m.group('foot', (p) => {
     p.line(-x - k * 0.6, y, x + k * 0.7, y - 0.5, o);
-    p.line(-x, -y - k, -x + 0.5, y + k, o);
-    p.line(x, -y - k * 0.5, x - 0.4, y + k, o);
-    for (const [a, b, c, e] of [
-      [0, -y - 4, 0, -y + 6],
-      [0, y - 6, 0, y + 4],
-      [-x - 4, 0, -x + 6, 0],
-      [x - 6, 0, x + 4, 0],
-    ])
-      p.line(a, b, c, e, { ...o, w: 1.6, grey: 1 });
+    p.line(0, y - 6, 0, y + 4, dark);
+  });
+  m.group('sides', (p) => {
+    const far = y + 377;
+    p.line(-x, -far, -x + 0.5, far, o);
+    p.line(x, -far, x - 0.4, far, o);
+    p.line(-x - 4, 0, -x + 6, 0, dark);
+    p.line(x - 6, 0, x + 4, 0, dark);
   });
   const R = whirl.size * U;
   m.group('whirl', (p) => {

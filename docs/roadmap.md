@@ -976,8 +976,9 @@ Work packages, in dependency order:
         drawing to begin with where there is no graphics chip.
   - [ ] Not tested here: a real phone, Safari and a graphics chip.
 
-- [x] **A21 — A library of free scores to look for: the data** (built 2026-12-25,
-      branch `song-search`; the page is the same as before, nobody sees it yet):
+- [x] **A21 — A library of free scores to look for** (the data: built 2026-12-25,
+      branch `song-search`; on the page: 2026-12-26, branch `song-search-page`, active
+      after the next deploy):
   - [x] **3,848 openings of old pieces, as notes.** The page writes the code by
         itself: no server, no graphics card, no recording. They are from PDMX, scores
         that volunteers have typed. Which ones, and why those: `library/README.md`.
@@ -998,8 +999,34 @@ Work packages, in dependency order:
   - [x] Proof: every score was read from two files, and the notes agree. Real
         Strudel plays every single one exactly as its score says. 27 questions as
         visitors type them have the right piece first.
-  - [ ] Next: the search field and the recommendations on the start page.
-  - [ ] Not tested here: how the pieces sound, and a real phone.
+  - [x] **A search line on the start page,** the first thing one can touch. From the
+        first letter on there are at most seven works, the best first, each with its own
+        small figure and the letters that fit underlined. Several versions of a work are
+        one row. When nothing fits, the page says why, and offers one's own song and
+        three pieces. The list ends above the keyboard of a phone.
+  - [x] **Eight pieces to start with,** others every day. They take the place of the
+        five examples. One's own song stays the large dark button above them.
+  - [x] **A piece opens at once,** without the waiting scene: its figure, its code, the
+        way to the original score, and six pieces like it. It has an address,
+        `/?piece=5300478`, that one can send to somebody. Back leads to the list with
+        the same words.
+  - [x] **No server is needed for this.** Everything is looked up in the browser, and
+        nothing that somebody types is sent or stored.
+  - [x] **The start is not slower.** The page loads 142 instead of 153 kB until it
+        works. The search comes after it, and the index when somebody touches the line
+        or when the page has been quiet for two seconds. On a processor four times
+        slower than the one used here the rows stand 7 ms after a letter (half of 249
+        letters; 95 of 100 within 72 ms), and a quarter of a second after the first one
+        of a visit.
+  - [x] Proof: 37 new unit tests. Seven new runs in a real browser: find a piece, open
+        it, its address, a library that does not arrive, the keys alone, less motion,
+        and next to a song of one's own. The 27 earlier runs still pass. Twenty searches
+        typed as a visitor would ("mozzart", "beeth 5") have the right piece first
+        whenever the library has it. Six pieces by numbers: the player gives exactly the
+        notes of the score, and every line is loud enough to be heard.
+  - [ ] Not tested here: how the pieces sound, a real phone, and Safari. A chat that
+        shows a preview of a piece's address shows the picture of Restrudel, not the
+        piece: the server would have to know the pieces for that.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
