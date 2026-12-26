@@ -805,6 +805,24 @@ describe('a use that came to nothing', () => {
     refused(await change(), 'rate_limited');
   });
 
+  it('is given back when there is nothing to write again', async () => {
+    const server = await startApp({ limits: { regenerationsPerHour: 3, regenerationsPerDay: 3 } });
+    server.prepare();
+    const tab = await visitor(server.port);
+    const { jobId } = accepted(await tab.open());
+    server.does.gpu = fault('gpu_failed');
+    const withoutNotes = await tab.whole();
+    server.does.gpu = ({ signal }) => new Promise((_, reject) => { signal.addEventListener('abort', () => reject(new Error('aborted'))); });
+    const running = accepted(await tab.convert());
+    refused(await tab.rewrite('unknown'), 'job_not_found');
+    refused(await tab.rewrite(withoutNotes.jobId), 'job_not_found');
+    refused(await tab.rewrite(running.jobId), 'job_busy');
+    // All three are there again, for this visitor and for the day.
+    const rewrite = () => tab.rewrite(jobId, { codegen: 'm2s' });
+    for (let i = 0; i < 3; i += 1) await tab.end(accepted(await rewrite()));
+    refused(await rewrite(), 'rate_limited');
+  });
+
   it('no more often than the limit allows', async () => {
     const server = await startApp({ limits: { conversionsPerHour: 2 } });
     server.does.gpu = fault('gpu_failed');

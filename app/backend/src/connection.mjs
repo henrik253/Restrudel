@@ -287,6 +287,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
           subscribe(ws, job.id);
           send(ws, { type: MSG.JOB_ACCEPTED, requestId, jobId: job.id, revision: job.revision, status: job.status });
         } catch (e) {
+          limits.giveBack('regenerate', state.visitor); // nothing was started
           send(ws, { type: MSG.JOB_ERROR, requestId, jobId, code: e.code ?? ERR.INTERNAL, message: e.message });
         }
         return;

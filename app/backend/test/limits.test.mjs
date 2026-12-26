@@ -261,6 +261,8 @@ describe('conversions over the wire', () => {
       await visitor.done(jobId, 2);
       assert.ok(visitor.statuses(2).includes('generating'));
 
+      assert.equal((await visitor.regenerate(jobId)).revision, 3, 'the one that could not start did not count');
+      await visitor.done(jobId, 3);
       assert.equal((await visitor.regenerate(jobId)).code, 'rate_limited');
     } finally {
       app.close();
