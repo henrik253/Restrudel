@@ -31,12 +31,16 @@ const table = (name) => {
   return rows.map((r) => Object.fromEntries(r.split('\t').map((x, i) => [keys[i], x])));
 };
 
-/** The figure of a score and what it measures. That takes a while, so it is kept in WORK/figures.jsonl. */
+/** The figure of a score and what it measures. That takes a while, so it is kept in WORK/figures.jsonl, until the rules
+ * by which a figure is drawn change. */
 const FIGURES = `${work}/figures.jsonl`,
-  known = new Map(existsSync(FIGURES) ? lines('figures.jsonl') : []);
+  known = new Map(existsSync(FIGURES) ? lines('figures.jsonl') : []),
+  sha1 = (text) => createHash('sha1').update(text).digest('base64'),
+  sketch = (name) => readFileSync(new URL(`../app/frontend/src/sketch/${name}.js`, HERE), 'utf8'),
+  RULES = sha1(sketch('look') + sketch('traits') + sketch('shapes'));
 function figureOf(score) {
   const { bars, beat, bpm, key, minor, notes } = score,
-    hash = createHash('sha1').update(JSON.stringify([bars, beat, bpm, key, minor, notes])).digest('base64');
+    hash = sha1(JSON.stringify([RULES, bars, beat, bpm, key, minor, notes]));
   if (!known.has(hash)) {
     const { kind, p, hues, a, traits: t } = look(score),
       keep = (o, names) => Object.fromEntries(names.map((n) => [n, +o[n].toFixed(4)]));

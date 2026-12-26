@@ -82,12 +82,14 @@ describe('what a visitor types', () => {
   });
 
   it('answers in less than ten milliseconds for a letter', async () => {
-    const times: number[] = [];
+    // the work and not the time on the clock: that would also count what other programs do on this machine
+    const work = () => (process.cpuUsage().user + process.cpuUsage().system) / 1000,
+      times: number[] = [];
     for (const [words] of ASKED)
       for (let n = 1; n <= words.length; n++) {
-        const t = performance.now();
+        const t = work();
         await lib.find(words.slice(0, n));
-        times.push(performance.now() - t);
+        times.push(work() - t);
       }
     times.sort((a, b) => a - b);
     assert.ok(times[times.length >> 1] < 10, `half of the letters need more than ${times[times.length >> 1].toFixed(1)} ms`);
@@ -129,6 +131,14 @@ describe('a piece', () => {
         assert.ok(Math.abs(x - y) <= (high - low) / 126 + 1e-3, `${s.title}: number ${i} is ${x}, not ${y}`);
       });
     }
+  });
+
+  it('is a round fan where it is green: with points it would be the leaf of a plant', async () => {
+    const minor = await lib.open(3232771); // Für Elise: broken chords, many leaps, and the colour of A is green
+    assert.ok(minor);
+    const inC = { ...minor, key: 0, notes: minor.notes.map(([at, long, tone, ...rest]) => [at, long, tone + 3, ...rest]) };
+    assert.deepEqual([minor, inC].map((s) => look(s)).map((l) => [l.kind, l.a.q[0] > 0 ? 'points' : 'round']),
+      [['frill', 'round'], ['frill', 'points']]);
   });
 
   it('comes back from the file as it was: hands, voices, drums', async () => {
