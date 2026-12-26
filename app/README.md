@@ -27,8 +27,14 @@ stage re-runs, so it is fast and costs no GPU/transcription time.
 
 ## Prerequisites
 
-- Node ≥ 20 (22.13 or newer to keep conversions over a restart) and
-  `npm install` run in **`data_gen/`** once (installs `@strudel/*`
+- Node. The newest LTS version is right for everything; at least:
+
+  | Folder | Node | Why |
+  |---|---|---|
+  | `app/backend/` | 22.13 | `node:sqlite` keeps the conversions over a restart. On Node 20 the server starts too, but forgets them. |
+  | `app/frontend/` | 22.18 | The tests are TypeScript, and Node runs that by itself since 22.18 (in line 23 since 23.6). To build the page, Node 18 is enough. |
+  | `data_gen/` | 20 | Tested with 20, 22, 24 and 26. |
+- `npm install` run in **`data_gen/`** once (installs `@strudel/*`
   and the kabelsalat patch) — the backend packs `data_gen/strudel_eval.mjs` and
   the engine into the sandbox in which it validates generated code.
 - `ffmpeg` and `ffprobe` on the `PATH`: the backend cuts the selection with them.
@@ -165,9 +171,8 @@ progress UI.
   transport controls.
 - Server limits (3–10 s, payload size, prompt length) arrive in the `hello`
   message — the client never hardcodes them beyond fallback defaults.
-- Tests: `npm test` runs `node --test test/*.test.ts` and needs **Node ≥ 23.6**,
-  which strips the types itself — no build step and no test dependency. (Only the
-  tests need it; the page builds with older versions.) The page itself is driven
+- Tests: `npm test` runs `node --test test/*.test.ts`. Node strips the types itself
+  — no build step and no test dependency. The page itself is driven
   in a real browser by
   [test/browser/](frontend/test/browser/README.md) (reload, locked phone,
   "Replace file", a server that is killed), which is where the `data-*`
