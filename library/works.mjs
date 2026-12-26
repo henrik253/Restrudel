@@ -23,6 +23,7 @@ export function catalogue(...texts) {
       ['twv', / twv ?([\da-z]+ [a-z\d]+) /],
       ['op', / op(?:us)? ?(\d+)[a-z]?(?: ?(?:no|nr|n) ?(\d+))? /],
       ['s', / s ?(\d{2,3}) /],
+      ['b', / b (\d{2,3}) /],
     ]) {
       const m = t.match(pattern);
       if (m) return { name, number: m[1].replace(/ no /, ' '), part: m[2] ?? '' };
@@ -47,21 +48,26 @@ const KINDS = new Set(
   lesson exercise piece pieces suite partita movement mov mvt satz part act op no nr in for from and the a an of by to
   de la le und fur piano violin viola cello flute guitar organ choir satb solo easy major minor flat sharp dur moll b c d
   e f g h i ii iii iv v vi vii viii ix x scherzo impromptu ballade romance romanze serenade serenata intermezzo bagatelle
-  ecossaise german french english little small first second third 1st 2nd 3rd untitled anonymous full score`.split(/\s+/),
+  ecossaise german french english little small first second third 1st 2nd 3rd untitled anonymous full score overture ouverture
+  introduction finale final scene chorus excerpt movement cadenza interlude`.split(/\s+/),
 );
 const said = (title) => plain(title).split(' ').filter((w) => !KINDS.has(w) && !/^\d+$/.test(w) && w.length > 2);
 
 // words that say nothing about the piece, only about this version of it
 const VERSION = new Set(
-  `a an and arr arranged arrangement by easy excerpt excerpts for from full in of on original score short simple simplified
-  solo the theme to version with piano violin viola cello flute guitar organ clarinet saxophone trumpet strings duet trio
-  quartet orchestra choir voice voices satb major minor maj min dur moll flat sharp c d e f g h b no nr op bwv k rv hwv
-  woo`.split(/\s+/),
+  `a an and another arr arranged arrangement as band beginner beginners by easier easy ensemble excerpt excerpts for from
+  full in instruments intermediate mixed of on original played score short simple simplified solo the theme to two three
+  four five six seven version with piano violin viola cello flute guitar organ clarinet saxophone trumpet horn trombone tuba
+  euphonium bassoon oboe harp recorder recorders accordion kalimba ukulele marimba vibraphone strings duet duo trio quartet
+  quintet orchestra choir voice voices satb soprano alto tenor bass major minor maj min dur moll flat sharp c d e f g h b no
+  nr op bwv k rv hwv woo liszt busoni balakirev brass`.split(/\s+/),
 );
 /** "Canon in D major" and "Canon in D (string quartet)" say the same; "Minuet" alone says nothing. */
 function sayings(title, by, number) {
+  const short = title.replace(/\([^()]*\)/g, ' ');
+  if (said(short).length > 1) title = short;
   const words = plain(title).split(' ').filter((w) => !VERSION.has(w)),
-    own = said(title).length || (/Pachelbel/.test(by) && words.includes('canon'));
+    own = said(words.join(' ')).length || (/Pachelbel/.test(by) && words.includes('canon'));
   return number || own ? [...new Set(words)].sort().join(' ') : '';
 }
 
@@ -194,6 +200,10 @@ export function feel({ score, traits: t, born }) {
 }
 const FEELS = ['pace', 'beat', 'mood', 'high', 'even', 'full', 'held', 'leap', 'time', 'voice'];
 
+const ENOUGH = 6, // who is liked so much is not recommended more often for being liked even more
+  LIKED = 0.3, // how much a point of liking counts against the distance
+  AGAIN = 0.015; // a piece that stands in many lists already steps back: else everything leads to the same twenty
+
 /**
  * Six pieces for every piece. pieces: [{ feel, liked, work, by, title }], the most liked first; only the best version of
  * a work is recommended, and rather one that many people liked.
@@ -205,15 +215,19 @@ export function similar(pieces, how = 6) {
     if (!seen.has(p.work) && pool.length < 2400) pool.push(i);
     seen.add(p.work);
   });
-  const most = Math.max(...pieces.map((p) => p.liked)),
-    called = pieces.map((p) => plain(p.title));
+  const called = pieces.map((p) => plain(p.title)),
+    named = pieces.map((p) => new Set(said(p.title))),
+    // another arrangement or another movement: two words of the name are the same
+    akin = (i, j) => pieces[i].by === pieces[j].by && [...named[i]].filter((w) => named[j].has(w)).length > 1,
+    cost = pieces.map((p) => LIKED * (ENOUGH - Math.min(ENOUGH, p.liked))),
+    times = pieces.map(() => 0);
   return pieces.map((p, i) => {
     const near = pool
-      .filter((j) => j !== i && pieces[j].work !== p.work && called[j] !== called[i])
+      .filter((j) => j !== i && pieces[j].work !== p.work && called[j] !== called[i] && !akin(i, j))
       .map((j) => {
         const q = pieces[j],
           far = sum(FEELS.map((k) => (p.feel[k] - q.feel[k]) ** 2)) + (p.feel.whom === q.feel.whom ? 0 : 0.35);
-        return [Math.sqrt(far) + 0.45 * (most - q.liked), j];
+        return [Math.sqrt(far) + cost[j] + AGAIN * times[j], j];
       })
       .sort((a, b) => a[0] - b[0]);
     const out = [],
@@ -225,6 +239,7 @@ export function similar(pieces, how = 6) {
       if (n > 1 || titles.has(called[j])) continue;
       by.set(q.by, n + 1);
       titles.add(called[j]);
+      times[j]++;
       out.push(j);
       if (out.length === how) break;
     }

@@ -36,7 +36,7 @@ Mozart	k 397|fantasia in d minor	1	Fantasia in D minor
 Bach	bwv 565|toccata and fugue in d minor	2	Toccata and Fugue Organ Toccata und Fuge Dracula
 Bach	on (the|a) g string|orchestral suite no 3.*(air|aria)|air orchestral suite	2	Air on the G String Air auf der G-Saite
 Bach	bwv 147|man s desiring|bleibet meine freude	2	Jesu Joy of Man's Desiring Jesus bleibet meine Freude Jesus alegria dos homens
-Bach	bwv 846( |$)|prelude in c( major)?$	2	Prelude in C Well-Tempered Clavier Wohltemperiertes Klavier
+Bach	^(?!fug).*bwv 846( |$)|^prelude in c( major)?$	2	Prelude in C Well-Tempered Clavier Wohltemperiertes Klavier
 Bach	bwv 1007.*prelude|cello suite (no )?1.*prel	2	Cello Suite Cellosuite Prelude
 Bach	bwv anh 114|minuet in g( major)?$|menuet in g( major)?$	2	Minuet in G Menuett Petzold Anna Magdalena Notebook A Lover's Concerto
 Bach	badinerie	2	Badinerie Flute

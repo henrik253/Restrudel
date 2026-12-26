@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import replace
 from statistics import median
 
 from musicxml import QUARTER, Bar, Note, Piece, Staff
@@ -34,7 +35,8 @@ WORDS = [
     (r"nocturne|berceuse|lullaby|wiegenlied|cradle song|elegie|elegy|requiem|lacrimosa|lacrymosa|ave maria", 60),
     (r"tango|habanera", 60), (r"rag|ragtime|two step|cakewalk", 88), (r"choral|chorale|hymn", 76),
 ]
-OTHERWISE = 96  # nobody says anything
+OTHERWISE = 96      # nobody says anything
+IN_THREES = 62      # the same in 6/8, where a beat is three eighths long
 
 
 def plain(text: str) -> str:
@@ -90,7 +92,7 @@ def tempo(piece: Piece, start: int, end: int, title: str) -> int:
         if not idle and not wrong:
             return max(20, min(300, round(bpm)))
     said = said or word_tempo(title)
-    return round(_pace(bar, said)) if said else OTHERWISE
+    return round(_pace(bar, said)) if said else IN_THREES if beat_of(bar) == bar.over / 3 else OTHERWISE
 
 
 # ---------------------------------------------------------------- which bars
@@ -147,6 +149,20 @@ def _entry(piece: Piece, start: int) -> int | None:
 
 def _quarters(piece: Piece, at: int) -> float:
     return next((bpm for when, bpm in reversed(piece.tempos) if when <= at), 100.0)
+
+
+def paired(piece: Piece) -> None:
+    """5/4, 6/4, 5/4, 6/4 is read as 11/4, so that a piece that changes with every bar keeps its beginning: the Promenade
+    of the Pictures at an Exhibition."""
+    bars, n = piece.bars, 0
+    if len(bars) < 2 or bars[0].over == bars[1].over or bars[0].under != bars[1].under:
+        return
+    while n + 1 < len(bars) and all((b.over, b.under, b.long) == (like.over, like.under, like.full)
+                                    for b, like in zip(bars[n:n + 2], bars)):
+        n += 2
+    if n >= 2 * LEAST_BARS:
+        two = [replace(a, over=a.over + b.over, long=a.long + b.long, ends=b.ends) for a, b in zip(bars[:n:2], bars[1:n:2])]
+        piece.bars[:n] = two
 
 
 def window(piece: Piece, start: int, bpm_of) -> tuple[int, int, bool]:
@@ -410,6 +426,7 @@ def opening(piece: Piece, start: str = "", title: str = "", bars: int = 0, bpm: 
     many and how fast, if somebody has decided it."""
     if not piece.notes:
         raise ValueError("no notes")
+    paired(piece)
     offset = 1 if piece.bars[0].long < piece.bars[0].full * 0.98 and len(piece.bars) > 1 else 0
     skip = 0
     if start:

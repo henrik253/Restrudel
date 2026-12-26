@@ -9,14 +9,15 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { look } from '../app/frontend/src/sketch/look.js';
-import { titleOf } from './titles.mjs';
-import { keyOf, voicesOf } from './voices.mjs';
+import { figures, packed, scoreOf } from './pack.mjs';
+import { plain, titleOf } from './titles.mjs';
 import { feel, forWhom, liked, sameWorks, similar } from './works.mjs';
 
 const HERE = new URL('.', import.meta.url),
   OUT = new URL('../app/frontend/public/library/', HERE);
 const FILE = 36_000; // bytes, packed, that a file of notes may have
-const SOUNDING = 40; // seconds a piece should at least play: so often it is repeated
+const FAME = 0.75; // what a point in nicknames.tsv adds to how well a piece is liked
+const DAY = 8; // recommendations for one day
 
 const [work, ...flags] = process.argv.slice(2);
 if (!work) {
@@ -29,48 +30,6 @@ const table = (name) => {
   const keys = head.split('\t');
   return rows.map((r) => Object.fromEntries(r.split('\t').map((x, i) => [keys[i], x])));
 };
-
-/** A score as the page plays it, without its code. */
-export function scoreOf(o, title, by) {
-  const voice = voicesOf(o);
-  const seconds = (o.bars * o.beat * 60) / o.bpm;
-  return {
-    title,
-    by,
-    bars: o.bars,
-    beat: o.beat,
-    bpm: o.bpm,
-    rounds: Math.max(2, Math.min(8, Math.ceil(SOUNDING / seconds))),
-    fifths: o.fifths,
-    ...keyOf(o, title),
-    lines: o.lines,
-    line: o.notes.map((n) => n[4]),
-    notes: o.notes.map(([at, long, p, loud], i) => [at, long, p, loud, voice[i] === 0 ? 1 : 0, voice[i]]),
-  };
-}
-
-/** [73, 73, 73, 40] -> [73, 3, 40, 1] */
-const runs = (list) => {
-  const out = [];
-  for (const x of list)
-    if (out.length && out.at(-2) === x) out[out.length - 1]++;
-    else out.push(x, 1);
-  return out;
-};
-
-/** The notes of a line as five lists: how far after the one before, how long, how much higher, how loud, which voice. */
-function packed(score) {
-  return score.lines.map((_, k) => {
-    const mine = score.notes.filter((_, i) => score.line[i] === k);
-    return [
-      runs(mine.map((n, i) => n[0] - (mine[i - 1]?.[0] ?? 0))),
-      runs(mine.map((n) => n[1])),
-      mine.map((n, i) => n[2] - (mine[i - 1]?.[2] ?? 60)),
-      runs(mine.map((n) => n[3])),
-      runs(mine.map((n) => n[5])),
-    ];
-  });
-}
 
 /** The figure of a score and what it measures. That takes a while, so it is kept in WORK/figures.jsonl. */
 const FIGURES = `${work}/figures.jsonl`,
@@ -117,8 +76,8 @@ for (const row of rows) {
       by: row.composer,
       born: row.born,
       died: row.died,
-      work: row.work,
-      subtitle: row.subtitle,
+      work: mine?.title ? '' : row.work, // PDMX's name for the work is well spelt, but not always right
+      tip: mine?.tip === 'yes',
       meter: o.meter,
       score,
       traits: figure.traits,
@@ -129,6 +88,7 @@ for (const row of rows) {
   }
 }
 // ---- the same work: the best version first
+const SMALL = new Set('a an and the in of for by to on from with de la le les el los der die das und im in for no nr op'.split(' '));
 const root = sameWorks(pieces);
 pieces.forEach((p, i) => (p.work2 = root[i]));
 const groups = Map.groupBy(pieces, (p) => p.work2);
@@ -136,6 +96,22 @@ for (const g of groups.values()) {
   // one line of a piece for several is not the best version of it
   const full = g.some((p) => p.traits.poly > 1.6);
   for (const p of g) if (full && p.traits.poly < 1.25) p.liked -= 0.7;
+  // and the one that a reader recommends comes before all others
+  const best = Math.max(...g.map((p) => p.liked));
+  for (const p of g) if (p.tip) p.liked = best + 0.01;
+}
+// nicknames.tsv: other names, also in other languages, and how famous a work is; views do not know that Für Elise is
+const names = table('nicknames.tsv').map((r) => ({ ...r, words: new RegExp(r.words) }));
+for (const p of pieces) p.named = [plain(p.title), plain(p.work)];
+for (const g of groups.values()) {
+  const mine = names.filter((n) => g[0].by.endsWith(n.composer) && g.some((p) => p.named.some((t) => n.words.test(t)))),
+    fame = Math.max(0, ...mine.map((n) => +n.fame));
+  for (const p of g) p.liked += FAME * fame;
+  // the words by which somebody may look for it and that stand in no title: nicknames, and the name of the whole work
+  const known = new Set(g.flatMap((p) => plain(`${p.title} ${p.by}`).split(' '))),
+    also = [...mine.map((n) => n.also), ...g.map((p) => p.work)].flatMap((t) => plain(t).split(' '));
+  g[0].also = [...new Set(also)].filter((w) => !known.has(w) && !SMALL.has(w)).join(' ');
+  for (const p of g) p.also = g[0].also;
 }
 pieces.sort((a, b) => b.liked - a.liked || a.id - b.id);
 const place = new Map();
@@ -145,7 +121,30 @@ for (const p of pieces) {
   p.feel = feel(p);
 }
 const more = similar(pieces.map((p) => ({ ...p, work: p.work2 })));
-export { pieces, more, left };
+
+// ---- eight recommendations for a day: dealt like cards, the best liked first, nobody twice in a hand
+const tips = [];
+{
+  const deck = [],
+    seen = new Set();
+  pieces.forEach((p, i) => {
+    if (p.tip && !seen.has(p.work2)) deck.push(i);
+    if (p.tip) seen.add(p.work2);
+  });
+  const days = Math.floor(deck.length / DAY);
+  for (let d = 0; d < days; d++) tips.push([]);
+  for (const i of deck) {
+    const free = tips.filter((t) => t.length < DAY && !t.some((j) => pieces[j].by === pieces[i].by));
+    // the shortest hand; among those the one that has the fewest pieces of this kind
+    free.sort((a, b) => a.length - b.length || same(a, i) - same(b, i));
+    free[0]?.push(i);
+  }
+  function same(hand, i) {
+    const p = pieces[i];
+    return hand.reduce((n, j) => n + (pieces[j].whom === p.whom) + (pieces[j].score.minor === p.score.minor) + (Math.abs(Math.log2(pieces[j].score.bpm / p.score.bpm)) < 0.4), 0);
+  }
+}
+export { pieces, more, left, tips };
 
 // ---- files
 const NOTES = [];
@@ -153,7 +152,8 @@ const NOTES = [];
   let list = [],
     size = 0;
   for (const p of pieces) {
-    const text = JSON.stringify({ user: user.get(p.id) ?? 0, lines: p.score.lines.map((l) => [l.name, l.sound]), notes: packed(p.score) });
+    const { fifths, lines } = p.score,
+      text = JSON.stringify({ user: user.get(p.id) ?? 0, fifths, lines: lines.map((l) => [l.name, l.sound]), notes: packed(p.score) });
     const now = gzipSync(text).length * 0.8; // together they pack better
     if (list.length && size + now > FILE) {
       NOTES.push(list);
@@ -169,7 +169,11 @@ const list = (f) => [...new Set(pieces.map(f))];
 const composers = list((p) => p.by).sort(),
   meters = list((p) => p.meter),
   whom = list((p) => p.whom),
-  kinds = list((p) => p.figure.kind);
+  kinds = list((p) => p.figure.kind),
+  works = [...new Map(pieces.map((p) => [p.work2, p.also])).values()], // in the order of their numbers
+  home = Array(12).fill(0);
+for (const p of pieces) home[p.score.key] = p.figure.hues[0];
+const { ranges, signs } = figures(pieces.map((p) => p.figure));
 const index = {
   about: 'Made by library/build.mjs from PDMX (zenodo.org/records/15571083), CC BY 4.0. See library/README.md.',
   composers: composers.map((name) => {
@@ -180,6 +184,9 @@ const index = {
   whom,
   kinds,
   files: NOTES.map((l) => l.length),
+  home,
+  ranges,
+  also: works,
   id: pieces.map((p) => +p.id),
   title: pieces.map((p) => p.title),
   by: pieces.map((p) => composers.indexOf(p.by)),
@@ -192,6 +199,7 @@ const index = {
   rounds: pieces.map((p) => p.score.rounds),
   liked: pieces.map((p) => Math.round(p.liked * 10)),
   kind: pieces.map((p) => kinds.indexOf(p.figure.kind)),
+  figure: signs,
   petals: pieces.map((p) => p.figure.p),
   hue: pieces.map((p) => Math.round(p.figure.hues[1] - p.figure.hues[0])),
   more,

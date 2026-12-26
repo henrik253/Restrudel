@@ -81,6 +81,7 @@ const WORKSHOP = [
   /[-+(]*\s*\b(?:with |and )?(?:tablature|tabs?)\b\s*\)?/gi,
   /\s-\s*musescore\b.*$/gi,
   /:\s*fix\b/gi,
+  /\(?\b(?:updated sound|under arbeid|this one)\b!?\)?/gi,
   /\bv\d(?:\.\d)?\b(?: - \w\w)?/g,
   /\bmore accurate reproduction than imslp!?/gi,
   /\((?:(?:for|für|pour|para|per) )?(?:piano solo|solo piano|4 hands|full score|satb|ssaa|ttbb)\)/gi,
@@ -266,6 +267,9 @@ export function clean(title, composer) {
   const letters = t.replace(/[^\p{L}]/gu, '');
   if (letters.length > 4 && letters === letters.toUpperCase()) t = headline(t);
   else if (letters && letters === letters.toLowerCase()) t = headline(t);
+  // one word that shouts, but not SATB, BWV or XVIII
+  else
+    t = t.replace(/(?<![\p{L}\d])\p{Lu}{4,}(?![\p{L}\d])/gu, (w) => (/^([SATB]+|\p{Lu}+WV|[IVXLC]+)$/u.test(w) ? w : w[0] + w.slice(1).toLowerCase()));
   t = t
     .replace(/ - (?=(?:Op|BWV|K|RV|HWV|WWV|BuxWV|WoO|TWV|D|S|Hob)\.? \d)/g, ', ')
     .replace(/(?<!^\p{L}+|[,;:(])\s+(?=(?:BWV|RV|HWV|WWV|BuxWV|K\.|D\.|S\.|WoO|TWV) (?:Anh\. )?\d)/gu, ', ')
