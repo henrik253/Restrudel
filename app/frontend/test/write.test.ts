@@ -82,6 +82,25 @@ stack(
     assert.equal((await heard(s)).filter((x) => x.endsWith('bd')).length, 4);
   });
 
+  it('names the black keys by the key signature, if the score has one', () => {
+    const notes = [[0, 100, 66, 80, 1, 0], [100, 100, 70, 80, 1, 0], [200, 200, 73, 80, 1, 0]];
+    const text = (fifths: number) => writeCode(score({ bars: 1, notes, fifths })).code;
+    assert.match(text(6), /"f#4 a#4 c#5@2"/);
+    assert.match(text(-6), /"gb4 bb4 db5@2"/);
+  });
+
+  it('finds one division for a beat when a score with lines has ninths', async () => {
+    // five notes, each a ninth of a beat but the last one, then three sixths: rounded to hundredths, 22 looks like 7/32
+    const at = [0, 11, 22, 33, 44, 50, 67, 83, 100], pitches = [81, 84, 81, 76, 72, 72, 76, 84, 81];
+    const notes = at.map((x, i) => [x, (at[i + 1] ?? 400) - x, pitches[i], 80, 1, 0]);
+    const s = writeCode(score({ bars: 1, notes, lines: [{ name: 'flute', sound: 'gm_flute' }], line: at.map(() => 0) }));
+    assert.equal(s.code, `setcpm(96/4)
+note(\`
+  [a5 c6 a5 e5 c5*2 ~ e5@1.5 c6@1.5] a5@3
+\`).sound("gm_flute")`);
+    assert.deepEqual(await heard(s), at.map((x, i) => `${x} ${pitches[i]} gm_flute`).sort());
+  });
+
   it('"Synth" changes the sound of every line', () => {
     const lines = [{ name: 'violin', sound: 'gm_violin' }, { name: 'cello', sound: 'gm_cello' }];
     const text = (s: object) => parts({ ...s, synth: true }).map(([x]: [string]) => x).join('');

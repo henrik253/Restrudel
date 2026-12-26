@@ -102,6 +102,21 @@ class Reading(unittest.TestCase):
         self.assertEqual(heard(piece), [(0, 8, 72)])
         self.assertTrue(piece.notes[0].free)
 
+    def test_a_staff_that_is_hidden_as_a_whole_is_meant_to_be_heard(self):
+        hidden = SCALE.replace("<note>", '<note print-object="no">')
+        piece = read(("Flute", 74, [note("C5", 16)]), ("Guitar", 25, [hidden]))
+        self.assertEqual([(n.pitch, n.doubt) for n in piece.notes if n.staff == 1],
+                         [(72, True), (74, True), (76, True), (77, True)])
+
+    def test_a_line_after_every_second_bar_only(self):
+        piece = read(("Flute", 74, [SCALE + SCALE, SCALE + SCALE + DOUBLE]))
+        self.assertEqual([(b.at // 120, b.long // 120, b.ends) for b in piece.bars],
+                         [(0, 16, ""), (16, 16, ""), (32, 16, ""), (48, 16, "double")])
+
+    def test_behind_the_first_ending_one_goes_back(self):
+        first = '<barline location="right"><ending number="1" type="stop"/></barline>'
+        self.assertEqual([b.ends for b in read(("Flute", 74, [SCALE, SCALE + first, SCALE])).bars], ["", "repeat", ""])
+
     def test_three_in_the_time_of_two_fill_the_bar(self):
         # a third of a quarter does not fit into fours: the file says 1, the kind of note says a third
         three = '<type>eighth</type><time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>'
@@ -132,6 +147,32 @@ class Choosing(unittest.TestCase):
         o = openings.opening(read(("Flute", 74, [rest, rest] + [SCALE] * 8)))
         self.assertEqual((o["from"], o["notes"][0][0]), (3, 0))
 
+    def test_a_choir_that_enters_late_begins_with_the_choir(self):
+        hands = SCALE + back(16) + note("C3", 16, 5)
+        sung = [note("-", 16)] * 12 + [note("G4", 8) * 2] * 8
+        o = openings.opening(read(("Choir", 53, sung), ("Piano", 1, [hands] * 20)))
+        self.assertEqual((o["from"], [x["name"] for x in o["lines"]]), (13, ["voice", "right hand", "left hand"]))
+
+    def test_begins_at_a_beat_that_somebody_has_chosen(self):
+        o = openings.opening(read(("Flute", 74, [SCALE] * 12)), start="3:3", bars=5, bpm=70)
+        self.assertEqual((o["from"], o["upbeat"], o["bars"], o["bpm"]), (3, True, 5, 70))
+        self.assertEqual(o["notes"][0][:3], [200, 100, 76])
+
+    def test_finds_a_melody_that_everybody_knows(self):
+        # up two, up two, down four, in another key and in the left hand, on the second beat of the ninth bar
+        still, tune = note("C5", 16) + back(16), "".join(note(n, 4, 5) for n in ("-", "D3", "E3", "F#3"))
+        bars = [still + note("C3", 16, 5)] * 8 + [still + tune, still + note("D3", 16, 5)] + [still + note("C3", 16, 5)] * 3
+        piece = read(("Piano", 1, bars))
+        self.assertEqual(openings.find_theme(piece, [2, 2, -4]), "9:2")
+        self.assertEqual(openings.find_theme(piece, [2, 2, -5]), "")
+
+    def test_five_and_six_in_turn_are_eleven(self):
+        def meter(over: int) -> str:
+            return f"<attributes><time><beats>{over}</beats><beat-type>4</beat-type></time></attributes>"
+        bars = [(meter(6) if k % 2 else meter(5)) + note("C5", 4) * (6 if k % 2 else 5) for k in range(12)]
+        o = openings.opening(read(("Flute", 74, bars), meter="5/4"))
+        self.assertEqual((o["meter"], o["beat"], o["notes"][11][0]), ("11/4", 11, 1100))
+
     def test_only_one_meter(self):
         other = "<attributes><time><beats>3</beats><beat-type>4</beat-type></time></attributes>"
         bars = [SCALE] * 5 + [other + "".join(note(n, 4) for n in ("C5", "D5", "E5"))] * 6
@@ -152,6 +193,10 @@ class Choosing(unittest.TestCase):
         o = openings.opening(read(("Flute", 74, [tempo_text("", 90) + six] + [six] * 9), meter="6/8"))
         self.assertEqual((o["beat"], o["bpm"]), (2, 60))        # 90 quarters are 60 dotted quarters
         self.assertEqual([n[0] for n in o["notes"][:4]], [0, 33, 67, 100])
+        o = openings.opening(read(("Flute", 74, [six] * 10), meter="6/8"))
+        self.assertEqual(o["bpm"], 62)                          # nobody says anything
+        o = openings.opening(read(("Flute", 74, [tempo_text("Andante") + six] + [six] * 9), meter="6/8"))
+        self.assertEqual(o["bpm"], 46)                          # 76 is for the beat of three eighths, less when it is slow
         three = "".join(note("C5", 2) for _ in range(3))
         o = openings.opening(read(("Flute", 74, [tempo_text("", 72) + three] + [three] * 9), meter="3/8"))
         self.assertEqual((o["beat"], o["bpm"]), (1.5, 72))
@@ -171,6 +216,10 @@ class Lines(unittest.TestCase):
                           ("bass", "gm_choir_aahs")])
         self.assertEqual(self.names(("Violin I", 41, [SCALE] * 4), ("Violin II", 41, [note("C4", 16)] * 4)),
                          [("violin 1", "gm_violin"), ("violin 2", "gm_violin")])
+
+    def test_a_tablature_is_the_same_once_more(self):
+        self.assertEqual(self.names(("Guitar", 25, [SCALE] * 4), ("Guitar tab", 25, [SCALE] * 4)),
+                         [("guitar", "gm_acoustic_guitar_nylon")])
 
     def test_an_orchestra_becomes_at_most_six(self):
         def melody(octave: int) -> str:

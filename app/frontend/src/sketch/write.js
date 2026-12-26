@@ -82,6 +82,9 @@ function speller(notes, fifths) {
 // that has this moment.
 const SPLITS = [1, 2, 4, 3, 8, 6, 16, 12, 32, 5, 10, 7, 14, 24, 9, 20, 25, 50, 100],
   split = (t) => SPLITS.find((d) => near((Math.round((t * d) / 100) * 100) / d, t));
+// For a beat of a score with lines whose moments, each looked at alone, do not go together: 44 is 7/16, but beside 11
+// and 78 it is 4/9. Such a score is printed music, so ninths are meant; in other scores they are chance.
+const TOGETHER = [9, 11, 13, 14, 15, 17, 18, 19, 21, 22, 24, 25, 27, 30, 36, 45, 60];
 const EVEN = [1, 2, 3, 4, 6, 8, 12, 16],
   simple = (t) => [1, 2, 4, 3, 8, 6].includes(split(t));
 
@@ -100,12 +103,14 @@ function simplest(strokes, wide, bars, clip, bare) {
     starts = strokes.map((s) => split(s.from)),
     end = (s) => s.from + s.long / clip;
   for (const b of new Set(strokes.map((s) => Math.floor(s.from / 100)))) {
-    const mine = strokes.flatMap((s, i) => (Math.floor(s.from / 100) === b ? [i] : []));
-    if (
-      mine.map((i) => starts[i]).reduce(lcm) > 100 ||
-      new Set(mine.map((i) => snap(strokes[i].from, starts[i]))).size < mine.length
-    )
-      for (const i of mine) starts[i] = 100;
+    const mine = strokes.flatMap((s, i) => (Math.floor(s.from / 100) === b ? [i] : [])),
+      apart = (d) => new Set(mine.map((i) => snap(strokes[i].from, d ?? starts[i]))).size === mine.length,
+      all = apart() ? mine.map((i) => starts[i]).reduce(lcm) : Infinity;
+    if (all <= 40) continue;
+    const one =
+      strokes[0].printed &&
+      TOGETHER.find((d) => apart(d) && mine.every((i) => near(snap(strokes[i].from, d), strokes[i].from)));
+    if (one || all > 100) for (const i of mine) starts[i] = one || 100;
   }
   const ends = strokes.map((s, i) => {
     if (drum) return 1;
@@ -336,6 +341,7 @@ function pattern(strokes, bar, count, clip = 1, bare = false) {
           text: s.text,
           cost: s.cost,
           slack: s.slack,
+          printed: s.printed,
         })),
         key = JSON.stringify([n, mine]);
       if (!known.has(key)) known.set(key, simplest(mine, n * bar, n, clip, bare));
@@ -388,7 +394,7 @@ function pattern(strokes, bar, count, clip = 1, bare = false) {
 
 // Notes that begin together and last equally long are one stroke. What still sounds when the next stroke begins needs
 // a line of its own.
-function lines(notes, name, slack) {
+function lines(notes, name, slack, printed) {
   const strokes = [],
     out = [];
   for (const x of [...notes].sort((a, b) => a.from - b.from || a.long - b.long || a.pitch - b.pitch)) {
@@ -402,6 +408,7 @@ function lines(notes, name, slack) {
     s.long = s.notes.reduce((a, x) => (count(x.long) > count(a) ? x.long : a), s.long);
     s.pitch = sum(tones) / tones.length;
     s.slack = SLACK;
+    s.printed = printed;
     s.cost = 0.6 + 0.4 * tones.length;
     s.less = s.long - Math.min(...s.notes.map((x) => x.long));
     s.more = Math.max(...s.notes.map((x) => x.long)) - s.long;
@@ -695,7 +702,7 @@ export function writeCode(score) {
       [hh, oh] = [-3, -4].map((p) => kit.findIndex((l) => l[0].pitch === p));
     for (let v = 0; v < DRUMS; v++)
       if (voices[v].length) {
-        const ways = [1, SLACK].map((slack) => lines(voices[v], name, slack)),
+        const ways = [1, SLACK].map((slack) => lines(voices[v], name, slack, !!own)),
           same = ways[0].length === ways[1].length && ways[0].every((l, i) => l.length === ways[1][i].length);
         // notes that overlap a little may share a line
         const [a, b] = ways.slice(0, same ? 1 : 2).map((way) =>

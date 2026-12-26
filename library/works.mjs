@@ -58,7 +58,7 @@ const VERSION = new Set(
   `a an and another arr arranged arrangement as band beginner beginners by easier easy ensemble excerpt excerpts for from
   full in instruments intermediate mixed of on original played score short simple simplified solo the theme to two three
   four five six seven version with piano violin viola cello flute guitar organ clarinet saxophone trumpet horn trombone tuba
-  euphonium bassoon oboe harp recorder recorders accordion kalimba ukulele marimba vibraphone strings duet duo trio quartet
+  euphonium bassoon oboe harp recorder recorders accordion kalimba ukulele marimba vibraphone string strings duet duo trio quartet
   quintet orchestra choir voice voices satb soprano alto tenor bass major minor maj min dur moll flat sharp c d e f g h b no
   nr op bwv k rv hwv woo liszt busoni balakirev brass`.split(/\s+/),
 );

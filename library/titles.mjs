@@ -28,6 +28,11 @@ const SPELL = [
   [/[‘’´`]/g, "'"],
   [/[–—−]/g, ' - '],
   [/ã+(?=[\p{Lu}\d]|$)|ï¼/gu, ' '], // a wide space, a wide bracket
+  // a flat or a sharp of which only the first byte is left: "Eâ Major". Only one of the two keys is usual
+  [
+    /\b([A-G])â(?= (major|minor)\b)/gi,
+    (_, tone, mode) => `${tone}-${(/minor/i.test(mode) ? 'CDFG' : 'CF').includes(tone) ? 'sharp' : 'flat'}`,
+  ],
   // accents as they are typed in TeX
   [/\\'e/g, 'é'],
   [/\\'E/g, 'É'],
@@ -84,6 +89,7 @@ const WORKSHOP = [
   /\(?\b(?:updated sound|under arbeid|this one)\b!?\)?/gi,
   /\bv\d(?:\.\d)?\b(?: - \w\w)?/g,
   /\bmore accurate reproduction than imslp!?/gi,
+  /^a part of:/gi,
   /\((?:(?:for|für|pour|para|per) )?(?:piano solo|solo piano|4 hands|full score|satb|ssaa|ttbb)\)/gi,
   /\b(?:(?:for|für|pour|para|per) )?(?:piano solo|solo piano|piano 4 hands|4 hands|full score|sheet music|easy piano|piano score|satb|ssaa|ttbb|sheet)\b/gi,
 ];
