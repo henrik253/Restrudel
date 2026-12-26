@@ -76,6 +76,7 @@ either install both (see `app/README.md`) or pick "raw" in the Convert panel.
 | `lost-upload` | the server has forgotten the song (its hour is over): the page sends it again by itself |
 | `level` | the slider "Input level": −12 dBFS while the server cuts, −6 dBFS while the browser cuts, and the snippet that reaches the GPU is that loud |
 | `server-restart` | the server is killed while the model works, and stopped while the code is written again: the page finds its conversion again both times, and the GPU has seen the snippet once |
+| `money` | the limit in dollars is used up while a visitor has a code on the page, and then it is 0: another part and "Regenerate" are refused with a sentence, the code stays, and "Replace file" leads to an example that opens |
 
 The runs above drive the earlier page, at `/classic.html`. The start page has its
 own. They ask it with the short names in `inject/paper.js`.
@@ -93,6 +94,8 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-words` | change the code in words while it plays: a wish, *Undo* and *Redo*, a marked piece, an answer that goes beyond it, a language model that breaks off, *Cancel*; the same in the editor, into which nobody can type meanwhile |
 | `paper-typed` | type into the code and reload at once; *Undo*, the tempo by a tap and by holding, the big window of a phone; "Delete my song" takes what was typed with it |
 | `paper-more` | what is behind *More* and *Details*: words, model and level for the first version, the code before the AI, and writing it again on half the beat |
+| `paper-money` | the limit in dollars is used up: another part is refused with a sentence, and *Find a piece* leads to one that opens; the code from before is as it was |
+| `paper-paused` | the limit in dollars is 0: a wish is refused where it was typed and stays there, and the sample recording opens |
 | `paper-find` | look for a piece on a phone, above its keyboard: from the first letter on, by its name, by its composer, with letters that are wrong, its other versions; nothing found; nothing of what was typed is sent or stored |
 | `paper-piece` | open a piece: name, code, address, the way to the original; the first tap plays; *Faster*, Strudel's editor, *More like this*; Back leads to the piece before, and then to the same words in the search line |
 | `paper-address` | somebody comes with the address of a piece, and reloads it; a piece that is written by hand; a number that no piece has |
@@ -102,17 +105,17 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-both` | a song of one's own and a piece of the library: the song is still kept and its code is as it was |
 
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
-never inherits the previous one's song. The two runs of the examples also start
-the backend with an empty data folder, because the server keeps the answers of
-the examples. All other runs choose a file of their own through the file input:
-the recording is one of the examples, but the server is not told so, and it
-converts it like the song of any visitor.
+never inherits the previous one's song. The two runs of the examples and the three
+about the money also start the backend with an empty data folder, because the
+server keeps the answers of the examples, and what was spent. All other runs choose
+a file of their own through the file input: the recording is one of the examples,
+but the server is not told so, and it converts it like the song of any visitor.
 
 What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
 `run.sh` prints how many jobs the backend created: one per run, two in
-`replace-at-once`, `second-selection`, `level`, `paper-second` and
-`paper-example`, three in `paper-part` and `example`, four in `paper-faults`, and none
+`replace-at-once`, `second-selection`, `level`, `paper-second`, `money`,
+`paper-paused` and `paper-example`, three in `paper-part` and `example`, four in `paper-faults`, and none
 in the runs of the library, which needs no server (`paper-both` also converts a song).
 The server writes with every job which song and which part it is. `run.sh` also
 prints how many snippets went to the GPU, which is what costs money. An example
@@ -125,11 +128,12 @@ lived through it and only its socket had to come back.
 
 ## Steps the driver understands
 
-`{size}` `{url}` `{inject}` `{net}` `{media}` `{hide}` `{show}` `{signal}` `{fresh}`
+`{size}` `{url}` `{inject}` `{net}` `{media}` `{hide}` `{show}` `{signal}` `{fresh}` `{limits}`
 `{tap}` `{file}` `{type}` `{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}`
 `{polls}` `{hears}` `{breaks}` `{llm}` `{asked}` `{reload}` `{save}` `{wait}` — the list with its
 arguments is at the top of `drive.mjs`. `signal` ends the backend that
-`backend.sh` has started, `fresh` also empties its data folder. `file` chooses a
+`backend.sh` has started, `fresh` also empties its data folder, `limits` starts it with
+a setting of its own: the backend of these tests has no limits otherwise. `file` chooses a
 recording from `public/examples/`; with `big` it becomes a WAV file of 5 MB, so
 that a slow line needs a while for it.
 `polls` says how long the fake GPU works, `hears` which notes it finds, and
