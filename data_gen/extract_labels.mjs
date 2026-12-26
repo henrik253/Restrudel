@@ -13,8 +13,10 @@
 //   node extract_labels.mjs --code 'note("c2 e2").s("sawtooth")' --cycles 4
 //
 // Output JSON:
-//   { cps, cpsSource, cycles, duration_s, n_events, events: [
-//       { t, dur, kind: "pitched"|"drum"|"sample", pitch?, s?, bank?, n?, gain? } ] }
+//   { cps, cpsSource, cycles, duration_s, n_events, n_onsets, events: [
+//       { i, t, dur, kind: "pitched"|"drum"|"sample", pitch?, s?, bank?, n?, gain? } ] }
+// `i` is the place of the event in the pattern, of n_onsets in all. render_offline.mjs
+// counts in the same way, so its report says which of these events are not in the WAV.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { evalStrudel } from './strudel_eval.mjs';
@@ -62,8 +64,8 @@ const { pattern, cps: songCps, cpsSource, voices } = await evalStrudel(code);
 const cps = args.cps !== undefined ? Number(args.cps) : songCps;
 
 const events = [];
-for (const hap of pattern.queryArc(0, cycles)) {
-  if (!hap.hasOnset()) continue;
+const onsets = pattern.queryArc(0, cycles).filter((h) => h.hasOnset());
+for (const [i, hap] of onsets.entries()) {
   const v = hap.value ?? {};
   if (typeof v !== 'object') continue; // bare numbers/strings: nothing to voice
   const t = hap.whole.begin.valueOf() / cps;
@@ -75,7 +77,7 @@ for (const hap of pattern.queryArc(0, cycles)) {
     : pitch !== null
       ? 'pitched'
       : 'sample'; // unpitched non-drum sample (n-indexed breaks etc.)
-  const ev = { t: +t.toFixed(6), dur: +dur.toFixed(6), kind };
+  const ev = { i, t: +t.toFixed(6), dur: +dur.toFixed(6), kind };
   if (pitch !== null) ev.pitch = pitch;
   if (s !== undefined) ev.s = String(s);
   if (v.bank !== undefined) ev.bank = String(v.bank);
@@ -92,6 +94,7 @@ const result = {
   voices,
   duration_s: +(cycles / cps).toFixed(6),
   n_events: events.length,
+  n_onsets: onsets.length,
   events,
 };
 

@@ -9,6 +9,12 @@
 //   node render_offline.mjs --file song.js --out song.wav [--cycles 8] [--sr 44100] [--cps 0.5]
 //   node render_offline.mjs --code 'note("c3 e3").s("sawtooth")' --out out.wav
 //   node render_offline.mjs --file song.js --samples URL,URL    (other sample maps instead of the usual two banks)
+//   node render_offline.mjs --file song.js --report report.json (which notes are missing in the WAV, and why)
+//
+// Ends with 0 when every note is in the WAV, with 3 when some were left out (the
+// WAV is written all the same), with 2 when the WAV is silent. Whoever makes
+// labels for the WAV has to drop what the report names: a model that is told of a
+// note it cannot hear learns the wrong thing (scripts/dataset/preprocess_strudel.py).
 //
 // Tempo: the song's own setcpm()/setcps() is honored when present (else 0.5
 // cps); pass --cps to force one. Evaluation (incl. `$:` voices and
@@ -39,6 +45,38 @@ for (const cls of [webaudio.AudioScheduledSourceNode, webaudio.OscillatorNode, w
   }
 }
 
+// superdough hands its AudioWorklets (supersaw, pulse, distort, crush, tremolo, ...)
+// over as a `data:` address. node-web-audio-api can run them, but it takes only files,
+// `http:` and `blob:`; without this, every note that needs one is missing. It also gives
+// a worklet the output of the block before instead of silence, so the last block of
+// every note would go on for ever as a hum.
+const CLEAR_FIRST = `{
+  const { registerProcessor } = globalThis;
+  globalThis.registerProcessor = (name, Processor) => {
+    const { process } = Processor.prototype;
+    Processor.prototype.process = function (inputs, outputs, parameters) {
+      for (const output of outputs) for (const channel of output) channel.fill(0);
+      return process.call(this, inputs, outputs, parameters);
+    };
+    registerProcessor(name, Processor);
+  };
+}
+`;
+const { addModule } = webaudio.AudioWorklet.prototype;
+webaudio.AudioWorklet.prototype.addModule = async function (url, options) {
+  const code = await (await fetch(url)).text();
+  return addModule.call(this, URL.createObjectURL(new Blob([CLEAR_FIRST + code])), options);
+};
+
+// The sources of sound that the event being played has connected. None at all: superdough
+// left the event out without an error (the sound "~", speed(0)).
+let sources = [];
+const { connect } = webaudio.AudioNode.prototype;
+webaudio.AudioNode.prototype.connect = function (...to) {
+  if (this instanceof webaudio.AudioScheduledSourceNode || this instanceof webaudio.AudioWorkletNode) sources.push(this);
+  return connect.apply(this, to);
+};
+
 // superdough's reverb generator does `window.filterNode = filter` (debug
 // leftover) and dspworklet registers a window message listener — without a
 // window, every .room() event is silently skipped. Minimal stubs suffice;
@@ -68,6 +106,7 @@ const { values: args } = parseArgs({
     cps: { type: 'string' }, // force a tempo; default: song's setcpm/setcps, else 0.5
     tail: { type: 'string', default: '2' }, // seconds of release/reverb tail
     samples: { type: 'string' }, // comma-separated sample maps, loaded instead of the usual two banks
+    report: { type: 'string' }, // JSON: which events are missing in the WAV, and why
   },
 });
 
@@ -94,9 +133,9 @@ setMaxPolyphony(1_000_000);
 await registerSynthSounds();
 registerZZFXSounds?.();
 try {
-  await loadWorklets(); // distortion/coarse/crush etc.; native nodes work without it
+  await loadWorklets(); // supersaw, pulse, distort, crush, ...; everything else works without them
 } catch (e) {
-  console.warn('worklets unavailable, continuing without:', e.message);
+  console.warn('worklets unavailable, notes that need one will be missing:', e.message);
 }
 const sampleMaps = args.samples?.split(',') ?? [
   'github:tidalcycles/dirt-samples', // bd/sd/hh/cp defaults
@@ -104,30 +143,79 @@ const sampleMaps = args.samples?.split(',') ?? [
 ];
 for (const map of sampleMaps) await samples(map);
 
-const haps = pattern.queryArc(0, cycles).filter((h) => h.hasOnset());
+// `i` is the place of an event in the pattern. extract_labels.mjs counts in the same way.
+const events = pattern
+  .queryArc(0, cycles)
+  .filter((h) => h.hasOnset())
+  .map((hap, i) => ({
+    i,
+    t: hap.whole.begin.valueOf() / cps,
+    dur: hap.duration.valueOf() / cps,
+    value: hap.value,
+    cycle: hap.whole.begin.valueOf(),
+    s: hap.value?.s ?? hap.value?.sound, // superdough writes the name of the bank into `s`
+    bank: hap.value?.bank,
+    missing: null, // or the reason
+  }));
 console.log(
-  `pattern ok: ${haps.length} events over ${cycles} cycles (${(duration - tail).toFixed(1)}s + ${tail}s tail) @ cps=${cps} (${args.cps !== undefined ? 'cli' : cpsSource})`,
+  `pattern ok: ${events.length} events over ${cycles} cycles (${(duration - tail).toFixed(1)}s + ${tail}s tail) @ cps=${cps} (${args.cps !== undefined ? 'cli' : cpsSource})`,
 );
 
-for (const hap of haps) {
-  const t = hap.whole.begin.valueOf() / cps;
-  const dur = hap.duration.valueOf() / cps;
-  try {
-    await superdough(hap.value, t, dur, cps, hap.whole.begin.valueOf());
-  } catch (e) {
-    console.warn(`skip event @${t.toFixed(2)}s:`, e.message);
+const muted = ({ gain, velocity, postgain, FX = [] }) =>
+  [gain, velocity, postgain, ...FX.flatMap((fx) => [fx.gain, fx.velocity])].some((x) => x !== undefined && Number(x) === 0);
+
+// startRendering() waits until the worklets of the notes exist, resume() does not.
+const workletsReady = Object.getOwnPropertySymbols(webaudio.AudioWorklet.prototype).find((x) => x.description.endsWith('check-processor-created'));
+
+// In the order of time, as on a stage. A pattern gives one voice after the other, and
+// a sound with `cut` would then stop a sound that only comes later.
+const waiting = [...events].sort((a, b) => a.t - b.t);
+async function playUntil(time) {
+  while (waiting[0]?.t < time) {
+    const ev = waiting.shift();
+    sources = [];
+    try {
+      await superdough(ev.value, ev.t, ev.dur, cps, ev.cycle);
+      if (!sources.length) ev.missing = 'nothing to play';
+      else if (muted(ev.value)) ev.missing = 'gain 0';
+    } catch (e) {
+      ev.missing = e.message;
+      for (const node of sources) node.disconnect(); // what is reported as missing must not sound, wherever the error came
+    }
   }
+  await ctx.audioWorklet[workletsReady]?.();
 }
 
+// Second by second. A worklet costs time from the moment it exists until its note ends:
+// with all of them there from the start, a song full of supersaws takes many times longer.
+await playUntil(1);
+for (let second = 1; second < duration; second++) {
+  ctx
+    .suspend(second - 0.1)
+    .then(() => playUntil(second + 1))
+    .then(() => ctx.resume());
+}
+await new Promise((done) => setTimeout(done, 200)); // a pause that is registered after the start ends the program
 const buf = await ctx.startRendering();
 
 // interleave + 16-bit PCM WAV, normalizing if the mix clips
 const nCh = buf.numberOfChannels;
 const n = buf.length;
-let peak = 0;
+const step = Math.round(sampleRate / 100);
+const loudest = new Float32Array(Math.ceil(n / step)); // of every 10 ms, all channels together
 for (let ch = 0; ch < nCh; ch++) {
   const data = buf.getChannelData(ch);
-  for (let i = 0; i < n; i++) peak = Math.max(peak, Math.abs(data[i]));
+  for (let i = 0; i < n; i++) loudest[Math.floor(i / step)] = Math.max(loudest[Math.floor(i / step)], Math.abs(data[i]));
+}
+const peak = loudest.reduce((a, b) => Math.max(a, b), 0);
+
+// A note can be silent without any error: an empty recording, a filter that lets nothing
+// through, a tone above half the sample rate. It is seen here when nothing else sounds
+// at the same time (below -80 dB from its start to its end).
+for (const ev of events) {
+  if (ev.missing) continue;
+  const heard = loudest.subarray(Math.floor(ev.t * 100), Math.ceil((ev.t + Math.max(ev.dur, 0.25)) * 100));
+  if (heard.every((x) => x < 1e-4)) ev.missing = 'silent';
 }
 const gain = peak > 1 ? 0.95 / peak : 1;
 const pcm = new Int16Array(n * nCh);
@@ -158,7 +246,24 @@ writeFileSync(args.out, Buffer.concat([header, Buffer.from(pcm.buffer)]));
 console.log(
   `wrote ${args.out}: ${duration.toFixed(1)}s, ${sampleRate} Hz, ${nCh}ch, peak ${peak.toFixed(3)}${gain !== 1 ? ` (normalized x${gain.toFixed(2)})` : ''}`,
 );
+
+const missing = events.filter((ev) => ev.missing);
+if (args.report) {
+  const left_out = missing.map(({ i, t, s, bank, missing: why }) => ({ i, t: +t.toFixed(6), s, bank, why }));
+  writeFileSync(args.report, JSON.stringify({ cps, cycles, events: events.length, left_out }, null, 1));
+}
 if (peak === 0) {
   console.error('WARNING: rendered audio is silent!');
   process.exit(2);
 }
+if (missing.length) {
+  const count = {};
+  for (const { s, bank, missing: why } of missing) {
+    const name = `${[bank, s ?? 'no sound name'].filter(Boolean).join(' ')} (${why})`;
+    count[name] = (count[name] ?? 0) + 1;
+  }
+  const names = Object.entries(count).sort((a, b) => b[1] - a[1]).map(([name, k]) => `${k}x ${name}`);
+  console.error(`WARNING: ${missing.length} of ${events.length} notes are missing: ${names.join(', ')}`);
+  process.exit(3);
+}
+process.exit(0); // the thread of the worklets would keep the program alive

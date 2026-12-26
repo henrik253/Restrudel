@@ -15,6 +15,7 @@ Per song (under <data-home>/strudel_yourmt3_16k/<id>/):
   song.js           the Strudel source
   labels.json       ground-truth events from data_gen/extract_labels.mjs
   mix.wav           16 kHz mono render (data_gen/render_offline.mjs)
+  render_report.json which events are not in mix.wav (their labels are dropped)
   *_notes.npy       YourMT3 Note list      (utils.note_event_dataclasses.Note)
   *_note_events.npy YourMT3 NoteEvent list (via utils.note2event)
   *.mid             the labels as MIDI (their note_event2midi; listenable)
@@ -31,6 +32,8 @@ Fine-tuning gotchas handled here:
     Snare: same "Snare Drum" bucket as sd=38, but distinguishable in MIDI);
   - binary velocity (their convention for synthetic data);
   - onset alignment audio<->labels is measured per song and reported;
+  - a note that the player could not play loses its label (heard.py), and
+    strudel_build_report.json counts them by sound;
   - every song passes queryArc (extraction fails -> song skipped + logged).
 
 Usage:
@@ -46,9 +49,13 @@ import re
 import subprocess
 import sys
 import wave
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from heard import heard, sound_name  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 NODE_TIMEOUT = 180  # seconds per song; corpus snippets can be pathological
@@ -231,6 +238,10 @@ def assign_programs(events):
 
 
 # ----------------------------------------------------------- song pipeline ---
+RENDERED = (0, 3)  # render_offline.mjs: every note is in the WAV, or its report names those that are not
+SILENT = 2
+
+
 def run_node(script: str, song_js: Path, extra: list) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["node", str(REPO / "data_gen" / script), "--file", str(song_js), *extra],
@@ -286,11 +297,23 @@ def build_song(song, out_dir: Path, cycles: int, amt, stats):
         stats["sample_events_dropped"] += dropped_samples
 
     # 2. audio: 16 kHz mono, tempo identical to the labels by construction
-    wav = d / "mix.wav"
-    r = run_node("render_offline.mjs", song_js,
-                 ["--cycles", str(cycles), "--sr", "16000", "--ch", "1", "--out", str(wav)])
-    if r.returncode != 0:
+    wav, report_json = d / "mix.wav", d / "render_report.json"
+    report_json.unlink(missing_ok=True)
+    render = ["--cycles", str(cycles), "--sr", "16000", "--ch", "1", "--out", str(wav), "--report", str(report_json)]
+    r = run_node("render_offline.mjs", song_js, render)
+    if r.returncode not in RENDERED + (SILENT,):  # once more: a sound bank did not load, or the player stumbled under load
+        r = run_node("render_offline.mjs", song_js, render)
+    if r.returncode not in RENDERED:
         stats["failed_render"].append((sid, node_error(r)))
+        return None
+    usable, silent = heard(usable, labels, json.loads(report_json.read_text()))
+    stats["notes"] += len(usable)
+    if silent:
+        stats["silent_notes_dropped"] += len(silent)
+        stats["songs_with_silent_notes"] += 1
+        stats["silent_notes_by_sound"].update(sound_name(e) for e in silent)
+    if not usable:
+        stats["no_events"].append(sid)
         return None
 
     # 3. YourMT3 Note / NoteEvent files
@@ -427,6 +450,7 @@ def main():
 
     stats = {"failed_eval": [], "failed_render": [], "no_events": [],
              "sample_events_dropped": 0, "pitch_out_of_range": 0,
+             "notes": 0, "silent_notes_dropped": 0, "songs_with_silent_notes": 0, "silent_notes_by_sound": Counter(),
              "unknown_sounds": set(), "unknown_drums": set(),
              "onset_deltas": []}
     entries = {}
@@ -487,6 +511,9 @@ def main():
         print(f"unknown pitched sounds -> program {DEFAULT_PROGRAM}: {sorted(stats['unknown_sounds'])[:20]}")
     if stats["unknown_drums"]:
         print(f"unknown drum sounds (events dropped): {sorted(stats['unknown_drums'])[:20]}")
+    if stats["silent_notes_dropped"]:
+        print(f"notes without a sound, labels dropped: {stats['silent_notes_dropped']} (kept: {stats['notes']}) in "
+              f"{stats['songs_with_silent_notes']} songs: {dict(stats['silent_notes_by_sound'].most_common(12))}")
     if stats["sample_events_dropped"]:
         print(f"unpitched sample events dropped: {stats['sample_events_dropped']}")
     for key in ("failed_eval", "failed_render", "no_events"):

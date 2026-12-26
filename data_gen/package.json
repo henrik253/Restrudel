@@ -5,7 +5,8 @@
   "type": "module",
   "private": true,
   "scripts": {
-    "postinstall": "node patch_kabelsalat.mjs"
+    "postinstall": "node patch_kabelsalat.mjs",
+    "test": "node --test test/*.test.mjs"
   },
   "license": "ISC",
   "dependencies": {
