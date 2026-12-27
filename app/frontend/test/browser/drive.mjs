@@ -281,7 +281,7 @@ try {
     }
     if (step.tap) {
       const where = await evaluate(
-        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e?.getClientRects().length)return null;const b=e.getBoundingClientRect(),v=visualViewport;return [b.left+b.width/2-v.offsetLeft,b.top+b.height/2-v.offsetTop]})()`,
+        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e?.checkVisibility())return null;const b=e.getBoundingClientRect(),v=visualViewport;return [b.left+b.width/2-v.offsetLeft,b.top+b.height/2-v.offsetTop]})()`,
       );
       if (!where.value) throw new Error(`nothing to tap for ${step.tap}`);
       place = where.value;

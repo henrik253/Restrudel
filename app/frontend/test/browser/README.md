@@ -114,8 +114,8 @@ but the server is not told so, and it converts it like the song of any visitor.
 What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
 `run.sh` prints how many jobs the backend created: one per run, two in
-`replace-at-once`, `second-selection`, `level`, `paper-second`, `money`,
-`paper-paused` and `paper-example`, three in `paper-part` and `example`, four in `paper-faults`, and none
+`replace-at-once`, `second-selection`, `level`, `paper-second`, `money` and
+`paper-example`, three in `paper-part` and `example`, four in `paper-faults`, and none
 in the runs of the library, which needs no server (`paper-both` also converts a song).
 The server writes with every job which song and which part it is. `run.sh` also
 prints how many snippets went to the GPU, which is what costs money. An example
