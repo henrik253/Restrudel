@@ -4,7 +4,8 @@
 
 [![The start page: a sheet of paper on which a song has drawn its picture](app/frontend/public/card.jpg)](https://restrudel.tech)
 
-Mark up to ten seconds of a song. Restrudel writes down the notes and gives them
+Mark up to ten seconds of a song. Choose a file, or press *Listen* and let the song
+play on another device next to yours. Restrudel writes down the notes and gives them
 back as a short program in [Strudel](https://strudel.cc), a language for playing
 music with code. You hear it at once, change it by hand or in words ("darker bass,
 softer drums"), and every song draws a picture of its own while it plays.
