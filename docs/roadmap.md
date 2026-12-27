@@ -510,8 +510,8 @@ Work packages, in dependency order:
         listens on 127.0.0.1 only.
   - [x] Fixed on the way: a regeneration stayed in state `done`, so it showed no
         progress and could not be cancelled.
-  - [ ] Set a spending limit at RunPod and at Anthropic: the backend counts
-        requests, not dollars.
+  - [ ] Set a spending limit at Anthropic, and at RunPod no automatic payment: the
+        backend counts dollars since A22, but what it counts is an estimate.
   - [ ] Left open: hardening of the systemd unit (own user, `ProtectHome`).
 
 - [x] **A12 — Faults stay small** (architecture step 1, built 2026-12-24;
@@ -890,9 +890,8 @@ Work packages, in dependency order:
   - [ ] Not tested here: the real GPU endpoint. **Nobody has seen the real
         converter's answer to these two recordings yet**: after the deploy, open
         both examples and look at the code.
-  - [ ] Next (architecture step 4, second half): a limit in dollars instead of a
-        number of conversions per day. Then the library: a list of songs to choose
-        from, mainly classical.
+  - [x] Next (architecture step 4, second half): a limit in dollars next to the
+        number of conversions per day, A22. The library, mainly classical, is A21.
 
 - [x] **A19 — The code changes in words, and nothing typed gets lost** (built
       2026-12-25, branch `paper-change-with-words`; active on the server after the
@@ -943,10 +942,9 @@ Work packages, in dependency order:
   - [ ] Not tested here: **no real language model has answered a wish yet.** The
         runs show what the server and the page do with an answer, not how good the
         answers are. Also a real phone, Safari and the sound.
-  - [ ] For the limit in dollars (architecture step 4, second half): a change in
-        words is its own step in `npm run stats`. An estimate from the length of the
-        question: 0.4 cents for usual code, 6 cents for the longest code that is
-        allowed, with two attempts.
+  - [x] For the limit in dollars (A22): a change in words is its own step in
+        `npm run stats`. An estimate from the length of the question: 0.4 cents for
+        usual code, 6 cents for the longest code that is allowed, with two attempts.
 
 - [x] **A20 — The page on paper is the start page** (built 2026-12-25, branch
       `paper-start`; active on the server after the next deploy):
@@ -1027,6 +1025,53 @@ Work packages, in dependency order:
   - [ ] Not tested here: how the pieces sound, a real phone, and Safari. A chat that
         shows a preview of a piece's address shows the picture of Restrudel, not the
         piece: the server would have to know the pieces for that.
+
+- [x] **A22 — A limit in dollars** (architecture step 4, second half, built
+      2026-12-26, branch `arch-4b-limit-in-dollars`; active on the server after the
+      next deploy):
+  - [x] **The server stops asking for paid work** when it has cost about $1 in 24
+        hours or $10 in 30 days, and one visitor has at most a quarter of a day
+        (`app/backend/src/budget.mjs`). All three are settings. Both times are windows
+        that move along, so midnight brings no new money. `LIMIT_USD_PER_DAY=0` is the
+        switch that stops everything that costs money.
+  - [x] **What costs nothing goes on:** the pieces of the library, the examples that
+        are converted already, and code written from the notes without the language
+        model.
+  - [x] **The sentence says why, until when, and what still works:** "This free demo
+        has used its money for today. New conversions work again in about 5 hours. All
+        pieces of the library still open.", and next to it *Find a piece*. The earlier
+        page leads to its examples. A wish is refused where it was typed, and its
+        words stay there.
+  - [x] **A job holds money from its start on:** 4 cents for a conversion, 2 for the
+        same notes written again, 1 to 6 for a change in words (the longer the code, the
+        more). At its end only what was measured counts. So eight jobs at the same moment
+        cannot all count on the last cent, and a cancelled one lets go when nothing works
+        on it any more.
+  - [x] **A cost that nobody knows is not free.** A GPU run without a price counts the
+        time that we waited for it, a call to the language model without one 3 cents.
+        When no GPU had the job, when the model refused, and for the stand-ins of a
+        development machine it is 0.
+  - [x] **A restart does not begin at zero.** Both sums are read from the numbers that
+        A16 writes down anyway, so the database did not have to change. Whose money it
+        was stays in memory only, for a day; the share of a visitor begins again.
+  - [x] **A refusal uses up nothing,** and a conversion that fails because of us no
+        longer counts as one of the visitor's.
+  - [x] **To look at it:** the last line of `npm run stats`, and `/healthz`: which limit
+        is in the way, and whether the last three conversions all failed because of us.
+        `npm run examples` counts for no visitor, only for all together, and says at its
+        end how much of the money is used.
+  - [x] On the way: a limit or a price that is no plain number stops the start and is
+        named. The other fixed limits are in the table of `deploy/README.md`.
+  - [x] Proof: 318 server tests and 294 page tests pass, 77 of them new. Each of 72
+        deliberate faults makes the test fail that is meant for it. In a real browser the
+        new runs `money`, `paper-money` and `paper-paused` use the limit up, set it to 0
+        and open what costs nothing; twelve older runs that touch the same places pass as
+        before.
+  - [ ] It is an estimate: the seconds that RunPod bills while a worker waits for the next
+        job are not in it, and a conversion that is running is not broken off. So two
+        ceilings outside of this program stay necessary (`deploy/README.md`, Limits).
+  - [ ] Not tested here: the bills of RunPod and Anthropic next to our sum, a real phone,
+        Safari.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
