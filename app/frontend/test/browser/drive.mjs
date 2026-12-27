@@ -13,6 +13,8 @@
 //   {signal:"SIGKILL"}                    end the backend that backend.sh has started
 //   {fresh:true}                          the same, and it starts again with an empty
 //                                         data folder: no answer of an example is kept
+//   {limits:"LIMIT_USD_PER_DAY=0"}        the same, and it starts again with this
+//                                         setting. Without this step it has no limits
 //   {file:"name.mp3", big:true}           choose a file of public/examples/, as a
 //                                         visitor chooses one of their own. big: as
 //                                         WAV, 5 MB, for the runs with a slow line
@@ -153,8 +155,11 @@ await S('Network.setCacheDisabled', { cacheDisabled: true });
 // What the fake GPU answers, in files that it reads before every answer. A run
 // starts and ends without them, so no run inherits the notes of the last one.
 const gpu = (file, text) => (text === null ? rmSync(join(out, file), { force: true }) : writeFileSync(join(out, file), text));
-const plainGpu = () => ['gpu_notes.json', 'gpu_breaks', 'llm.json'].forEach((file) => gpu(file, null));
+const plainGpu = () => ['gpu_notes.json', 'gpu_breaks', 'llm.json', 'limits'].forEach((file) => gpu(file, null));
 plainGpu();
+let limited = false;
+/** backend.sh starts it again. */
+const endBackend = (signal) => process.kill(Number(readFileSync(join(out, 'backend.pid'), 'utf8')), signal);
 
 const report = { name, startedAt: new Date().toISOString(), reads: [], steps: [], console: [] };
 let first = true;
@@ -183,9 +188,15 @@ const press = async (keys) => {
 try {
   for (const step of JSON.parse(readFileSync(file, 'utf8'))) {
     if (step.fresh) {
-      process.kill(Number(readFileSync(join(out, 'backend.pid'), 'utf8')), 'SIGKILL');
+      endBackend('SIGKILL');
       rmSync(join(out, 'data'), { recursive: true, force: true });
       report.steps.push('the backend starts again with an empty data folder');
+    }
+    if (step.limits) {
+      gpu('limits', step.limits);
+      limited = true;
+      endBackend('SIGTERM');
+      report.steps.push(`the backend starts again with ${step.limits}`);
     }
     if (step.size) {
       await S('Emulation.setDeviceMetricsOverride', {
@@ -230,7 +241,7 @@ try {
       report.steps.push(`SHOWN (visibilityState=${(await evaluate('document.visibilityState')).value})`);
     }
     if (step.signal) {
-      process.kill(Number(readFileSync(join(out, 'backend.pid'), 'utf8')), step.signal);
+      endBackend(step.signal);
       report.steps.push(`${step.signal} to the backend`);
     }
     if (step.file) {
@@ -270,7 +281,7 @@ try {
     }
     if (step.tap) {
       const where = await evaluate(
-        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e?.getClientRects().length)return null;const b=e.getBoundingClientRect(),v=visualViewport;return [b.left+b.width/2-v.offsetLeft,b.top+b.height/2-v.offsetTop]})()`,
+        `(()=>{const e=document.querySelector(${JSON.stringify(step.tap)});if(!e?.checkVisibility())return null;const b=e.getBoundingClientRect(),v=visualViewport;return [b.left+b.width/2-v.offsetLeft,b.top+b.height/2-v.offsetTop]})()`,
       );
       if (!where.value) throw new Error(`nothing to tap for ${step.tap}`);
       place = where.value;
@@ -338,6 +349,7 @@ try {
   if (r.result?.data) writeFileSync(join(out, 'img', `${name}-failed.jpg`), Buffer.from(r.result.data, 'base64'));
 } finally {
   plainGpu();
+  if (limited) endBackend('SIGTERM'); // the next run has none
   report.console = [...new Set(logs)].slice(0, 40);
   report.finishedAt = new Date().toISOString();
   writeFileSync(join(out, `${name}.json`), JSON.stringify(report, null, 2));

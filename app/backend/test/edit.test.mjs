@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { describe, it } from 'node:test';
 
 import { applyAnswer, buildChangePrompt, changeCode } from '../src/codegen/edit.mjs';
+import { measurer } from '../src/lib/measure.mjs';
 import { createApp } from '../src/server.mjs';
 import { readSteps } from '../src/store.mjs';
 import {
@@ -221,8 +222,25 @@ describe('a change', { skip: needsEngine }, () => {
     // Half typed. The change stays what it is, and so does the slip, which the page points out.
     const half = CODE.replace('.gain( .3 )', '.gain( .3 ');
     assert.equal((await change(model(DARKER), { code: half })).code, half.replace('lpf(800)', 'lpf(300)'));
-    // But a change that breaks something of its own is.
-    await assert.rejects(change(model(block(7, '  .sound("sawtooth").lpf(')), { code: own }), { code: 'change_failed' });
+    // But a change that breaks something of its own is. The code before is checked only once.
+    const checks = [];
+    await assert.rejects(change(model(block(7, '  .sound("sawtooth").lpf(')), {
+      code: own, measure: measurer((row) => checks.push(row.error)),
+    }), { code: 'change_failed' });
+    assert.equal(checks.length, 3, 'two answers and the code before');
+  });
+
+  it('is checked in a limited time', async () => {
+    const endless = CODE.replace('setcpm(120/4)', 'setcpm(120/4); while (true);');
+    const took = [];
+    const { code } = await change(model(DARKER), {
+      code: endless,
+      config: testConfig({ dataGenDir, changeCheckTimeoutMs: 1000 }),
+      measure: measurer((row) => took.push(row.ms)),
+    });
+    assert.equal(code, endless.replace('lpf(800)', 'lpf(300)'), 'the same trouble before and after');
+    assert.equal(took.length, 2);
+    for (const ms of took) assert.ok(ms < 10_000, `${ms} ms`);
   });
 
   it('takes no more room for an answer than the code can need', async () => {

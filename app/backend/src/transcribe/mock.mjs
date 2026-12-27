@@ -31,7 +31,8 @@ function mockEvents() {
 export function createMockTranscriber({ delayMs = 0 } = {}) {
   return {
     name: 'mock',
-    async transcribe(_wavBuffer, { onProgress, signal, model } = {}) {
+    async transcribe(_wavBuffer, { onProgress, signal, model, onNumbers } = {}) {
+      onNumbers?.({ usd: 0 });
       if (delayMs > 0) {
         const steps = Math.max(1, Math.ceil(delayMs / 500));
         for (let i = 0; i < steps; i++) {

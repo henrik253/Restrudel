@@ -137,7 +137,7 @@ export interface JobErrorMsg {
   revision?: number;
   code: string;
   message: string;
-  /** With code 'rate_limited'. */
+  /** With a refusal, when waiting helps. */
   retryAfterSec?: number;
 }
 

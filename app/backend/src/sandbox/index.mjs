@@ -27,10 +27,10 @@ export const SANDBOX_FLAGS = PERMISSION_FLAG
  * @returns {Promise<{ok: true, events: number} | {ok: false, error: string}>}
  * @throws on timeout, cancellation and when the worker itself breaks
  */
-export async function evaluateInSandbox(code, { cycles, config, signal }) {
+export async function evaluateInSandbox(code, { cycles, config, signal, timeoutMs = config.validateTimeoutMs }) {
   const { stdout } = await runCommand(process.execPath, [...SANDBOX_FLAGS, WORKER], {
     input: JSON.stringify({ engine: engineBundle(config.dataGenDir), code, cycles }),
-    timeoutMs: config.validateTimeoutMs,
+    timeoutMs,
     signal,
     env: {},
   });

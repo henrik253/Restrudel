@@ -7,8 +7,9 @@
 // Reads next to a running server and changes nothing. What a row is: store.mjs.
 import { parseArgs } from 'node:util';
 
-import { loadConfig } from './config.mjs';
-import { readSteps } from './store.mjs';
+import { Budget, inDollars } from './budget.mjs';
+import { configOrExit } from './config.mjs';
+import { readCosts, readSteps } from './store.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Where the service keeps it: StateDirectory= in deploy/restrudel-backend.service. */
@@ -89,14 +90,26 @@ export function report(rows, days) {
   ].join('\n\n');
 }
 
+/**
+ * What the limits in dollars have counted so far. That can be more than the cost
+ * above: a run whose cost is not known counts here, with about the most it can be.
+ * @param {object[]} costs from readCosts()
+ */
+export function spending(costs, { limits, runpod }) {
+  const budget = new Budget(limits, { usdPerHour: runpod.usdPerHour });
+  budget.resume(costs);
+  return `The limits count ${inDollars(budget.used)}.`;
+}
+
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop());
 if (isMain) {
   const { values } = parseArgs({ options: { days: { type: 'string', default: '7' }, dir: { type: 'string' } } });
   const days = Number(values.days);
-  const dir = values.dir ?? loadConfig().dataDir ?? SERVICE_DIR;
+  const config = configOrExit();
+  const dir = values.dir ?? config.dataDir ?? SERVICE_DIR;
   try {
     if (!(days > 0)) throw new Error('--days needs a number');
-    console.log(report(readSteps(dir, Date.now() - days * DAY_MS), days));
+    console.log(`${report(readSteps(dir, Date.now() - days * DAY_MS), days)}\n${spending(readCosts(dir), config)}`);
   } catch (e) {
     console.error(`No numbers from ${dir}: ${e.message}. For another folder: npm run stats -- --dir FOLDER`);
     process.exitCode = 1;

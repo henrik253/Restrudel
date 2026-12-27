@@ -5,14 +5,18 @@
 //   npm run examples -- --again            all of them
 //   npm run examples -- --again fur-elise  … or only this one
 //
-// Asks the running server for each of them, as a visitor would: a conversion here
-// costs what every conversion costs. deploy/setup_server.sh calls it. It ends
-// with 1 when an example has no answer of today's converter, for whatever reason.
+// Asks the running server for each of them. A conversion here costs what every
+// conversion costs, about a cent or two, and the limits for all visitors together
+// hold for it too. It has no share like a visitor (connection.mjs), so many
+// examples can take much of a day: it says at the end how much that is.
+// deploy/setup_server.sh calls it. It ends with 1 when an example has no answer of
+// today's converter, for whatever reason.
 import { once } from 'node:events';
 import { parseArgs } from 'node:util';
 import WebSocket from 'ws';
 
-import { loadConfig } from './config.mjs';
+import { inDollars } from './budget.mjs';
+import { configOrExit } from './config.mjs';
 import { Examples, USUAL } from './examples.mjs';
 import { ANSWER, MSG } from './protocol.mjs';
 
@@ -75,7 +79,7 @@ async function* messages(ws) {
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop());
 if (isMain) {
   const { values, positionals } = parseArgs({ options: { again: { type: 'boolean', default: false } }, allowPositionals: true });
-  const config = loadConfig();
+  const config = configOrExit();
   const { songs, leftOut } = new Examples({ config, log: { warn: (text) => console.error(text) } });
   const names = songs.map((song) => song.id.replace('example:', ''));
   const unknown = positionals.filter((name) => !names.includes(name));
@@ -87,5 +91,8 @@ if (isMain) {
     console.log(`${song.title}: ${text}`);
     if (!ok) missing += 1;
   }
+  // The server knows what it has counted, also when it keeps nothing on a disk.
+  const { usd } = await fetch(`http://127.0.0.1:${config.port}/healthz`).then((res) => res.json()).catch(() => ({}));
+  if (usd) console.log(`With all visitors that is about ${inDollars(usd)}.`);
   if (missing) process.exitCode = 1;
 }

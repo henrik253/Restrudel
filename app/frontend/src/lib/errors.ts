@@ -39,7 +39,7 @@ const FRIENDLY: Record<string, string> = {
 };
 
 // The server's own sentence says how long to wait, so it is the better text.
-const SERVER_WORDS = new Set(['rate_limited', 'server_busy']);
+const SERVER_WORDS = new Set(['rate_limited', 'server_busy', 'budget_used']);
 
 export interface Fault {
   code: string;

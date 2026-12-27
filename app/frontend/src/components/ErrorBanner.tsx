@@ -5,9 +5,12 @@ import styles from './ErrorBanner.module.css';
 
 export function ErrorBanner({
   error,
+  more,
   onDismiss,
 }: {
   error: { code: string; message: string };
+  /** What one can do now, as another sentence. */
+  more?: string;
   onDismiss: () => void;
 }) {
   const friendly = sentenceFor(error);
@@ -21,6 +24,7 @@ export function ErrorBanner({
       <span>
         {friendly ?? 'Something went wrong.'}
         {!friendly && error.message ? <span className={styles.detail}> {error.message}</span> : null}
+        {more && ` ${more}`}
       </span>
       <button className={styles.dismiss} onClick={onDismiss} aria-label="Dismiss">
         ✕

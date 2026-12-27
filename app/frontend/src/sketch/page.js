@@ -2168,8 +2168,9 @@ function heed() {
 
 setTimeout(heed, 3100);
 
-function complain(problem) {
-  $('#nothing').textContent = problem.text;
+function complain({ text, library = false }) {
+  $('#nothing span').textContent = text;
+  $('#nothing button').hidden = !library;
   $('#nothing').hidden = false;
   findRoom();
 }

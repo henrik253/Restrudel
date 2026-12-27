@@ -4,6 +4,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { HOLD } from './budget.mjs';
 import { parseAllowedOrigins } from './lib/origin.mjs';
 
 const BACKEND_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -22,7 +23,19 @@ function loadDotEnv(path) {
 }
 
 const int = (v, fallback) => (v !== undefined && v !== '' ? Number.parseInt(v, 10) : fallback);
-const decimal = (v, fallback) => (v !== undefined && v !== '' ? Number.parseFloat(v) : fallback);
+
+/**
+ * A limit or a price: a number from 0 on. Anything else ends the start with a
+ * sentence. Every comparison with NaN is false, so such a limit would refuse
+ * everybody, or nobody, and no one would know why.
+ */
+function amount(env, name, fallback) {
+  const text = (env[name] ?? '').replace(/(^|\s)#.*$/, '').trim();
+  if (text === '') return fallback;
+  const value = Number(text);
+  if (Number.isFinite(value) && value >= 0) return value;
+  throw new Error(`${name}=${text} cannot be used. It has to be a number from 0 on, like 5 or 0.25, without a unit.`);
+}
 
 // `npm run dev` serves the page on another port than the backend
 // (app/frontend/src/lib/upload.ts), so the two Vite addresses have to be
@@ -41,6 +54,7 @@ export const isProduction = (env = process.env) =>
 export function loadConfig(env = process.env) {
   if (env === process.env) loadDotEnv(join(BACKEND_ROOT, '.env'));
   const repoRoot = env.REPO_ROOT ?? resolve(BACKEND_ROOT, '..', '..');
+  const usdPerDay = amount(env, 'LIMIT_USD_PER_DAY', 1);
   return {
     version: '0.9.0-beta',
     // Only this machine: visitors come through Caddy, which passes on their address
@@ -61,7 +75,8 @@ export function loadConfig(env = process.env) {
     // (StateDirectory=). Neither of them: everything stays in memory.
     dataDir: env.DATA_DIR || env.STATE_DIRECTORY?.split(':')[0] || null,
     // How long the numbers of `npm run stats` stay. They hold nothing of a visitor.
-    numbersTtlMs: int(env.KEEP_NUMBERS_DAYS, 90) * 24 * 60 * 60 * 1000,
+    // The limit for a month counts them after a restart, so 31 days are the least.
+    numbersTtlMs: Math.max(31, amount(env, 'KEEP_NUMBERS_DAYS', 90)) * 24 * 60 * 60 * 1000,
     transcriber: env.TRANSCRIBER ?? 'mock',
     mockDelayMs: int(env.MOCK_DELAY_MS, 0),
     // m2s+polish | m2s | llm — per-job overridable from the client.
@@ -99,7 +114,7 @@ export function loadConfig(env = process.env) {
       // The submit carries the audio, so it gets its own limit.
       submitTimeoutMs: int(env.RUNPOD_SUBMIT_TIMEOUT_MS, 60_000),
       // What an hour of the endpoint's GPU costs, for the estimate in the numbers.
-      usdPerHour: decimal(env.GPU_USD_PER_HOUR, 0.75),
+      usdPerHour: amount(env, 'GPU_USD_PER_HOUR', 0.75),
     },
     m2s: {
       // Pinned submodule (GPL-3.0) invoked as a subprocess — see codegen/m2s.mjs.
@@ -130,6 +145,7 @@ export function loadConfig(env = process.env) {
     },
     jobTtlMs: int(env.JOB_TTL_MS, 60 * 60 * 1000),
     validateTimeoutMs: int(env.VALIDATE_TIMEOUT_MS, 30_000),
+    changeCheckTimeoutMs: 10_000, // the same for a change in words (codegen/edit.mjs), which checks more often
     limits: {
       maxPayloadBytes: 1024 * 1024, // ws frame cap; connection dies above this
       maxWavBytes: int(env.MAX_WAV_BYTES, 700_000), // 10 s @ 16 kHz mono PCM16 = ~320 KB
@@ -140,16 +156,32 @@ export function loadConfig(env = process.env) {
       maxCodeChars: 20_000, // code that a visitor wants changed; the converter writes about 1000
       // How much may be used, see limits.mjs. LIMITS=off is for development.
       enabled: env.LIMITS !== 'off',
-      conversionsPerHour: int(env.LIMIT_CONVERSIONS_PER_HOUR, 20), // one visitor
-      regenerationsPerHour: int(env.LIMIT_REGENERATIONS_PER_HOUR, 40), // one visitor
-      uploadsPerHour: int(env.LIMIT_UPLOADS_PER_HOUR, 30), // one visitor
-      examplesPerHour: int(env.LIMIT_EXAMPLES_PER_HOUR, 200), // one visitor; they cost nothing, but take some room
-      conversionsPerDay: int(env.LIMIT_CONVERSIONS_PER_DAY, 300), // all visitors
-      regenerationsPerDay: int(env.LIMIT_REGENERATIONS_PER_DAY, 600), // all visitors
+      conversionsPerHour: amount(env, 'LIMIT_CONVERSIONS_PER_HOUR', 20), // one visitor
+      regenerationsPerHour: amount(env, 'LIMIT_REGENERATIONS_PER_HOUR', 40), // one visitor
+      uploadsPerHour: amount(env, 'LIMIT_UPLOADS_PER_HOUR', 30), // one visitor
+      examplesPerHour: amount(env, 'LIMIT_EXAMPLES_PER_HOUR', 200), // one visitor; they cost nothing, but take some room
+      conversionsPerDay: amount(env, 'LIMIT_CONVERSIONS_PER_DAY', 300), // all visitors
+      regenerationsPerDay: amount(env, 'LIMIT_REGENERATIONS_PER_DAY', 600), // all visitors
+      // And how much money, see budget.mjs. 0: only what costs nothing, the examples that are ready.
+      usdPerDay, // all visitors
+      usdPerMonth: amount(env, 'LIMIT_USD_PER_MONTH', 10), // all visitors
+      // One visitor, in a day: a quarter of it, but never less than one conversion needs.
+      usdPerVisitor: amount(env, 'LIMIT_USD_PER_VISITOR', Math.max(usdPerDay / 4, HOLD.conversion)),
       runningJobsPerVisitor: 3,
       runningJobs: 8, // transcribed one after the other: more would only wait
+      openedExamples: 1000, // of all visitors, at the same time
       parallelUploads: 4, // each is held in memory until it is complete
       storedUploadBytes: 2 * 1024 ** 3,
     },
   };
+}
+
+/** For a program that somebody starts: a wrong setting ends it with one sentence, not with a stack trace. */
+export function configOrExit() {
+  try {
+    return loadConfig();
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
 }

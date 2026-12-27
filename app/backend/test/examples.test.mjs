@@ -421,7 +421,7 @@ describe('npm run examples', { skip: noEngine }, () => {
     const { app, asked, examples, port } = await start({ examples: listOf(SONG, other) });
     await (await visitor(port)).open();
     const { stdout } = await command(port, examples);
-    assert.match(stdout, /^My Song: was there already\nOther: converted in \d+\.\d s\n$/);
+    assert.match(stdout, /^My Song: was there already\nOther: converted in \d+\.\d s\nWith all visitors that is about \$.+\.\n$/);
     assert.deepEqual(app.examples.count, { listed: 2, ready: 2 });
     assert.equal(asked.gpu, 2);
     await command(port, examples, '--again', 'other');
@@ -467,7 +467,7 @@ describe('npm run examples', { skip: noEngine }, () => {
     /** Ends with 1, and has done what it could. */
     const fails = (args, why) => assert.rejects(command(port, examples, ...args), (e) => {
       assert.equal(e.code, 1);
-      assert.match(e.stdout, /^My Song: .+\n$/);
+      assert.match(e.stdout, /^My Song: .+\nWith all visitors .+\n$/);
       assert.match(e.stderr, why);
       return true;
     });

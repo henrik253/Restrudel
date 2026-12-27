@@ -174,6 +174,41 @@ test('every problem is told once, in the words of this page', async () => {
   }
 });
 
+test('no money for a new song: until when, and the way to the pieces that cost nothing', async () => {
+  const p = await converting();
+  await p.result('job-1');
+  const USED_UP = 'This free demo has used its money for today.';
+  p.page.convert(PART, SOUND);
+  await p.say({
+    type: 'job.error', requestId: p.sent('job.create').at(-1).requestId, code: 'budget_used', retryAfterSec: 18_000,
+    message: `${USED_UP} New conversions work again in about 5 hours.`,
+  });
+  const { problem, working, code } = p.page.getState();
+  assert.deepEqual(problem, {
+    text: `${USED_UP} New conversions work again in about 5 hours. All pieces of the library still open.`, library: true,
+  });
+  assert.deepEqual([working, code], [false, elise.code], 'and the song from before is still there');
+
+  // The code on the sheet needs no library.
+  for (const ask of [() => p.page.change('darker'), () => p.page.rewrite({ bpm: 90 })]) {
+    ask();
+    assert.equal(p.page.getState().problem, null);
+    await p.say({
+      type: 'job.error', requestId: p.sent('job.regenerate').at(-1).requestId, jobId: 'job-1', code: 'budget_used',
+      message: `${USED_UP} The AI can change your code again in about 5 hours.`,
+    });
+    assert.deepEqual(p.page.getState().problem, {
+      text: `${USED_UP} The AI can change your code again in about 5 hours. You can still type into it yourself.`, library: false,
+    });
+    assert.deepEqual([p.page.getState().changing, p.page.getState().code], [false, elise.code]);
+  }
+
+  p.page.convert(PART, SOUND);
+  await p.accept('job-2');
+  await p.fail('job-2', 'gpu_failed');
+  assert.equal(p.page.getState().problem!.library, false, 'any other problem is one of this part');
+});
+
 test('what the visitor has stopped is no problem', async () => {
   const p = await converting();
   p.page.stop();

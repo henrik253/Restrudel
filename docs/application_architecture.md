@@ -137,7 +137,8 @@ now at `/classic.html`; the rules in `src/lib/` belong to both.
 - Secrets: RunPod API key + endpoint ID in server env only.
 - Limits (implemented 2026-12-23, roadmap A11): max upload size and interval
   length, conversions/regenerations/uploads per visitor and per day, running
-  jobs — every conversion costs real GPU cents. Defaults:
+  jobs — every conversion costs real GPU cents. Since 2026-12-26 (A22) also the
+  money itself: so many dollars in 24 hours, in 30 days, and per visitor. Defaults:
   [deploy/README.md](../deploy/README.md#limits).
 - Generated code is untrusted input: the backend evaluates it only in the
   sandbox (`app/backend/src/sandbox/`, see [app/README.md](../app/README.md)).

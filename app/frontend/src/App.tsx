@@ -121,6 +121,9 @@ export default function App() {
   }, [replaceFile]);
 
   const example = exampleOf(track.uploadId);
+  // No money for a new conversion. The examples are converted already; the code
+  // on the screen (writing it again was refused) has no use for that advice.
+  const examplesOpen = error?.code === 'budget_used' && !example && (!job.result || job.result.jobId !== job.jobId);
 
   // What the page is doing right now — also the handle the browser tests grab.
   const stage = job.restoring ? 'restoring'
@@ -168,6 +171,7 @@ export default function App() {
       {error && (
         <ErrorBanner
           error={error}
+          more={examplesOpen ? 'The examples still open: “Replace file” leads to them.' : undefined}
           onDismiss={() => {
             setLocalError(null);
             setErrorDismissed(true);

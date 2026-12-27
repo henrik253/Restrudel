@@ -16,10 +16,10 @@ export function validateStrudel(code, { measure = unmeasured, ...options } = {})
   });
 }
 
-async function check(code, { expectedPerCycle, config, cycles = 4, signal }) {
+async function check(code, { expectedPerCycle, config, cycles = 4, signal, timeoutMs }) {
   let result;
   try {
-    result = await evaluateInSandbox(code, { cycles, config, signal });
+    result = await evaluateInSandbox(code, { cycles, config, signal, timeoutMs });
   } catch (e) {
     if (e.code === 'cancelled') throw e;
     return { ok: false, error: `the code did not evaluate: ${String(e.message).slice(0, 300)}` };

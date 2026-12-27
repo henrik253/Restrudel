@@ -170,20 +170,25 @@ const alike = (a, b) => a.ok === b.ok && a.error?.replace(/\d+/g, '#') === b.err
 export async function changeCode({ code, wish, marked, events, tempoBpm, config, llm, signal, onProgress, measure }) {
   const free = marked ? linesOf(code, marked) : { from: 1, to: code.split('\n').length };
   const question = buildChangePrompt({ code, wish, marked, events, tempoBpm });
+  const timeoutMs = Math.min(config.changeCheckTimeoutMs, config.validateTimeoutMs);
+
+  async function check(text) {
+    const { ok, events, error } = await validateStrudel(text, { config, signal, measure, timeoutMs });
+    if (ok && events > 0) return { ok };
+    return { ok: false, error: ok ? 'the code plays nothing any more.' : `the code does not run with it: ${error}` };
+  }
+
+  let before; // how the code from before the change does; only checked when somebody has to know
 
   /** Why nobody can use this code, in words for the model, or null. */
   async function troubleWith(changed) {
-    const check = async (text) => {
-      const { ok, events, error } = await validateStrudel(text, { config, signal, measure });
-      if (ok && events > 0) return { ok };
-      return { ok: false, error: ok ? 'the code plays nothing any more.' : `the code does not run with it: ${error}` };
-    };
     const after = await check(changed);
     if (after.ok) return null;
     // The visitor may have typed something that only runs in a browser (samples
     // from the web), or that does not run yet. It was like that before the change,
     // so the change is not to blame, and must not be refused for it.
-    return alike(after, await check(code)) ? null : after.error;
+    before ??= await check(code);
+    return alike(after, before) ? null : after.error;
   }
 
   let prompt = question;

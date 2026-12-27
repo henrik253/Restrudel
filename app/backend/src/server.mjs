@@ -3,11 +3,12 @@
 import { createServer } from 'node:http';
 import process from 'node:process';
 import { WebSocketServer } from 'ws';
-import { loadConfig } from './config.mjs';
+import { Budget } from './budget.mjs';
+import { configOrExit } from './config.mjs';
 import { createConnectionHandler } from './connection.mjs';
 import { Examples } from './examples.mjs';
 import { JobManager } from './jobs.mjs';
-import { RequestLimits, visitorOf } from './limits.mjs';
+import { fromThisMachine, RequestLimits, visitorOf } from './limits.mjs';
 import { createLlmClient } from './llm/client.mjs';
 import { validateStrudel } from './llm/validate.mjs';
 import { createLogger } from './lib/log.mjs';
@@ -78,8 +79,9 @@ export function createApp(config) {
   /** Every song that a selection can be cut from. An upload has a random id, so the two never meet. */
   const songs = { get: (id) => examples.get(id) ?? uploads.get(id) };
   const limits = new RequestLimits(config.limits);
+  const budget = new Budget(config.limits, { usdPerHour: config.runpod.usdPerHour });
   let uploading = 0; // uploads being received right now, each held in memory
-  const jobManager = new JobManager({ config, transcriber, llm, uploads: songs, examples, store, log: log.child('jobs') });
+  const jobManager = new JobManager({ config, transcriber, llm, uploads: songs, examples, store, budget, log: log.child('jobs') });
 
   /** Uploads are held in memory while they arrive and on disk for an hour; both are finite. */
   function noRoomForUpload(req) {
@@ -146,6 +148,12 @@ export function createApp(config) {
         examples: examples.count,
         // `memory`: a restart loses the conversions. The log says why.
         storage: store.works ? 'disk' : 'memory',
+        // `failing`: the last three came to nothing, and it was our fault.
+        conversions: jobManager.failing ? 'failing' : 'ok',
+        // `day`, `month`: that much money is spent, so nothing new is converted.
+        // Everybody can read this page, so the amounts are only for this machine.
+        budget: budget.state,
+        ...(fromThisMachine(req) ? { usd: budget.used } : {}),
       });
     }
 
@@ -224,6 +232,7 @@ export function createApp(config) {
   server.once('listening', () => {
     uploads.resume();
     examples.resume();
+    budget.resume(store.takeKept('costs'));
     jobManager.resume(); // last: its sweep deletes what nobody has taken
   });
 
@@ -236,12 +245,12 @@ export function createApp(config) {
     await Promise.all([uploads.close(), transcriber.close?.()]);
     store.close();
   };
-  return { server, wss, jobManager, uploads, examples, store, subscribers, log, close };
+  return { server, wss, jobManager, uploads, examples, limits, budget, store, subscribers, log, close };
 }
 
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop());
 if (isMain) {
-  const config = loadConfig();
+  const config = configOrExit();
   const app = createApp(config);
   app.server.listen(config.port, config.host, () => {
     app.log.info(`listening on ${config.host}:${app.server.address().port} (ws: /ws, transcriber: ${config.transcriber}, llm: ${config.llm.provider === 'fake' ? 'fake' : config.llm.apiKey ? 'sdk' : 'cli'})`);

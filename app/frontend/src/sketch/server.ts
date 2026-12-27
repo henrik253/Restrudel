@@ -44,11 +44,21 @@ const WITH_CODE: Record<string, string> = {
   codegen_failed: 'No code that plays came out of it, so yours is as it was. Try it again, or another way.',
   job_not_found: 'The server keeps a song for an hour and has forgotten this one. Your code is still here, so copy it.',
 };
-const inWords = (fault: Fault, withCode: boolean) =>
-  (withCode ? WITH_CODE[fault.code] : undefined) ??
-  WORDS[fault.code] ??
-  sentenceFor(fault) ??
-  `Something went wrong. ${fault.message}`.trim();
+/** The server has no money for anything new, and says until when. This is what costs nothing. */
+const STILL = {
+  song: 'All pieces of the library still open.',
+  code: 'You can still type into it yourself.',
+};
+const noMoney = (fault: Fault) => fault.code === 'budget_used';
+
+const inWords = (fault: Fault, withCode: boolean) => {
+  const said =
+    (withCode ? WITH_CODE[fault.code] : undefined) ??
+    WORDS[fault.code] ??
+    sentenceFor(fault) ??
+    `Something went wrong. ${fault.message}`.trim();
+  return noMoney(fault) ? `${said} ${withCode ? STILL.code : STILL.song}` : said;
+};
 
 /** Is this job the one whose code lies on the sheet? */
 const onSheet = ({ jobId, result }: ConversionState['job']) => result !== null && result.jobId === jobId;
@@ -77,7 +87,7 @@ export class Server implements Converter {
   /** A problem from before anything was sent. */
   private own: Fault | null = null;
   private lastFault: Fault | null = null;
-  private problem: { text: string } | null = null;
+  private problem: ConverterState['problem'] = null;
   private piece: Piece | null = null;
   private explained: JobResultMsg | null = null;
   private details: Details | null = null;
@@ -206,7 +216,7 @@ export class Server implements Converter {
     const shown = fault?.code === 'cancelled' ? null : fault;
     if (shown !== this.lastFault) {
       this.lastFault = shown;
-      this.problem = shown && { text: inWords(shown, withCode) };
+      this.problem = shown && { text: inWords(shown, withCode), library: noMoney(shown) && !withCode };
     }
     return this.problem;
   }

@@ -110,7 +110,9 @@ progress UI.
 - **Numbers** ([src/lib/measure.mjs](backend/src/lib/measure.mjs)): each step of a
   conversion (`cut`, `queue`, `transcribe`, `convert`, `llm`, `check`) leaves one
   row: how long, which error code, which model, tokens, GPU time, an estimated
-  cost, and nothing of the song. `npm run stats` prints the last days as tables.
+  cost, and nothing of the song. `npm run stats` prints the last days as tables,
+  and the limits in dollars count the same rows. A cost that nobody knows is
+  `null`, never 0.
 - **Transcribers** ([src/transcribe/](backend/src/transcribe/)): `mock`
   (deterministic events), `local` (subprocess
   `scripts/yourmt3_transcribe.py`), `runpod` (the GPU worker in
@@ -126,12 +128,18 @@ progress UI.
   runs in QuickJS, a JavaScript engine compiled to WebAssembly, where it finds
   the Strudel engine and nothing else: no files, network, environment or
   processes, at most 128 MB. Around it is a child process with an empty
-  environment and Node's permission flag, killed after 30 s. Never evaluate
-  generated code anywhere else on the server.
-- **Limits** ([src/limits.mjs](backend/src/limits.mjs)): per visitor (network
-  address) and for all visitors together, see the table in
-  [deploy/README.md](../deploy/README.md#limits). `npm run dev` switches them
-  off.
+  environment and Node's permission flag, killed after 30 s, and after 10 s when
+  it checks a change in words. Never evaluate generated code anywhere else on the
+  server.
+- **Limits**, per visitor (network address) and for all visitors together: how much
+  money the GPU and the language model may cost ([src/budget.mjs](backend/src/budget.mjs)),
+  and how often something may be used ([src/limits.mjs](backend/src/limits.mjs)).
+  Everything that costs money goes through one question, `refused()` in
+  [src/connection.mjs](backend/src/connection.mjs): is there room, is there money,
+  has this visitor had enough? A refusal uses up nothing, and its sentence says
+  until when. From its start on a job holds what it can cost, and at its end only
+  what it has cost counts. The defaults:
+  [deploy/README.md](../deploy/README.md#limits). `npm run dev` switches them off.
 - **Origin** ([src/lib/origin.mjs](backend/src/lib/origin.mjs)): `/ws` and
   `/api/upload` only answer the page the backend serves itself, plus whatever
   `ALLOWED_ORIGINS` lists. That default is empty in production and the two Vite
