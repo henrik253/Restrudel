@@ -1141,9 +1141,13 @@ p.many b {
   list-style: none;
 }
 
-/* their place is there before they are */
+/* their place is there before they are, and so is that of the line below them, which has to know their number first */
 #tips {
   min-height: 233px;
+}
+
+p.many:has([data-size]:empty) {
+  visibility: hidden;
 }
 
 .tile {

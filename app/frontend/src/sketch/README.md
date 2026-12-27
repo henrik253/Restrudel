@@ -90,7 +90,12 @@ The page does not wait for it. The search line itself is part of the page
 the eight pieces to start with (`tips.json`, 11 KB). The index (150 KB) comes when
 somebody touches the search line, or when nobody has done anything for two seconds,
 and the notes come when a piece is opened (one file of about 30 KB). The index
-knows the figure of every piece, so the drawing begins before the notes are here.
+knows the figure of every piece, so the drawing begins before the notes are here,
+and nothing of it is worked out a second time when they are.
+
+The buttons come before the drawing. When the page opens, everything one can press
+works first. The paper, the pencil lines and the colours are made after that, in
+pieces, and between two of them the page can answer a finger (the end of `page.js`).
 
 If one of these does not arrive, the page says what is missing, offers "Try again",
 and everything else works.
@@ -179,9 +184,9 @@ The modules hand a song to each other as a *score*:
 
 The only library is `@strudel/repl`, a separate chunk that is loaded when a song
 is being converted or the "Strudel editor" button is pressed. The tests are in
-`../../test/`: `score`, `write`, `library`, `finder`, `tempo`, `changes`, `details`,
-`microphone` and `paper_server` for these modules, `versions`, `keep` and `conversion`
-for the rules, and the runs `paper-*` in `browser/` for the whole page.
+`../../test/`: `score`, `write`, `look`, `library`, `finder`, `tempo`, `changes`,
+`details`, `microphone` and `paper_server` for these modules, `versions`, `keep` and
+`conversion` for the rules, and the runs `paper-*` in `browser/` for the whole page.
 
 ## Of other people
 

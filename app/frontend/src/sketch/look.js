@@ -143,7 +143,18 @@ const EDGE = [0.15, 0.11, 0.07, 0.05]; // so far may the first four waves of the
 // circle of colours
 const HOME = { 0: 29, 7: 58, 2: 96, 9: 142, 4: 186, 11: 226, 6: 258, 1: 288, 8: 308, 3: 338, 10: 355, 5: 14 };
 
-export function look(score) {
+// The figure that the index of the library keeps as numbers. It is measured once, whoever asks for it
+const drawn = new WeakMap();
+export function figureOf(numbers) {
+  const { kind, p, q, e, d } = numbers;
+  if (!drawn.has(numbers))
+    drawn.set(numbers, { ...measure({ kind: KIND[kind], p, q: [...q], e: [...e], d: [...d] }), name: kind });
+  return drawn.get(numbers);
+}
+
+// known: the numbers of its figure, when it is in the index. To find and to measure a figure takes much longer than all
+// the rest, so both parts (a and b) are made when somebody wants to see them
+export function look(score, known) {
   const t = traits(score),
     f = fits(t),
     order = Object.keys(f).sort((a, b) => f[b] - f[a]);
@@ -204,33 +215,49 @@ export function look(score) {
     g.name = kind;
     return g;
   };
-  // the second part: the second best formula if it fits nearly as well, else the first one with the melody upside
-  // down. A ribbon stays a ribbon
-  const a = make(order[0]),
-    next = order.slice(1).find((k) => k !== 'knot' && f[k] > 0.62 * f[order[0]]),
-    b = order[0] !== 'knot' && next ? make(next) : make(order[0], -1);
-  if (order[0] === 'knot') {
-    b.q = [a.q[0] * PHI ** -0.75, a.q[1] * PHI ** 0.5, a.q[2], a.q[3] * PHI];
-    measure(b);
-  }
+  const kind = order[0];
+  let a = null,
+    b = null;
+  const first = () => (a ??= known ? figureOf(known) : make(kind)),
+    // the second part: the second best formula if it fits nearly as well, else the first one with the melody upside
+    // down. A ribbon stays a ribbon
+    second = () => {
+      if (b) return b;
+      const next = order.slice(1).find((k) => k !== 'knot' && f[k] > 0.62 * f[kind]);
+      b = kind !== 'knot' && next ? make(next) : make(kind, -1);
+      if (kind === 'knot') {
+        const { q } = first();
+        b.q = [q[0] * PHI ** -0.75, q[1] * PHI ** 0.5, q[2], q[3] * PHI];
+        measure(b);
+      }
+      return b;
+    };
   const rays = p * near(mix(38, 74, n.fast) / p, [3, 5, 7, 11, 13]),
     circles = pick([11, 13, 17, 19], n.wide),
     hue = pair.map((x) => x / Math.max(1, pairs - 1));
-  // both parts have a petal at the top; the shorter way from one to the other
-  const turns = Math.round((b.first - a.first) * p) / p,
-    shift2 = -b.first + turns;
   return {
     traits: t,
     fits: f,
-    kind: order[0],
-    second: b.name,
-    a,
-    b,
+    kind,
+    get a() {
+      return first();
+    },
+    get b() {
+      return second();
+    },
+    get second() {
+      return second().name;
+    },
     p,
     pair,
     hue,
-    wind: a.kind === KIND.knot ? a.e[0] : 1,
-    shift2,
+    get wind() {
+      return kind === 'knot' ? first().e[0] : 1;
+    },
+    // both parts have a petal at the top; the shorter way from one to the other
+    get shift2() {
+      return -second().first + Math.round((second().first - first().first) * p) / p;
+    },
     hues: [from, to],
     wet: (from + to) / 2 + 180,
     lines: [rays, circles],

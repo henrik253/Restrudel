@@ -29,7 +29,7 @@ const looks = new Map();
 // three small changes a visitor can make to the code.
 // look: the drawing, when it is already chosen. The recording and the code of one result share it, although their
 // notes are not quite the same.
-export function song(from, { fast = false, back = false, synth = false, rounds } = {}) {
+export function song(from, { fast = false, back = false, synth = false, rounds, figure } = {}) {
   const c = typeof from === 'string' ? SONGS[from] : from,
     id = typeof from === 'string' ? from : (c.id ?? c.title),
     n = rounds ?? c.rounds,
@@ -78,7 +78,7 @@ export function song(from, { fast = false, back = false, synth = false, rounds }
     key = c.notes.length + id;
   // a small change to the code changes the movement, not the figure
   if (c.look) looks.set(key, c.look);
-  else if (!looks.has(key)) looks.set(key, { ...look(c), id: key });
+  else if (!looks.has(key)) looks.set(key, Object.assign(look(c, figure), { id: key }));
   // one movement lasts about two seconds: half a bar, a bar, or several short ones
   const steps = [c.beat / 2, c.beat, c.beat * 2, c.beat * 4].filter(
       (x) => x >= 1.5 && Math.abs(one / x - Math.round(one / x)) < 0.01,
@@ -280,7 +280,7 @@ export function dance(s, t, rings, out = {}) {
   out.aim = k === 0 ? P(0).fold : mix(P(k - 1).fold, P(k).fold, go);
   out.fold = out.aim * rise * (1 - end);
   out.tilt = k === 0 ? P(0).tilt * smooth(t / 3) : mix(P(k - 1).tilt, P(k).tilt, go);
-  out.shift = mix(-L.a.first, L.shift2, m);
+  out.shift = m > 0 ? mix(-L.a.first, L.shift2, m) : -L.a.first;
   out.turn = out.shift * TAU + mix(A.turn, B.turn, m) + 0;
   out.lace = { weave: s.weave, now: bar, sec: s.step * s.sec, p, kick: hit };
   out.tones = tones;

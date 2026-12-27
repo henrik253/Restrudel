@@ -102,6 +102,7 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-lost` | the index does not arrive, then the notes of a piece, then the network is pulled: each time the page says so, *Try again* works, and what is loaded already still opens and plays |
 | `paper-keys` | on a wide screen, with the keys alone: to the search line, up and down, unfold the versions, Enter right after words that fit nothing, open, back to the list |
 | `paper-still` | a system that asks for less motion: nothing slides, and the code is there without being written |
+| `paper-early` | the drawing takes long: a piece, *Listen* and a file work before there is any picture; the graphics chip forgets everything and comes back; a browser without one |
 | `paper-both` | a song of one's own and a piece of the library: the song is still kept and its code is as it was |
 | `paper-listen` | the page listens: what will happen is said before the browser asks, the microphone is open for as long as the ring closes and not longer, what it has heard is marked, played and turned into code; after a reload nobody asks for the microphone |
 | `paper-leaving` | every way out closes the microphone: *Stop*, *Back*, the browser's own Back, another tab or a locked phone, a closed tab |
@@ -147,9 +148,9 @@ how many tracks are open. `close` closes the tab.
 `breaks` lets it fail. `llm` says what the language model answers to a wish, after
 how long, or with which error; `asked` checks what it was asked last. (Asked to write
 code, it always writes the same four voices.) `inject` puts a small script from `inject/` in front of
-the page's own, for what a fast machine never shows: answers that take a second,
-a server that has lost the upload, a library that does not arrive, a keyboard that lies
-over the lower part of the page. `media` says what the visitor's system asks for, for
+the page's own, for what a fast machine never shows: a picture that is not ready, answers
+that take a second, a server that has lost the upload, a library that does not arrive, a
+keyboard that lies over the lower part of the page. `media` says what the visitor's system asks for, for
 example less motion. `hide` brings a second tab to the front and then freezes the page
 (`Page.setWebLifecycleState`), which is as close to a locked phone as a desktop
 browser gets: `document.visibilityState` is `hidden`, the page's timers stop,

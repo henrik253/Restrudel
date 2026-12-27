@@ -1,9 +1,8 @@
 // page.js: one scroll position, one clock, one picture
-import { createFlower, OPEN, PAPER, pigments, wetInk, tint } from './rose.js';
-import { KIND, measure } from './shapes.js';
+import { createFlower, OPEN, PAPER, pigments, SHEET, wetInk, tint } from './rose.js';
 import { SONGS } from './examples.js';
 import { song, dance, createPlayer, clamp, mix, smooth, ease } from './music.js';
-import { look, move } from './look.js';
+import { figureOf, look, move } from './look.js';
 import { createMarks } from './marks.js';
 import { createForms } from './forms.js';
 import { scribbles, bowl } from './scribble.js';
@@ -67,33 +66,43 @@ const bench = $('#bench'),
   header = $('header'),
   inTool = () => (sPos ?? 0) < 0.5;
 
-// The sheet. A phone may take the graphics memory away (many tabs, a call): then an empty sheet stands in until it
-// comes back.
-function makeLight() {
+// The sheet. Until the first picture is there an empty one stands in, and again when a phone takes the graphics memory
+// away (many tabs, a call): a canvas that nobody has drawn on yet is black. lights: how often it was made, because the
+// drawing needs a while until it is ready
+let lights = 0,
+  empty = true;
+async function makeLight() {
+  const mine = ++lights;
+  let made = null;
   try {
-    flower = createFlower(canvas);
+    made = await createFlower(canvas, later);
   } catch (e) {
     console.warn(e);
-    flower = null;
   }
-  if (flower) flower.rings = rings;
-  root.classList.toggle('no-light', !flower);
+  if (mine !== lights) return;
+  flower = made;
+  if (!flower) return;
+  flower.rings = rings;
+  if (shaped) handOver();
+  dirty = 3;
 }
 
 canvas.addEventListener('webglcontextlost', (e) => {
   e.preventDefault();
+  lights++;
   flower = null;
+  empty = true;
   root.classList.add('no-light');
 });
-canvas.addEventListener('webglcontextrestored', () => {
-  makeLight();
-  resize(true);
-});
-makeLight();
+canvas.addEventListener('webglcontextrestored', makeLight);
 
 // ---------------------------------------------------------------- size
-let forms = 0,
+// shaped: the pencil lines and the shapes of the waiting animation are there. At the start of the page their turn comes
+// last, see the end of this file
+let shaped = false,
+  sizes = 0,
   form = { up: 0 },
+  plan = null, // what the bars on the sheet show: the shapes of `form`, or the marked part of a song
   marks = null,
   tops = [],
   at = [],
@@ -128,33 +137,43 @@ function resize(force) {
   dirty = 3;
   news.clear();
   if (pencil.shown) pencil.draw(pre, [rangeIn(pre, chosen.from, chosen.to)], still);
-  const n = ++forms,
-    make = () => {
-      if (n !== forms) return;
-      findRoom();
-      const free = squat
-        ? 0.62
-        : Math.min(...['wave', 'notes', 'code'].map((k) => Math.min(0.86, eaves()) - tops[names.indexOf(k)])) /
-            2 /
-            unit() -
-          0.05;
-      marks = createMarks(Math.min(W, H));
-      form = createForms({
-        half: tall || squat ? 0.86 : Math.min(1.25, (W / H) * 0.74),
-        high: Math.min(free, tall ? 0.8 : 0.5),
-        unit: Math.min(W, H),
-        narrow: tall || squat,
-        rays: rays(),
-        marks,
-      });
-      scribble();
-      flower?.setPlan(form.plan);
-      flower?.setMarks(marks.data);
-      dirty = 3;
-    };
-  make();
+  const n = ++sizes;
+  findRoom();
+  if (shaped) shape();
   if (s) scrollTo(0, yOf(s) + (low * H) / 2);
-  document.fonts?.ready.then(make);
+  // where the words stand changes when their letters arrive
+  const stood = JSON.stringify([tops, place]);
+  document.fonts?.ready.then(() => {
+    if (n !== sizes) return;
+    findRoom();
+    if (shaped && JSON.stringify([tops, place]) !== stood) shape();
+  });
+}
+
+function shape() {
+  const free = squat
+    ? 0.62
+    : Math.min(...['wave', 'notes', 'code'].map((k) => Math.min(0.86, eaves()) - tops[names.indexOf(k)])) / 2 / unit() -
+      0.05;
+  marks = createMarks(Math.min(W, H));
+  form = createForms({
+    half: tall || squat ? 0.86 : Math.min(1.25, (W / H) * 0.74),
+    high: Math.min(free, tall ? 0.8 : 0.5),
+    unit: Math.min(W, H),
+    narrow: tall || squat,
+    rays: rays(),
+    marks,
+  });
+  scribble();
+  plan = form.plan;
+  shaped = true;
+  handOver();
+  dirty = 3;
+}
+
+function handOver() {
+  flower?.setPlan(plan);
+  flower?.setMarks(marks.data);
 }
 
 // where the page has to be scrolled to for this place in the story
@@ -966,6 +985,10 @@ function frame(now) {
     },
     drawings,
   );
+  if (empty) {
+    empty = false;
+    root.classList.remove('no-light');
+  }
 }
 
 // ---------------------------------------------------------------- the code that sounds
@@ -1115,6 +1138,9 @@ function sounds(p, code = p) {
   name.textContent = p.title;
   tick.textContent = p.by ?? '';
   dye(p);
+  // the second part of the drawing is seen only after some seconds, and takes a moment to make: not in the middle of the
+  // music, but now that it has just begun
+  later(700).then(() => p.look?.b);
   $$('[data-play]').forEach((b) => set(b, true));
   barText.textContent = p.title;
   showBar();
@@ -1326,7 +1352,7 @@ function go(where, enter = true) {
     } catch {}
   entitle(it?.piece);
   for (const word of ['#oops', '#gone', '#forgotten']) $(word).hidden = true;
-  if (complaint !== broke || where !== 'pick') complain(where === 'pick' ? broke : null);
+  complain(where === 'pick' ? broke : null);
   returns = false;
   heed();
   finder.look(false);
@@ -1486,7 +1512,8 @@ function layLeaf() {
   // the figure from the index and the one from the notes are the same: it goes on growing
   if (before?.id === `sketch${id}` && shown.look) inBloom = shown.look;
   else if (bloom > 0.02 && before !== shown.look) swap = true;
-  findRoom();
+  // on the way to this step go() finds the places
+  if (mode === 'play') findRoom();
 }
 
 // the notes are here: the code writes itself, and whoever has asked for it hears it
@@ -1500,11 +1527,13 @@ function begins() {
 // the drawing of a piece whose notes are not here yet. The index has its figure and its colours; how many lines the
 // pencil draws is nearly always this
 function sketched({ id, figure }) {
-  const { kind, p, q, e, d, hues } = figure,
-    a = measure({ kind: KIND[kind], p, q: [...q], e: [...e], d: [...d] });
+  const { p, hues } = figure;
   return {
     id: `sketch${id}`,
-    a,
+    // measured when it is drawn, not while the finger waits
+    get a() {
+      return figureOf(figure);
+    },
     hues,
     wet: (hues[0] + hues[1]) / 2 + 180,
     lines: [p * Math.max(3, Math.round(56 / p)), 13],
@@ -1557,7 +1586,7 @@ function put(s, code, line) {
 
 function edit() {
   const { id, piece, score } = leaf,
-    s = song(HAND[id] ? id : score, { ...mods, rounds: HAND[id] ? 13 : score.rounds });
+    s = song(HAND[id] ? id : score, { ...mods, rounds: HAND[id] ? 13 : score.rounds, figure: piece.figure });
   put(s, s, `${piece.by}, ${years(piece)}`);
 }
 
@@ -1651,7 +1680,7 @@ function bars(box, from, to, gold) {
 
 function drawPart() {
   // another part is marked: what was wrong with the last one is over, but there is no more money than before
-  if (complaint !== broke) complain(broke);
+  complain(broke);
   len = clamp(len, Math.min(converter.shortest, total()), Math.min(converter.longest, total()));
   a = clamp(a, 0, total() - len);
   if (a < view) view = a;
@@ -1965,8 +1994,7 @@ const ROLL = 2.9,
   OPENS = 1.5,
   TRY = 3.6,
   FOLDS = 3.2,
-  wait = { at: 0, t: 0, wave: 0, rough: null, tries: [], song: null, from: 0, ends: 0 },
-  SHEET = measure({ kind: KIND.skin, p: 7, q: [0.236, 0.146, 0.09, 0.056], e: [2, 1, 2, 0] });
+  wait = { at: 0, t: 0, wave: 0, rough: null, tries: [], song: null, from: 0, ends: 0 };
 
 // a rough song out of the strongest tones, only for the drawing
 function roughly(tones, sec) {
@@ -2116,6 +2144,7 @@ function waiting(stamp) {
 
 // the wave of the marked part, bar by bar, for the drawing
 function ownWave() {
+  if (!shaped) shape(); // somebody was quicker than the page
   const n = rays(),
     q = form.plan.slice(),
     half = Math.max(0.2, (place.half - 8) / (Math.min(W, H) / 2)),
@@ -2133,7 +2162,7 @@ function ownWave() {
       h = 0.02 + (high * v[i]) / top;
     q.set([x, -h, x, h], i * 4);
   }
-  flower?.setPlan(q);
+  flower?.setPlan((plan = q));
 }
 
 const later = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
@@ -2267,6 +2296,7 @@ setTimeout(heed, 3100);
 // what stands below the marked part; null: nothing
 let complaint = null;
 function complain(problem) {
+  if (problem === complaint) return;
   complaint = problem;
   $('#nothing span').textContent = problem?.text ?? '';
   $('#nothing button').hidden = !problem?.library;
@@ -2322,7 +2352,7 @@ async function unfold(piece) {
 // what the converter made, in the form this page plays and draws: all its songs share one drawing. Its code is the text
 // on the sheet, with everything that was typed into it
 function prepare(piece) {
-  piece.look ??= { ...look(piece.drawn), id: piece.id };
+  piece.look ??= Object.assign(look(piece.drawn), { id: piece.id });
   const all = { id: piece.id, title: mine.name, by: '', look: piece.look };
   piece.heard = { ...piece.heard, ...all };
   if (piece.written) piece.written = { ...piece.written, ...all };
@@ -2386,7 +2416,7 @@ function show(fresh) {
   }
   go('play');
   ask.begin();
-  flower?.setPlan(form.plan);
+  flower?.setPlan((plan = form.plan));
   starter = $$('[data-play]').find(seenNow) ?? $('[data-play]');
 }
 
@@ -3094,10 +3124,20 @@ heed();
   root.classList.remove('opens');
 }
 finder.begin();
-requestAnimationFrame((t) => {
-  prev = t;
-  frame(t);
-});
+words(position());
+// Every button works from here on. What is to be seen is made only now, and in pieces: between two of them the browser
+// can answer a finger
+(async () => {
+  await later(0);
+  await makeLight();
+  await later(0);
+  if (!shaped) shape();
+  await later(0);
+  requestAnimationFrame((t) => {
+    prev = t;
+    frame(t);
+  });
+})();
 // for my own test pictures
 window.sketch = {
   tonesOf,
