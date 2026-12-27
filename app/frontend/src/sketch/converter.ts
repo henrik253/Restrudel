@@ -91,6 +91,11 @@ export interface Converter {
   subscribe(listener: () => void): void;
   /** Connect, and bring back what a reload has left behind. */
   open(): void;
+  /**
+   * What keeps a new song from becoming code just now. To be asked before anybody goes to any trouble for one: before
+   * the microphone opens, and before a part is marked. Null: nothing that is known. Not there: there is never anything.
+   */
+  refuses?(): Promise<ConverterState['problem']>;
   /** `known`: what the server calls the song, when it has it already (examples.ts). */
   pick(file: File, known?: string | null): void;
   convert(part: Part, sound: AudioBuffer, choices?: Choices): void;

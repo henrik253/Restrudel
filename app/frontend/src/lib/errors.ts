@@ -44,6 +44,8 @@ const SERVER_WORDS = new Set(['rate_limited', 'server_busy', 'budget_used']);
 export interface Fault {
   code: string;
   message: string;
+  /** With a refusal: how long it lasts. */
+  retryAfterSec?: number;
 }
 
 /** The server had to turn the visitor away: nothing is wrong with the song. */

@@ -647,9 +647,19 @@ footer p {
 
 .room {
   order: 1;
+  position: relative;
   flex: 1 1 0;
   min-height: 144px;
   touch-action: pan-y;
+}
+
+/* the ring that closes while the page listens (ring.js) */
+#ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .here .room {
@@ -682,6 +692,7 @@ footer p {
 }
 
 .hello,
+.hear,
 .mark,
 .folding {
   order: 2;
@@ -988,11 +999,24 @@ p.many b {
   font-size: 17px;
 }
 
-.own {
-  width: 100%;
+/* the two ways to a song of one's own: a file, and the microphone */
+.bring {
+  display: flex;
+  justify-content: center;
+  gap: 21px;
   max-width: 377px;
-  min-height: 62px;
   margin: 18px auto 0;
+}
+
+#none .bring {
+  flex-direction: column;
+  gap: 19px;
+}
+
+.own {
+  flex: 1 1 0;
+  min-height: 62px;
+  padding-inline: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1015,6 +1039,33 @@ p.many b {
   display: block;
   font-size: 15px;
   opacity: 0.86;
+}
+
+.own svg[viewBox='0 0 26 34'] {
+  width: 26px;
+  height: 34px;
+}
+
+.listens {
+  flex: none;
+  width: 80px;
+  padding: 6px 0 7px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 17px;
+  line-height: 1.1;
+}
+
+.listens svg {
+  width: 22px;
+  height: 29px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
 }
 
 .sample {
@@ -1279,13 +1330,9 @@ p.many b {
 
 /* Somebody looks for a piece where a keyboard comes up from below: the line goes to the top of the sheet, and the list has
    all the room above the keyboard */
-.atop :is(.room, h1, #gone, .how, .own, #oops, #goon, .sample),
+.atop :is(.room, h1, #gone, .how, .begin > .bring, #oops, #goon, .sample),
 .atop.lists .begin {
   display: none;
-}
-
-.atop #none .own {
-  display: flex;
 }
 
 #bench.atop #find {
@@ -1793,6 +1840,39 @@ mark {
   font-size: 17px;
 }
 
+/* the page listens to a song that plays near it */
+.hear > p {
+  max-width: 420px;
+  margin: 5px auto 0;
+  text-wrap: balance;
+}
+
+/* what is said while the ring closes is shorter: the ring and the buttons stay where they are */
+#near,
+#deaf {
+  min-height: 4.35em;
+}
+
+#deaf {
+  color: var(--red);
+}
+
+#deaf .plain {
+  margin: -11px 0;
+  padding: 0 3px;
+}
+
+.hear #soon {
+  min-height: 2.7em;
+  margin-top: 17px;
+  line-height: 1.35;
+}
+
+#enough[disabled] {
+  cursor: default;
+  color: #7d8594;
+}
+
 /* mark a part of your own song */
 #song {
   color: var(--lead);
@@ -1816,11 +1896,13 @@ mark {
   visibility: hidden;
 }
 
-#convert[disabled] {
+#convert[disabled],
+#hark[aria-disabled='true'] {
   cursor: default;
 }
 
-#convert[disabled]::after {
+#convert[disabled]::after,
+#hark[aria-disabled='true']::after {
   background: #7d8594;
 }
 
@@ -2278,11 +2360,12 @@ mark {
     grid-column: 2;
     grid-row: 1;
   }
-  #bench:is([data-step='pick'], [data-step='fold']) :is(.sheet, .chips, .tools, #ask, #fault, #loads),
+  #bench:is([data-step='hear'], [data-step='pick'], [data-step='fold'])
+    :is(.sheet, .chips, .tools, #ask, #fault, #loads),
   #bench .folding .folds {
     display: none;
   }
-  #bench:is([data-step='pick'], [data-step='fold']) .next {
+  #bench:is([data-step='hear'], [data-step='pick'], [data-step='fold']) .next {
     display: block;
   }
   .next .folds {
@@ -2416,8 +2499,13 @@ mark {
   #find {
     margin-top: 17px;
   }
-  .hello .own {
+  .bring {
     margin-top: 17px;
+  }
+  #none .bring {
+    flex-direction: row;
+    max-width: 521px;
+    gap: 23px;
   }
   /* the list lies where the rest was, so nothing else moves */
   .lists:not(.atop) .begin {
@@ -2461,6 +2549,7 @@ mark {
     margin-inline: auto;
   }
   .folding h2,
+  .hear h2,
   .mark h2 {
     font-size: 40px;
   }
@@ -2588,7 +2677,7 @@ mark {
   #find {
     margin-top: 23px;
   }
-  .hello .own {
+  .bring {
     margin-top: 21px;
   }
   .tips {
@@ -2605,6 +2694,16 @@ mark {
 @media (max-width: 369px) {
   html {
     font-size: 17px;
+  }
+  .begin .bring {
+    gap: 17px;
+  }
+  .begin .own {
+    padding-inline: 10px;
+    gap: 12px;
+  }
+  .listens {
+    width: 74px;
   }
   h2 {
     font-size: 28px;
@@ -2670,6 +2769,20 @@ mark {
   .tools {
     font-size: 15px;
   }
+  .begin .bring {
+    gap: 15px;
+  }
+  .begin .own {
+    padding-inline: 8px;
+    gap: 9px;
+    font-size: 18px;
+  }
+  .begin .own svg {
+    width: 34px;
+  }
+  .listens {
+    width: 66px;
+  }
 }
 
 @media (max-height: 620px) and (max-width: 559px) {
@@ -2682,8 +2795,10 @@ mark {
   #bench h1 {
     font-size: 27px;
   }
-  .own {
+  .bring {
     margin-top: 13px;
+  }
+  .own {
     min-height: 55px;
   }
   .sample {
@@ -2841,9 +2956,11 @@ mark {
   #meter {
     font-size: 15px;
   }
+  .bring {
+    margin-top: 11px;
+  }
   .own {
     min-height: 50px;
-    margin-top: 11px;
     font-size: 18px;
   }
   .sample,

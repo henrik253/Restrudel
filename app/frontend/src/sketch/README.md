@@ -35,8 +35,9 @@ pieces that are like it. It has an address that one can keep and send to somebod
 `/?piece=5300478`. What somebody types is looked up in the browser, and nothing of it
 is sent or stored. A song of one's own that is still kept stays where it is meanwhile.
 
-A song of your own goes through four steps: `home` (choose it), `pick` (mark a
-part), `fold` (the converter works, and the sheet folds) and `play` (the code
+A song of your own is a file, or what the page hears. It goes through four steps:
+`home` (choose it), `pick` (mark a part), `fold` (the converter works, and the sheet
+folds) and `play` (the code
 stands on the sheet, in Strudel's own editor when there is room for it). The
 drawing follows the recording, or the code as it stands there: after every change
 the page asks Strudel which notes the code plays now.
@@ -59,6 +60,28 @@ behind the words *More* and *Details*.
 
 Without a server there is no language model: the line for words is not there, and
 nothing on the page speaks of it.
+
+### When the page listens
+
+*Listen* leads to a step of its own, `hear`, between `home` and `pick`. It opens the
+microphone for fifteen seconds while a song plays near the device, without the three
+things a browser does to a voice (against echo and noise, and for an even loudness),
+because they spoil music. What it has heard is then a file like any other, with its
+loudest part marked, and goes the same way. *Details* say what the device did to the
+sound. The rules:
+
+- The browser asks for the microphone only after a second press, on a step that says
+  what will happen. Whoever cannot have anything converted right now, because the
+  money of the day or month is used up, reads that before, and the same sentence
+  comes before somebody marks a part of a file.
+- The microphone is closed when the ring has closed, on *Stop*, and on every way out:
+  another step, another tab, a locked phone, a closed tab. A yes that comes too late
+  closes it at once. `microphone.ts` has one place that ends it all, and it closes
+  the microphone first.
+- What it has heard stays in the browser until somebody turns a part of it into code,
+  like every other file.
+- No microphone, no https, a refusal, silence: one sentence each, and the file is
+  always the other way.
 
 ### When the library is loaded
 
@@ -111,6 +134,10 @@ and everything else works.
 | `hear.js`, `listener.js` | the small listener as the converter, without a server |
 | `shelf.js` | the rows below the search line, "Good to start with" and "More like this". Loaded after the page |
 | `finder.js` | the search line: what somebody does there, and when the library is loaded |
+| `microphone.ts` | the microphone: when it is open, that it is closed again, and why there is no song. What it has heard as a WAV file, and its loudest part |
+| `tape.js` | takes the sound from the microphone, in a thread of its own |
+| `ring.js` | the ring that closes while the page listens |
+| `ear.js` | the step in which it listens: the sentences and the buttons |
 | `page.js` | the page: scenes, the tool, the player, the scrolling |
 | `page.css` | how the page looks: colours, spaces, the paper, every size of screen |
 | `with-server.ts` or `alone.js` | says which converter and which editor `page.js` gets |
@@ -152,9 +179,9 @@ The modules hand a song to each other as a *score*:
 
 The only library is `@strudel/repl`, a separate chunk that is loaded when a song
 is being converted or the "Strudel editor" button is pressed. The tests are in
-`../../test/`: `score`, `write`, `library`, `finder`, `tempo`, `changes`, `details` and
-`paper_server` for these modules, `versions`, `keep` and `conversion` for the rules,
-and the runs `paper-*` in `browser/` for the whole page.
+`../../test/`: `score`, `write`, `library`, `finder`, `tempo`, `changes`, `details`,
+`microphone` and `paper_server` for these modules, `versions`, `keep` and `conversion`
+for the rules, and the runs `paper-*` in `browser/` for the whole page.
 
 ## Of other people
 

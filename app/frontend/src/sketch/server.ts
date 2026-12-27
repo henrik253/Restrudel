@@ -8,6 +8,7 @@ import { sentenceFor, type Fault } from '../lib/errors.ts';
 import { isWorking } from '../lib/jobstate.ts';
 import type { Part } from '../lib/keep.ts';
 import { codeOf, redoes, undoes } from '../lib/versions.ts';
+import { apiUrl } from '../lib/upload.ts';
 import { DEFAULT_PEAK_DB } from '../lib/wav.ts';
 import type { JobResultMsg } from '../protocol.ts';
 import type { Choices, Converter, ConverterState, Piece } from './converter.ts';
@@ -50,6 +51,14 @@ const STILL = {
   code: 'You can still type into it yourself.',
 };
 const noMoney = (fault: Fault) => fault.code === 'budget_used';
+/** What its health check calls the limit that is reached, for whoever has not asked for anything yet. */
+const USED_UP: Partial<Record<string, string>> = {
+  day: 'This free demo has no money left for today, so nothing new can be converted right now.',
+  month: 'This free demo has no money left for this month, so nothing new can be converted right now.',
+};
+const health = async (): Promise<{ budget?: string }> =>
+  (await fetch(apiUrl('/healthz'), { cache: 'no-store', signal: AbortSignal.timeout(3000) })).json();
+const HOUR = 3_600_000;
 
 const inWords = (fault: Fault, withCode: boolean) => {
   const said =
@@ -92,9 +101,13 @@ export class Server implements Converter {
   private explained: JobResultMsg | null = null;
   private details: Details | null = null;
   private listeners: (() => void)[] = [];
+  private readonly health: typeof health;
+  /** The last refusal for want of money. */
+  private refused: { problem: NonNullable<ConverterState['problem']>; until: number } | null = null;
 
-  constructor(conversion = new Conversion()) {
+  constructor(conversion = new Conversion(), ask = health) {
     this.conversion = conversion;
+    this.health = ask;
   }
 
   get shortest() {
@@ -113,6 +126,18 @@ export class Server implements Converter {
   };
 
   subscribe = (listener: () => void) => void this.listeners.push(listener);
+
+  /**
+   * The health check knows what all visitors together have used. That one of them has used a share of their own, the
+   * server says only when it refuses something, so that is remembered here. For an hour at most: it says how long to
+   * wait, and after that it would be wrong.
+   */
+  refuses = async (): Promise<ConverterState['problem']> => {
+    if (this.refused && Date.now() < this.refused.until) return this.refused.problem;
+    const { budget } = await this.health().catch(() => ({ budget: undefined }));
+    const said = USED_UP[budget ?? ''];
+    return said ? { text: `${said} ${STILL.song}`, library: true } : null;
+  };
 
   pick = (file: File, known: string | null = null) => {
     this.own = this.asked = this.starting = null;
@@ -217,6 +242,11 @@ export class Server implements Converter {
     if (shown !== this.lastFault) {
       this.lastFault = shown;
       this.problem = shown && { text: inWords(shown, withCode), library: noMoney(shown) && !withCode };
+      if (this.problem?.library)
+        this.refused = {
+          problem: this.problem,
+          until: Date.now() + Math.min(HOUR, (shown?.retryAfterSec ?? 0) * 1000),
+        };
     }
     return this.problem;
   }
@@ -231,6 +261,7 @@ export class Server implements Converter {
     const { jobId, events, tempoBpm, madeAt } = result;
     const id = `${jobId}/${tempoBpm}`;
     if (this.piece?.id === id) return this.piece;
+    if (madeAt === undefined) this.refused = null; // there is money again
     const end = Math.max(1, ...events.map((e) => e.onset + e.duration));
     const part = this.conversion.partOf(jobId) ?? { start: 0, end };
     this.piece = {

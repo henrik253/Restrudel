@@ -12,6 +12,7 @@
 //   * from the tap to the server's answer the page is already working, so a
 //     double tap finds no second button to press.
 import type { HelloMsg, JobAcceptedMsg, JobErrorMsg, JobResultMsg, JobStatus, ServerMsg } from '../protocol';
+import type { Fault } from './errors';
 
 export interface JobState {
   connection: ConnectionState;
@@ -27,7 +28,7 @@ export interface JobState {
   progress: number | null;
   attempt: number | null;
   result: JobResultMsg | null;
-  error: { code: string; message: string } | null;
+  error: Fault | null;
 }
 
 export type ConnectionState = 'connecting' | 'open' | 'closed';
@@ -260,7 +261,7 @@ export function jobReducer(state: JobState, action: Action): JobState {
             pendingRequestId: null,
             restoring: false,
             status: 'error',
-            error: { code: msg.code, message: msg.message },
+            error: { code: msg.code, message: msg.message, ...(msg.retryAfterSec && { retryAfterSec: msg.retryAfterSec }) },
             message: null,
             progress: null,
           };

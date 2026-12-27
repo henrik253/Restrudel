@@ -20,8 +20,8 @@ const EARS = [
 ];
 export const [SLOWEST_BEAT, FASTEST_BEAT] = [40, 260]; // what the server takes
 
-/** song: the piece on the sheet, or null. code: the text there. */
-export function createSlips(converter, { song, code }) {
+/** song: the piece on the sheet, or null. code: the text there. heard: how the microphone has heard it, or null. */
+export function createSlips(converter, { song, code, heard }) {
   const $ = (id) => document.getElementById(id);
   const [wants, anew, story] = [$('wants'), $('anew'), $('story')];
   const first = $('first');
@@ -113,8 +113,9 @@ export function createSlips(converter, { song, code }) {
   $('details').addEventListener('click', () => {
     const { details } = converter.getState();
     if (!details) return;
+    const how = heard();
     $('facts').replaceChildren(
-      ...details.facts.flatMap(([name, text]) => {
+      ...[...(how ? [['Microphone', how]] : []), ...details.facts].flatMap(([name, text]) => {
         const [dt, dd] = [document.createElement('dt'), document.createElement('dd')];
         dt.textContent = name;
         dd.textContent = text;

@@ -2,8 +2,14 @@
 // ask, and the drawing in its smallest form, so that a machine without a
 // graphics chip has time left for the page.
 window.paper = {
-  step: () => document.querySelector('#bench')?.dataset.step, // home, pick, fold or play
+  step: () => document.querySelector('#bench')?.dataset.step, // home, hear, pick, fold or play
   stage: () => document.querySelector('main')?.dataset.stage,
+  /** What the server says about its money: ok, day or month (used up), off (no limit). null: it does not answer. */
+  budget: () =>
+    fetch(location.port === '5173' ? `${location.protocol}//${location.hostname}:8787/healthz` : '/healthz')
+      .then((answer) => answer.json())
+      .then((it) => it.budget)
+      .catch(() => null),
   /** Can one read this on the page right now? */
   says: (text) => document.body.innerText.includes(text),
   /** Is this button there, and does it work? */

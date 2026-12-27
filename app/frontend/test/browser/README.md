@@ -103,9 +103,13 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-keys` | on a wide screen, with the keys alone: to the search line, up and down, unfold the versions, Enter right after words that fit nothing, open, back to the list |
 | `paper-still` | a system that asks for less motion: nothing slides, and the code is there without being written |
 | `paper-both` | a song of one's own and a piece of the library: the song is still kept and its code is as it was |
+| `paper-listen` | the page listens: what will happen is said before the browser asks, the microphone is open for as long as the ring closes and not longer, what it has heard is marked, played and turned into code; after a reload nobody asks for the microphone |
+| `paper-leaving` | every way out closes the microphone: *Stop*, *Back*, the browser's own Back, another tab or a locked phone, a closed tab |
+| `paper-deaf` | a refusal, silence, no microphone, one that another program has, a page without https: one sentence each, and a file still works |
+| `paper-broke` | nothing to spend today or this month: said before the browser asks for the microphone, and before somebody marks a part of a file |
 
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
-never inherits the previous one's song. The two runs of the examples and the three
+never inherits the previous one's song. The two runs of the examples and the four
 about the money also start the backend with an empty data folder, because the
 server keeps the answers of the examples, and what was spent. All other runs choose
 a file of their own through the file input: the recording is one of the examples,
@@ -128,14 +132,17 @@ lived through it and only its socket had to come back.
 
 ## Steps the driver understands
 
-`{size}` `{url}` `{inject}` `{net}` `{media}` `{hide}` `{show}` `{signal}` `{fresh}` `{limits}`
-`{tap}` `{file}` `{type}` `{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}`
+`{size}` `{url}` `{inject}` `{net}` `{media}` `{hide}` `{show}` `{close}` `{signal}` `{fresh}` `{limits}`
+`{tap}` `{file}` `{microphone}` `{type}` `{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}`
 `{polls}` `{hears}` `{breaks}` `{llm}` `{asked}` `{reload}` `{save}` `{wait}` — the list with its
 arguments is at the top of `drive.mjs`. `signal` ends the backend that
 `backend.sh` has started, `fresh` also empties its data folder, `limits` starts it with
 a setting of its own: the backend of these tests has no limits otherwise. `file` chooses a
 recording from `public/examples/`; with `big` it becomes a WAV file of 5 MB, so
-that a slow line needs a while for it.
+that a slow line needs a while for it. `microphone` lets the page open the microphone
+from then on (without the step it is refused), and Chrome plays it one of those
+recordings, or silence; `inject/microphone.js` counts how often the page has asked and
+how many tracks are open. `close` closes the tab.
 `polls` says how long the fake GPU works, `hears` which notes it finds, and
 `breaks` lets it fail. `llm` says what the language model answers to a wish, after
 how long, or with which error; `asked` checks what it was asked last. (Asked to write

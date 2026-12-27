@@ -13,6 +13,9 @@ export default defineConfig({
     alias: process.env.ALONE ? [{ find: './with-server.ts', replacement: here('src/sketch/alone.js') }] : [],
   },
   build: {
+    // A small file becomes part of the code that asks for it. The one that takes the sound of the microphone
+    // (src/sketch/tape.js) runs in a thread of its own, so it stays a file
+    assetsInlineLimit: (file) => (file.endsWith('tape.js') ? false : undefined),
     rollupOptions: {
       // two pages: the start page (src/sketch/, plain JS), and the earlier one (src/App.tsx, React)
       input: { main: here('index.html'), classic: here('classic.html') },
@@ -33,6 +36,7 @@ export default defineConfig({
     proxy: {
       '/ws': { target: 'ws://localhost:8787', ws: true },
       '/api': { target: 'http://localhost:8787' },
+      '/healthz': { target: 'http://localhost:8787' },
     },
   },
   optimizeDeps: {
