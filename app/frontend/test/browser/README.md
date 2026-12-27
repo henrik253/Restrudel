@@ -100,12 +100,17 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-piece` | open a piece: name, code, address, the way to the original; the first tap plays; *Faster*, Strudel's editor, *More like this*; Back leads to the piece before, and then to the same words in the search line |
 | `paper-address` | somebody comes with the address of a piece, and reloads it; a piece that is written by hand; a number that no piece has |
 | `paper-lost` | the index does not arrive, then the notes of a piece, then the network is pulled: each time the page says so, *Try again* works, and what is loaded already still opens and plays |
-| `paper-keys` | on a wide screen, with the keys alone: to the search line, up and down, unfold the versions, Enter right after words that fit nothing, open, back to the list |
+| `paper-keys` | on a wide screen, with the keys alone: to the search line, up and down, unfold the versions, Enter right after words that fit nothing, open, back to the list; at the end of the page no line stands beyond the paper |
 | `paper-still` | a system that asks for less motion: nothing slides, and the code is there without being written |
+| `paper-early` | the drawing takes long: a piece, *Listen* and a file work before there is any picture; the graphics chip forgets everything and comes back; a browser without one |
 | `paper-both` | a song of one's own and a piece of the library: the song is still kept and its code is as it was |
+| `paper-listen` | the page listens: what will happen is said before the browser asks, the microphone is open for as long as the ring closes and not longer, what it has heard is marked, played and turned into code; after a reload nobody asks for the microphone |
+| `paper-leaving` | every way out closes the microphone: *Stop*, *Back*, the browser's own Back, another tab or a locked phone, a closed tab |
+| `paper-deaf` | a refusal, silence, no microphone, one that another program has, a page without https: one sentence each, and a file still works |
+| `paper-broke` | nothing to spend today or this month: said before the browser asks for the microphone, and before somebody marks a part of a file |
 
 Each run clears `sessionStorage` and the IndexedDB database first, so one run
-never inherits the previous one's song. The two runs of the examples and the three
+never inherits the previous one's song. The two runs of the examples and the four
 about the money also start the backend with an empty data folder, because the
 server keeps the answers of the examples, and what was spent. All other runs choose
 a file of their own through the file input: the recording is one of the examples,
@@ -128,21 +133,24 @@ lived through it and only its socket had to come back.
 
 ## Steps the driver understands
 
-`{size}` `{url}` `{inject}` `{net}` `{media}` `{hide}` `{show}` `{signal}` `{fresh}` `{limits}`
-`{tap}` `{file}` `{type}` `{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}`
+`{size}` `{url}` `{inject}` `{net}` `{media}` `{hide}` `{show}` `{close}` `{signal}` `{fresh}` `{limits}`
+`{tap}` `{file}` `{microphone}` `{type}` `{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}`
 `{polls}` `{hears}` `{breaks}` `{llm}` `{asked}` `{reload}` `{save}` `{wait}` — the list with its
 arguments is at the top of `drive.mjs`. `signal` ends the backend that
 `backend.sh` has started, `fresh` also empties its data folder, `limits` starts it with
 a setting of its own: the backend of these tests has no limits otherwise. `file` chooses a
 recording from `public/examples/`; with `big` it becomes a WAV file of 5 MB, so
-that a slow line needs a while for it.
+that a slow line needs a while for it. `microphone` lets the page open the microphone
+from then on (without the step it is refused), and Chrome plays it one of those
+recordings, or silence; `inject/microphone.js` counts how often the page has asked and
+how many tracks are open. `close` closes the tab.
 `polls` says how long the fake GPU works, `hears` which notes it finds, and
 `breaks` lets it fail. `llm` says what the language model answers to a wish, after
 how long, or with which error; `asked` checks what it was asked last. (Asked to write
 code, it always writes the same four voices.) `inject` puts a small script from `inject/` in front of
-the page's own, for what a fast machine never shows: answers that take a second,
-a server that has lost the upload, a library that does not arrive, a keyboard that lies
-over the lower part of the page. `media` says what the visitor's system asks for, for
+the page's own, for what a fast machine never shows: a picture that is not ready, answers
+that take a second, a server that has lost the upload, a library that does not arrive, a
+keyboard that lies over the lower part of the page. `media` says what the visitor's system asks for, for
 example less motion. `hide` brings a second tab to the front and then freezes the page
 (`Page.setWebLifecycleState`), which is as close to a locked phone as a desktop
 browser gets: `document.visibilityState` is `hidden`, the page's timers stop,

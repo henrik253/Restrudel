@@ -526,13 +526,25 @@ void main() {
   o = vec4(c, 1.);
 }`;
 
-// the open sheet of the whirlpool, before a song has given it a formula
-export const OPEN = measure({ kind: 0, p: 8, q: [2.35, -2.19, 0.36, 0.31], e: [0.15, 0, 0, 0] });
+// Two figures that belong to no song. measure() in shapes.js would find the last three numbers of each at every start of
+// the page, so they stand here; a test measures them again.
+// The open sheet of the whirlpool, before a song has given it a formula
+export const OPEN = {
+  ...{ kind: 0, p: 8, q: [2.35, -2.19, 0.36, 0.31], e: [0.15, 0, 0, 0], d: [0, 0, 0, 0] },
+  ...{ ext: 0.9507907167211793, grow: 1.1865602420017356, first: 0 },
+};
+// and the skin that a sound moves while nobody knows its notes yet
+export const SHEET = {
+  ...{ kind: 4, p: 7, q: [0.236, 0.146, 0.09, 0.056], e: [2, 1, 2, 0], d: [0, 0, 0, 0] },
+  ...{ ext: 1.0450011400000947, grow: 1.268468160650814, first: 0 },
+};
 
-// the tooth of the paper: r = fine grain, g = soft clouds, b = single fibres. One tile of 512 x 512, used by the
-// picture and by the page. Every visit waits for it before anything can be drawn or tapped: hence the plain loops
-export function grain(size = 512) {
+// the tooth of the paper: r = fine grain, g = soft clouds, b = single fibres. One tile of 512 x 512 (a power of two:
+// `& last` goes round the edge), used by the picture and by the page. Nothing is drawn before it is there, hence the
+// plain loops. It is made in pieces: yield
+export function* grain(size = 512) {
   const n = size * size,
+    last = size - 1,
     rnd = (() => {
       let s = 1597;
       return () => (
@@ -541,24 +553,30 @@ export function grain(size = 512) {
       );
     })(),
     out = new Uint8Array(n * 4);
-  // the average of 2r + 1 neighbours, along the rows and then down the columns. The sum moves on point by point, so a
-  // wide blur costs no more than a narrow one
+  // the average of 2r + 1 neighbours, along the rows and then down the columns. The sums move on point by point, so a
+  // wide blur costs no more than a narrow one. Down the columns they move on all together, because memory is read
+  // fastest from left to right
   const blur = (a, r) => {
-    const b = new Float32Array(n);
-    for (const [step, line] of [
-      [1, size],
-      [size, 1],
-    ]) {
-      for (let l = 0; l < size; l++) {
-        const from = l * line;
-        let e = 0;
-        for (let k = -r; k <= r; k++) e += a[from + ((k + size) % size) * step];
-        for (let i = 0; i < size; i++) {
-          b[from + i * step] = e / (2 * r + 1);
-          e += a[from + ((i + r + 1) % size) * step] - a[from + ((i - r + size) % size) * step];
-        }
+    const b = new Float32Array(n),
+      sums = new Float64Array(size),
+      w = 2 * r + 1;
+    for (let from = 0; from < n; from += size) {
+      let e = 0;
+      for (let k = -r; k <= r; k++) e += a[from + (k & last)];
+      for (let i = 0; i < size; i++) {
+        b[from + i] = e / w;
+        e += a[from + ((i + r + 1) & last)] - a[from + ((i - r) & last)];
       }
-      a.set(b);
+    }
+    for (let k = -r; k <= r; k++) for (let i = 0; i < size; i++) sums[i] += b[(k & last) * size + i];
+    for (let l = 0; l < size; l++) {
+      const from = l * size,
+        comes = ((l + r + 1) & last) * size,
+        goes = ((l - r) & last) * size;
+      for (let i = 0; i < size; i++) {
+        a[from + i] = sums[i] / w;
+        sums[i] += b[comes + i] - b[goes + i];
+      }
     }
     return a;
   };
@@ -577,11 +595,15 @@ export function grain(size = 512) {
     for (let i = 0; i < n; i++) a[i] = rnd();
     return a;
   };
-  const a = blur(noise(), 1),
-    b = blur(blur(noise(), 2), 2),
-    fine = even(a.map((x, i) => x + 1.6 * b[i])),
-    cloud = even(blur(blur(noise(), 13), 13)),
+  const a = blur(noise(), 1);
+  yield;
+  const b = blur(blur(noise(), 2), 2);
+  yield;
+  const fine = even(a.map((x, i) => x + 1.6 * b[i]));
+  yield;
+  const cloud = even(blur(blur(noise(), 13), 13)),
     hair = new Float32Array(n);
+  yield;
   for (let i = 0; i < 90; i++) {
     let x = rnd() * size,
       y = rnd() * size,
@@ -641,7 +663,8 @@ export const pigments = (from, to) =>
   tint = (h, L = 0.7, C = 0.125) => `oklch(${L} ${C} ${(((h % 360) + 360) % 360).toFixed(1)})`;
 const BLUES = pigments(215, 265);
 
-export function createFlower(canvas, { points = 121393 } = {}) {
+// breath(ms): waits so long, and lets the browser do something else meanwhile
+export async function createFlower(canvas, breath, { points = 121393 } = {}) {
   const gl = canvas.getContext('webgl2', {
     alpha: false,
     antialias: false,
@@ -651,31 +674,39 @@ export function createFlower(canvas, { points = 121393 } = {}) {
   if (!gl) return null;
   const float = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
   gl.getExtension('EXT_float_blend');
-  const program = (vs, fs) => {
-    const p = gl.createProgram();
-    for (const [type, src] of [
-      [gl.VERTEX_SHADER, vs],
-      [gl.FRAGMENT_SHADER, fs],
-    ]) {
-      const s = gl.createShader(type);
-      gl.shaderSource(s, src);
-      gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-      gl.attachShader(p, s);
-    }
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    const u = {};
+  // The graphics chip gets all its programs at once and translates them while the page goes on. Whoever asks for one
+  // too early waits until it is ready, so most browsers have a way to look first whether it is
+  const done = gl.getExtension('KHR_parallel_shader_compile')?.COMPLETION_STATUS_KHR,
+    [draw, small, blur, final] = [
+      [VERT, DOT],
+      [QUAD, SMALL],
+      [QUAD, BLUR],
+      [QUAD, FINAL],
+    ].map((sources) => {
+      const p = gl.createProgram(),
+        shaders = sources.map((src, i) => {
+          const s = gl.createShader(i ? gl.FRAGMENT_SHADER : gl.VERTEX_SHADER);
+          gl.shaderSource(s, src);
+          gl.compileShader(s);
+          gl.attachShader(p, s);
+          return s;
+        });
+      gl.linkProgram(p);
+      return { p, u: {}, shaders };
+    }),
+    pieces = grain();
+  let tile = pieces.next();
+  for (; !tile.done; tile = pieces.next()) await breath(0);
+  tile = tile.value;
+  for (const { p, u, shaders } of [draw, small, blur, final]) {
+    while (done && !gl.isContextLost() && !gl.getProgramParameter(p, done)) await breath(20);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS))
+      throw new Error(shaders.map((s) => gl.getShaderInfoLog(s)).join('') || gl.getProgramInfoLog(p));
     for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
       const a = gl.getActiveUniform(p, i);
       u[a.name] = gl.getUniformLocation(p, a.name);
     }
-    return { p, u };
-  };
-  const draw = program(VERT, DOT),
-    small = program(QUAD, SMALL),
-    blur = program(QUAD, BLUR),
-    final = program(QUAD, FINAL);
+  }
   gl.bindVertexArray(gl.createVertexArray());
   const target = () => ({ tex: gl.createTexture(), fb: gl.createFramebuffer(), w: 0, h: 0 });
   const size = (t, w, h) => {
@@ -719,7 +750,6 @@ export function createFlower(canvas, { points = 121393 } = {}) {
     planTex = data(256, 6),
     none = new Float32Array(32),
     noTone = new Float32Array(240),
-    tile = grain(),
     grainTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, grainTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, tile.size, tile.size, 0, gl.RGBA, gl.UNSIGNED_BYTE, tile.data);

@@ -114,8 +114,9 @@ user-facing).
 ### Frontend (`app/frontend/`, React + Vite)
 Since December 2026 the start page is another one, in plain JavaScript on a sheet of
 paper (`src/sketch/`, roadmap A14, A17 and A20). It also finds and opens 3,848 free
-pieces all by itself, without the backend (A21). What follows describes the React page,
-now at `/classic.html`; the rules in `src/lib/` belong to both.
+pieces all by itself, without the backend (A21), and listens to a song that plays on
+another device (A23). What follows describes the React page, now at `/classic.html`;
+the rules in `src/lib/` belong to both.
 
 - Upload → decoded waveform via **wavesurfer.js** with a draggable/resizable
   region (snap-to-beat once the tempo estimate exists is a nice v1.1).

@@ -15,6 +15,7 @@
  {"until":"paper.can('#askit')","timeout":60000,"label":"and there again, with a limit that is used up"},
  {"tap":"#again"},
  {"until":"paper.step()==='pick' && paper.can('#convert')","timeout":60000,"label":"marking again"},
+ {"until":"document.querySelector('#nothing span').textContent==='This free demo has no money left for today, so nothing new can be converted right now. All pieces of the library still open.'","timeout":20000,"label":"said before anybody marks another part"},
  {"run":"document.querySelector('#left').focus()"},
  {"key":"PageUp"},
  {"tap":"#convert"},

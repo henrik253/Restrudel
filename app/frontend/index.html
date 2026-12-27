@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-light">
   <head>
     <meta charset="utf-8" />
     <title>Restrudel: turn a song into code you can play</title>
@@ -61,7 +61,7 @@
       <section class="scene" id="top" data-scene="tool" aria-label="Turn a song into code">
         <div class="pin" id="bench" data-step="home">
           <div class="mid">
-            <div class="room"></div>
+            <div class="room"><canvas id="ring" data-on="hear" aria-hidden="true" hidden></canvas></div>
             <div class="corners" data-on="play" hidden>
               <span>
                 <button class="plain" type="button" data-home>Find another</button>
@@ -103,15 +103,28 @@
               </form>
               <div class="under">
                 <div class="begin">
-                  <button class="gold own" type="button" data-choose>
-                    <svg viewBox="0 0 44 30" aria-hidden="true">
-                      <path d="M2 13v4M7 9v12M12 4v22M17 10v10M22 1v28M27 7v16M32 3v24M37 10v10M42 13v4" />
-                    </svg>
-                    <span>
-                      Your own song
-                      <small>mp3, wav or m4a</small>
-                    </span>
-                  </button>
+                  <div class="bring">
+                    <button class="gold own" type="button" data-choose>
+                      <svg viewBox="0 0 44 30" aria-hidden="true">
+                        <path d="M2 13v4M7 9v12M12 4v22M17 10v10M22 1v28M27 7v16M32 3v24M37 10v10M42 13v4" />
+                      </svg>
+                      <span>
+                        Your own song
+                        <small>mp3, wav or m4a</small>
+                      </span>
+                    </button>
+                    <button class="line listens" type="button" data-hear>
+                      <svg viewBox="0 0 26 34" aria-hidden="true">
+                        <path
+                          d="M13 2.600C9.700 2.500 7.700 5 7.800 8.200V15C7.700 18.400 9.900 20.700 13.100 20.600 16.300 20.500 18.300 18.300 18.200 15V8C18.300 4.900 16.300 2.600 13 2.600ZM3.400 14.600C3.300 20.800 7.400 25.200 13.100 25.200 18.800 25.100 22.700 20.600 22.600 14.400M13 25.300V31.200M7.600 31.500C11 31 15 31.100 18.600 31.300"
+                        />
+                      </svg>
+                      <span>
+                        Listen
+                        <i class="unseen">to a song near you</i>
+                      </span>
+                    </button>
+                  </div>
                   <p id="oops" tabindex="-1" hidden>This file could not be read. Is it an mp3 or wav?</p>
                   <button class="plain" type="button" id="goon" hidden>
                     <svg viewBox="0 0 21 21" aria-hidden="true">
@@ -145,15 +158,28 @@
                       is not in the library.
                       <span>It holds old pieces whose rights have ended.</span>
                     </p>
-                    <button class="gold own" type="button" data-choose>
-                      <svg viewBox="0 0 44 30" aria-hidden="true">
-                        <path d="M2 13v4M7 9v12M12 4v22M17 10v10M22 1v28M27 7v16M32 3v24M37 10v10M42 13v4" />
-                      </svg>
-                      <span>
-                        Your own song
-                        <small>mp3, wav or m4a</small>
-                      </span>
-                    </button>
+                    <div class="bring">
+                      <button class="gold own" type="button" data-hear>
+                        <svg viewBox="0 0 26 34" aria-hidden="true">
+                          <path
+                            d="M13 2.600C9.700 2.500 7.700 5 7.800 8.200V15C7.700 18.400 9.900 20.700 13.100 20.600 16.300 20.500 18.300 18.300 18.200 15V8C18.300 4.900 16.300 2.600 13 2.600ZM3.400 14.600C3.300 20.800 7.400 25.200 13.100 25.200 18.800 25.100 22.700 20.600 22.600 14.400M13 25.300V31.200M7.600 31.500C11 31 15 31.100 18.600 31.300"
+                          />
+                        </svg>
+                        <span>
+                          Listen
+                          <small>while it plays near you</small>
+                        </span>
+                      </button>
+                      <button class="line own" type="button" data-choose>
+                        <svg viewBox="0 0 44 30" aria-hidden="true">
+                          <path d="M2 13v4M7 9v12M12 4v22M17 10v10M22 1v28M27 7v16M32 3v24M37 10v10M42 13v4" />
+                        </svg>
+                        <span>
+                          Your own file
+                          <small>mp3, wav or m4a</small>
+                        </span>
+                      </button>
+                    </div>
                     <p class="also">Or try one of these</p>
                     <ul class="tiles" id="instead"></ul>
                   </div>
@@ -165,6 +191,23 @@
                 </div>
               </div>
               <p class="unseen" role="status" id="fits"></p>
+            </div>
+            <div class="hear" data-on="hear" data-state="asks" hidden>
+              <h2 tabindex="-1">Listen to a song</h2>
+              <p id="near">Play the song on another device, close to this one. Your browser asks for the microphone.</p>
+              <p id="deaf" role="alert" hidden>
+                <span></span>
+                <button class="plain" type="button" data-home hidden>Find a piece</button>
+              </p>
+              <div class="acts">
+                <button class="gold" type="button" id="hark"><span class="label">Listen</span></button>
+                <button class="line" type="button" id="enough" hidden>Stop</button>
+              </div>
+              <p class="small" id="soon">The microphone is open only while the ring closes, 15 seconds at most.</p>
+              <div class="ways">
+                <button class="plain" type="button" data-choose>Choose a file</button>
+                <button class="plain" type="button" data-home>Back</button>
+              </div>
             </div>
             <div class="mark" data-on="pick" hidden>
               <h2 tabindex="-1">Mark the part you like</h2>
@@ -187,13 +230,14 @@
                 <button class="plain" type="button" data-home hidden>Find a piece</button>
               </p>
               <div class="acts">
-                <button class="line" type="button" id="listen"><span class="label">Listen</span></button>
+                <button class="line" type="button" id="listen"><span class="label">Play</span></button>
                 <button class="gold" type="button" id="convert">Turn into code</button>
               </div>
               <p id="goes" class="small" hidden>Your changes to the code go when the new code comes. Copy it first.</p>
               <div class="ways">
                 <button class="plain" type="button" id="more" aria-haspopup="dialog" hidden>More</button>
                 <button class="plain" type="button" data-choose>Another file</button>
+                <button class="plain" type="button" id="rehear" data-hear hidden>Listen again</button>
                 <button class="plain" type="button" id="back">Back</button>
               </div>
             </div>
@@ -364,9 +408,11 @@
       <p id="about">
         This is a beta. A song you choose goes to the Restrudel server. With the help of a graphics card and a language
         model in the cloud it turns the marked part into code. When you change the code in words, your words and the
-        code on the sheet go to that language model too. The server deletes the song an hour after you last used it, and
-        the code an hour after it was made. This browser keeps the song, its code and what you type into it for up to an
-        hour, so that a reload loses nothing; all of that goes at the latest the next time you open this page.
+        code on the sheet go to that language model too. "Listen" opens the microphone only while the ring closes, 15
+        seconds at most, and what it hears is treated like a song you choose. The server deletes the song an hour after
+        you last used it, and the code an hour after it was made. This browser keeps the song, its code and what you
+        type into it for up to an hour, so that a reload loses nothing; all of that goes at the latest the next time you
+        open this page.
       </p>
       <p>
         <button class="plain" type="button" id="forget">Delete my song from this device now</button>

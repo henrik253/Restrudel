@@ -23,7 +23,7 @@ beforeEach(() => { fakeIndexedDb(); fakeSession(); });
 afterEach(() => open.splice(0).forEach((conversion) => conversion.close()));
 
 /** The page with a song, and the connection and the upload under the test's control. */
-async function openPage() {
+async function openPage(health?: () => Promise<{ budget?: string }>) {
   let socket!: FakeSocket;
   const uploads: { progress: (x: number) => void; done: (id: string) => Promise<void>; fail: () => Promise<void> }[] = [];
   const conversion = new Conversion({
@@ -44,7 +44,7 @@ async function openPage() {
     }),
   });
   open.push(conversion);
-  const page = new Server(conversion);
+  const page = new Server(conversion, health);
   const told: ConverterState[] = [];
   page.subscribe(() => told.push(page.getState()));
   page.open();
@@ -66,12 +66,12 @@ async function openPage() {
 }
 
 /** The same, with the song on the server and a conversion under way. */
-async function converting(jobId = 'job-1') {
-  const p = await openPage();
+async function converting(health?: () => Promise<{ budget?: string }>) {
+  const p = await openPage(health);
   p.page.pick(new File(['la'], 'song.mp3'));
   await p.uploads[0].done('up-1');
   p.page.convert(PART, SOUND);
-  await p.accept(jobId);
+  await p.accept('job-1');
   return p;
 }
 
@@ -207,6 +207,50 @@ test('no money for a new song: until when, and the way to the pieces that cost n
   await p.accept('job-2');
   await p.fail('job-2', 'gpu_failed');
   assert.equal(p.page.getState().problem!.library, false, 'any other problem is one of this part');
+});
+
+test('no money: told before anybody has gone to any trouble for a song', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  let budget = async (): Promise<{ budget?: string }> => ({ budget: 'ok' });
+  const p = await converting(() => budget());
+  await p.result('job-1');
+  assert.equal(await p.page.refuses(), null);
+  for (const [limit, words] of [['day', 'for today'], ['month', 'for this month']]) {
+    budget = async () => ({ budget: limit });
+    assert.deepEqual(await p.page.refuses(), {
+      text: `This free demo has no money left ${words}, so nothing new can be converted right now. `
+        + 'All pieces of the library still open.',
+      library: true,
+    });
+  }
+  for (const other of [async () => ({ budget: 'off' }), async () => ({}), () => Promise.reject(new Error('no line'))]) {
+    budget = other;
+    assert.equal(await p.page.refuses(), null, 'what nobody knows keeps nobody from trying');
+  }
+
+  // The share of one visitor the server names only when it refuses something.
+  budget = async () => ({ budget: 'ok' });
+  const refused = async () => {
+    p.page.convert(PART, SOUND);
+    await p.say({
+      type: 'job.error', requestId: p.sent('job.create').at(-1).requestId, code: 'budget_used', retryAfterSec: 18_000,
+      message: 'You have used your share of this free demo for today. New conversions work again in about 5 hours.',
+    });
+    return p.page.getState().problem;
+  };
+  const problem = await refused();
+  assert.match(problem!.text, /^You have used your share/);
+  assert.deepEqual(await p.page.refuses(), problem);
+  t.mock.timers.tick(59 * 60_000);
+  assert.deepEqual(await p.page.refuses(), problem);
+  t.mock.timers.tick(60_000);
+  assert.equal(await p.page.refuses(), null, 'after an hour "5 hours" is wrong');
+
+  await refused();
+  p.page.convert(PART, SOUND);
+  await p.accept('job-2');
+  await p.result('job-2');
+  assert.equal(await p.page.refuses(), null, 'and it is over when something was converted');
 });
 
 test('what the visitor has stopped is no problem', async () => {

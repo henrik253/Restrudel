@@ -18,6 +18,10 @@
 //   {file:"name.mp3", big:true}           choose a file of public/examples/, as a
 //                                         visitor chooses one of their own. big: as
 //                                         WAV, 5 MB, for the runs with a slow line
+//   {microphone:"name.mp3"}               from now on the microphone may be opened, and
+//                                         hears this file of public/examples/;
+//                                         "silence": nothing; "refused": it may not
+//   {close:true}                          close the tab. The next step opens another
 //   {inject:"file.js"}                    from the next page load on, run this
 //                                         file (in inject/) before the page's own
 //   {tap:"css selector"}                  a real click
@@ -89,6 +93,8 @@ const chrome = spawn(process.env.CHROME_BIN ?? 'google-chrome', [
   '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--mute-audio',
   '--autoplay-policy=no-user-gesture-required', '--no-first-run', '--disable-component-update',
   '--disable-background-networking', '--disk-cache-size=20000000', '--remote-debugging-port=0',
+  // a microphone of the browser's own: whenever it is opened, it plays what the file holds then
+  '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${join(out, 'microphone.wav')}`,
   `--user-data-dir=${profile}`,
   ...(process.env.CHROME_FLAGS ?? '').split(' ').filter(Boolean),
   'about:blank',
@@ -130,27 +136,31 @@ const send = (method, params = {}, sessionId) => new Promise((r) => {
   ws.send(JSON.stringify({ id, method, params, sessionId }));
 });
 
-const { result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' });
-const { result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true });
+let targetId;
+let sessionId;
+const S = (m, p) => send(m, p, sessionId);
+async function openTab() {
+  ({ result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' }));
+  ({ result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true }));
+  await S('Page.enable');
+  await S('Runtime.enable');
+  await S('Log.enable');
+  await S('Network.enable');
+  await S('Network.setCacheDisabled', { cacheDisabled: true });
+}
+await openTab();
 // A second tab is what makes the first one hidden: activating this one is how a
 // browser behaves when the visitor switches away or the phone locks. Creating
 // it brings it to the front, so the page under test is activated again right
 // away — a hidden tab throttles timers and never decodes its audio.
 const { result: { targetId: otherTab } } = await send('Target.createTarget', { url: 'about:blank' });
 await send('Target.activateTarget', { targetId });
-const S = (m, p) => send(m, p, sessionId);
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const evaluate = async (expression) => {
   const r = await S('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
   if (r.result?.exceptionDetails) return { error: r.result.exceptionDetails.exception?.description ?? 'threw' };
   return { value: r.result?.result?.value };
 };
-
-await S('Page.enable');
-await S('Runtime.enable');
-await S('Log.enable');
-await S('Network.enable');
-await S('Network.setCacheDisabled', { cacheDisabled: true });
 
 // What the fake GPU answers, in files that it reads before every answer. A run
 // starts and ends without them, so no run inherits the notes of the last one.
@@ -202,6 +212,23 @@ try {
       await S('Emulation.setDeviceMetricsOverride', {
         width: step.size[0], height: step.size[1], deviceScaleFactor: step.size[2] ?? 1, mobile: !!step.mobile,
       });
+    }
+    if (step.microphone) {
+      const sound = join(out, 'microphone.wav');
+      const input = step.microphone.endsWith('.mp3')
+        ? ['-i', resolve(here, '../../public/examples', step.microphone)]
+        : ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=mono'];
+      execFileSync('ffmpeg', ['-y', '-loglevel', 'error', ...input, '-t', '30', '-ac', '1', '-ar', '48000', sound]);
+      const setting = step.microphone === 'refused' ? 'denied' : 'granted';
+      const origin = new URL(process.env.BASE_URL ?? 'http://localhost:5173').origin;
+      await send('Browser.setPermission', { permission: { name: 'microphone' }, setting, origin });
+      report.steps.push(`the microphone: ${step.microphone}`);
+    }
+    if (step.close) {
+      await send('Target.closeTarget', { targetId });
+      await openTab();
+      await send('Target.activateTarget', { targetId });
+      report.steps.push('the tab is closed, and there is a new one');
     }
     if (step.inject) {
       await S('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(join(here, 'inject', step.inject), 'utf8') });

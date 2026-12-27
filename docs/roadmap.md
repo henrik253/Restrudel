@@ -1073,6 +1073,39 @@ Work packages, in dependency order:
   - [ ] Not tested here: the bills of RunPod and Anthropic next to our sum, a real phone,
         Safari.
 
+- [x] **A23 — The page listens to a song that plays nearby, and answers sooner** (built
+      2026-12-26, branch `listen`):
+  - [x] **"Listen" next to "Your own song"**, and the first way when the search finds
+        nothing: a song that somebody has only in an app plays on another device, and
+        the page hears it. It says first what will happen; only the second press lets
+        the browser ask for the microphone. A ring closes in 15 seconds with the sound
+        drawn on it. What was heard is then a file like any other, with its loudest
+        eight seconds marked.
+  - [x] **The microphone is open while the ring closes, and not longer:** all its tracks
+        are stopped at the end, by *Stop* and *Back*, and when the tab is left or closed
+        (`app/frontend/src/sketch/microphone.ts`). What was heard leaves the browser
+        like a chosen file does.
+  - [x] **No money left is said before the work, not after it:** before the browser asks
+        for the microphone, and before somebody marks a part of a file. The page asks
+        `/healthz` for that.
+  - [x] Refused, silence, no microphone, one that another program has, a page without
+        https: one sentence each, and a file still works.
+  - [x] **The buttons answer before the first drawing is made:** after 191 ms of
+        processor time instead of 549, and the page stands still for 117 ms at
+        most instead of 450 (headless Chrome, median of 8 visits each). The figure of a
+        piece comes from the index and is not worked out again when its notes are here.
+  - [x] On the way: the last words of the page end at the edges of the paper and do not
+        run on over the board.
+  - [x] Proof: 39 new page tests, 333 in all. Five new runs in a real browser:
+        `paper-listen`, `paper-leaving`, `paper-deaf`, `paper-broke`, `paper-early`; the
+        37 older ones pass. Each of 80 deliberate faults makes the test or run
+        fail that is meant for it.
+  - [ ] How well the model hears a room is not known: it has learned from clean files.
+        `analysis/phone_in_a_room.py` makes such recordings out of songs whose notes are
+        known, so that both can be scored the same way. That needs a graphics card.
+  - [ ] Not tested here: a real phone with a real microphone, Safari, and the sound. When
+        a song is "too quiet" is a guess until then.
+
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
 > Track B closes the gap — the architecture doesn't change either way.
