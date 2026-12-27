@@ -110,15 +110,19 @@ count again in the limits below.
 
 The start page offers a few recordings. The marked part of each is converted
 once; from then on it opens at once, without the GPU, the language model or a
-wait, also when a visitor has used up the limits or the GPU is down. Everything
-else about them (another part, guidance, another model) is a normal conversion.
+wait, also when the limits are used up, the money too, or the GPU is down.
+Everything else about them (another part, guidance, another model) is a normal
+conversion.
 
 - `setup_server.sh` has them converted at its end: `npm run examples` in
   `app/backend`, as the account of the backend. It asks for those that have no
   answer yet, and for those that another checkpoint, language model or converter
   has made, and prints what came of each one. An answer costs about 1 to 4 cents
-  (an estimate, most of it for waking up the GPU). When it fails, the deploy goes
-  on, and the first visitor waits as for any other song.
+  (an estimate, most of it for waking up the GPU). It counts in the limits for all
+  visitors together, in none for a single one, and the last line says how much of
+  the money is used now. When it fails, or the money of the day is used up, the
+  deploy goes on, and the first visitor waits as for any other song. What is there
+  stays, so call it again later.
 - `npm run examples -- --again` asks for all of them again,
   `npm run examples -- --again fur-elise` for one. **Look at the code after such a
   run**, because every visitor gets it: open the example on the page.
@@ -144,7 +148,7 @@ account of the backend can read it.
 | uploaded songs (`uploads/`) | one hour after their last use |
 | conversions: name of the song, guidance, snippet, notes, code, and for a change in words the visitor's own code and wish (`restrudel.db`) | one hour after they ended |
 | the answers of the example songs: notes and code (`restrudel.db`) | when the recording, its part or the answer is replaced |
-| one row of numbers per step: which step, start, duration, error code, model, tokens, GPU time, estimated cost (`restrudel.db`) | after 90 days (`KEEP_NUMBERS_DAYS`) |
+| one row of numbers per step: which step, start, duration, error code, model, tokens, GPU time, estimated cost (`restrudel.db`) | after 90 days (`KEEP_NUMBERS_DAYS`, 31 at least: the limit for a month counts them) |
 | the visitor's network address | never stored |
 
 - What is deleted from the database is overwritten, not only marked as free. Its
@@ -169,20 +173,56 @@ cd app/backend && npm run stats -- --days 7    # on the server
 ```
 
 prints a table per day (conversions, failed, rewrites, examples that opened at
-once, cost) and per step (how many, failed, median and 90th percentile), and the
-errors by their code. Run it
-as the account of the backend, at any time.
+once, cost) and per step (how many, failed, median and 90th percentile), the
+errors by their code, and what the limits below have counted: "The limits count
+$0.21 of $1 in the last 24 hours, $1.80 of $10 in the last 30 days." Run it as the
+account of the backend, at any time.
 
 The cost is an **estimate**: GPU seconds times `GPU_USD_PER_HOUR` (0.75), plus
 tokens times the prices in `src/llm/prices.mjs`. The seconds that RunPod bills
 while a worker waits for the next job are not in it. When a price is not known,
-the table says how many runs are missing; it does not count them as free.
+the table says how many runs are missing; it does not count them as free. The
+limits count such a run with about the most it can have cost, so their sum can be
+higher than the one in the table.
 
 ## Limits
 
-Every conversion costs GPU and LLM time, so the backend limits how much is used.
-A visitor is a network address (IPv6: the /64 network). Counts live in memory and
-are never logged or stored; a restart sets them to zero.
+Every conversion costs GPU and LLM time, so the backend limits how much money that
+is, and how often something is used. A visitor is a network address (IPv6: the /64
+network). It lives in memory and is never logged or stored.
+
+### In dollars
+
+| what | default | variable in `app/backend/.env` |
+|---|---|---|
+| all visitors, in any 24 hours | $1 | `LIMIT_USD_PER_DAY` |
+| all visitors, in any 30 days | $10 | `LIMIT_USD_PER_MONTH` |
+| one visitor, in any 24 hours | a quarter of the day, so $0.25 | `LIMIT_USD_PER_VISITOR` |
+
+- When the money is used up, nothing new is converted, and the page says until
+  when. What costs nothing goes on: the pieces of the library, the examples that
+  are ready, and code written from the notes without the language model.
+- **`LIMIT_USD_PER_DAY=0` and a restart stop everything that costs money.** The page
+  then says that the demo is paused.
+- A job holds money from its start on: 4 cents for a conversion, 2 for the same
+  notes written again, 1 to 6 for a change in words (the longer the code, the more).
+  At its end only what it has cost counts. So jobs that run at the same time cannot
+  all count on the last cent.
+- The sums come from the numbers in the database, so a restart does not begin at
+  zero. The share of a visitor does, because nobody writes down whose job it was.
+  With `"storage":"memory"` everything begins at zero.
+- `curl -s localhost:8787/healthz` says `"budget":"ok"`, or which limit is in the
+  way (`"day"`, `"month"`), and on the server itself the sums in dollars.
+- **It is an estimate** (see above), and a conversion that is running is not broken
+  off. Two ceilings do not depend on this program, so set them as well:
+  - **Anthropic:** a monthly spend limit in the console.
+  - **RunPod:** no automatic payment ("auto-pay"), so that only what is paid in can
+    be spent, and "max workers" 1 at the endpoint. Keep a small balance there: when it
+    stays at zero, RunPod may delete the network volume with the checkpoints.
+
+### In numbers
+
+These counts are in memory, and a restart sets them to zero.
 
 | what | default | variable in `app/backend/.env` |
 |---|---|---|
@@ -193,16 +233,19 @@ are never logged or stored; a restart sets them to zero.
 | conversions per day, all visitors | 300 | `LIMIT_CONVERSIONS_PER_DAY` |
 | regenerations and changes in words per day, all visitors | 600 | `LIMIT_REGENERATIONS_PER_DAY` |
 | code that is to be changed in words | 20,000 characters | – (`config.mjs`) |
+| each check of a change in words | 10 seconds | – (`config.mjs`) |
 | running at once: all / one visitor | 8 / 3 | – (`config.mjs`) |
+| opened examples, all visitors, in the same hour | 1,000 | – (`config.mjs`) |
 | uploads arriving at once / stored | 4 / 2 GB | – (`config.mjs`) |
 
-- Lower the two daily numbers if the bill is too high; `0` closes the demo, and
-  only the examples still open.
+- A conversion that fails because of us (no GPU, no language model, an error of the
+  server) does not count as one of the visitor's. Its money does: it was spent.
 - An example that is converted already costs nothing and counts in none of the
-  other limits. It has a limit of its own because every opened one takes some room
-  for an hour.
-- The backend counts requests, not dollars. Set a **spending limit at RunPod and
-  at Anthropic** as well: that is the only hard stop.
+  other limits. It has two of its own because every opened one takes some room for
+  an hour. Beyond 1,000 the oldest go that nobody has worked on.
+- A limit has to be a plain number, like `5` or `0.25`; a remark behind `#` is
+  fine. With anything else the backend does not start, and the log names the
+  setting.
 - The visitor's address comes from Caddy (`X-Forwarded-For`), so the backend
   listens on 127.0.0.1 only. If you ever put another proxy in front of Caddy
   (Cloudflare, for example), change `visitorOf` in `src/limits.mjs` too: it would
@@ -235,7 +278,8 @@ deploy:
 | restart after .env change | `sudo systemctl restart restrudel-backend` |
 | service status | `systemctl status restrudel-backend caddy` |
 | health check | `curl -s localhost:8787/healthz` |
-| numbers of the last week | `npm run stats` in `app/backend` |
+| numbers of the last week, and how much of the money is used | `npm run stats` in `app/backend` |
+| stop everything that costs money | `LIMIT_USD_PER_DAY=0` in `app/backend/.env`, then restart |
 | examples: have the missing ones converted | `npm run examples` in `app/backend` |
 | Caddy/TLS logs | `journalctl -u caddy -f` |
 
