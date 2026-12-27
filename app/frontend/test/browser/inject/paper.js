@@ -32,6 +32,34 @@ window.paper = {
       const box = document.querySelector(selector).getBoundingClientRect();
       return box.height > 0 && box.top >= 0 && box.bottom <= visualViewport.height + 1;
     }),
+  /**
+   * Scrolls through the end of the page. there: how often a line stood beyond the edge of the paper, on the board; seen:
+   * how often it was to be seen there. lost: how often a line of the footer was not to be seen on the paper.
+   */
+  async leaves() {
+    const lines = [...document.querySelectorAll('#end p, #end h2, footer p')],
+      // the words of the story let every tap through, and then the browser does not name them either
+      touch = Object.assign(document.createElement('style'), { textContent: '#end * { pointer-events: auto !important }' }),
+      end = document.documentElement.scrollHeight - innerHeight,
+      all = { there: 0, seen: 0, lost: 0 },
+      shows = (line, y) => {
+        const { left, right, top, bottom } = line.getBoundingClientRect();
+        return top > y || bottom < y ? null : document.elementsFromPoint((left + right) / 2, y).includes(line);
+      };
+    document.head.append(touch);
+    for (let y = end - 13 * 60; y <= end; y += 60) {
+      scrollTo(0, y);
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      for (const line of lines) {
+        const beyond = [6, innerHeight - 6].map((rim) => shows(line, rim)).filter((seen) => seen !== null);
+        all.there += beyond.length;
+        all.seen += beyond.filter(Boolean).length;
+        if (line.closest('footer') && [30, innerHeight - 30].some((rim) => shows(line, rim) === false)) all.lost++;
+      }
+    }
+    touch.remove();
+    return all;
+  },
   /** The rows below the search line: title | composer. */
   rows: () =>
     [...document.querySelectorAll('#rows .row')].map((row) =>

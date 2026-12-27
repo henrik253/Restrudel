@@ -52,5 +52,8 @@
  {"until":"document.activeElement.id==='title'","label":"the keyboard is at the name of this piece"},
  {"key":"Escape"},
  {"until":"paper.step()==='home' && document.querySelector('#words').value==='bach' && location.search===''","label":"Escape leads to the list"},
- {"until":"document.activeElement.matches('.hello h1')","label":"the keyboard is at the heading above it"}
+ {"until":"document.activeElement.matches('.hello h1')","label":"the keyboard is at the heading above it"},
+ {"until":"paper.leaves().then((lines) => (window.name = JSON.stringify(lines)) && lines.there > 4 && !lines.seen && !lines.lost)","timeout":240000,"label":"at the end of the page no line stands beyond the paper"},
+ {"run":"window.name"},
+ {"read":"end","save":"paper-keys-5-end.jpg"}
 ]

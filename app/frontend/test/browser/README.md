@@ -100,7 +100,7 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-piece` | open a piece: name, code, address, the way to the original; the first tap plays; *Faster*, Strudel's editor, *More like this*; Back leads to the piece before, and then to the same words in the search line |
 | `paper-address` | somebody comes with the address of a piece, and reloads it; a piece that is written by hand; a number that no piece has |
 | `paper-lost` | the index does not arrive, then the notes of a piece, then the network is pulled: each time the page says so, *Try again* works, and what is loaded already still opens and plays |
-| `paper-keys` | on a wide screen, with the keys alone: to the search line, up and down, unfold the versions, Enter right after words that fit nothing, open, back to the list |
+| `paper-keys` | on a wide screen, with the keys alone: to the search line, up and down, unfold the versions, Enter right after words that fit nothing, open, back to the list; at the end of the page no line stands beyond the paper |
 | `paper-still` | a system that asks for less motion: nothing slides, and the code is there without being written |
 | `paper-early` | the drawing takes long: a piece, *Listen* and a file work before there is any picture; the graphics chip forgets everything and comes back; a browser without one |
 | `paper-both` | a song of one's own and a piece of the library: the song is still kept and its code is as it was |

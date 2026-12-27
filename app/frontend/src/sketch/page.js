@@ -64,6 +64,7 @@ let mode = 'home',
   ringK = 0;
 const bench = $('#bench'),
   header = $('header'),
+  footer = $('footer'),
   inTool = () => (sPos ?? 0) < 0.5;
 
 // The sheet. Until the first picture is there an empty one stands in, and again when a phone takes the graphics memory
@@ -110,6 +111,7 @@ let shaped = false,
   topNow = null,
   squat = false,
   scoreTop = -0.3,
+  foot = 0, // here the footer begins
   over = 0; // so many pixels is the workbench higher than the screen
 const unit = () => Math.min(W, H) / H,
   edge = () => (tall ? 9 : squat ? 13 : 26),
@@ -190,6 +192,7 @@ function findRoom() {
   at = scenes.map((e, i) =>
     i === 0 ? 0 : e.offsetTop + (e.offsetHeight - e.firstElementChild.offsetHeight) / (i === final ? 1 : 2),
   );
+  foot = footer.offsetTop;
   // on the workbench the drawing gets the room that the words and papers leave free
   const b = bench.getBoundingClientRect(),
     r = $('.room', bench).getBoundingClientRect(),
@@ -813,6 +816,17 @@ let toolSeen = true,
   until = Infinity,
   shot = 0;
 
+// The last words of the story and the footer leave with the page. They end at the edges of the paper, and do not run on
+// over the board. top: here e begins, once it moves
+const cuts = new Map();
+function trim(e, top, moves) {
+  const out = Math.round(scrollY - top),
+    cut = moves ? `inset(${Math.max(0, out + edge())}px -99px calc(100% - ${out + H - edge()}px))` : '';
+  if ((cuts.get(e) ?? '') === cut) return;
+  cuts.set(e, cut);
+  e.style.clipPath = cut;
+}
+
 function frame(now) {
   requestAnimationFrame(frame);
   if (document.hidden) {
@@ -892,6 +906,8 @@ function frame(now) {
   down = Math.max(0, longer - clamp(scrollY, 0, over)) * (1 - smooth(stage));
   const above = Math.min(edge(), Math.round(up));
   if (above !== topped) header.style.setProperty('--up', `${(topped = above)}px`);
+  trim(scenes[final].firstElementChild, at[final], scrollY > at[final]);
+  trim(footer, foot, scrollY + H > foot);
   // the whirlpool becomes the drawing of a song: folded by the music itself, or by hand when there is none
   if (bloom < 0.02) {
     inBloom = shown?.look ?? null;
