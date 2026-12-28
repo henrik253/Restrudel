@@ -183,7 +183,16 @@ const alike = (a, b) => a.ok === b.ok && a.error?.replace(/\d+/g, '#') === b.err
  *   `notes` says whether the code still plays the same. Not there when one of the two does not run
  * @throws {{code: 'llm_failed'|'change_failed'|'cancelled'}} and the code stays what it was
  */
-export async function changeCode({ code, wish, marked, events, tempoBpm, config, llm, signal, onProgress, measure }) {
+export async function changeCode(what) {
+  const over = new AbortController();
+  try {
+    return await change(what, over.signal);
+  } finally {
+    over.abort(); // without a change that is good for anything, nobody needs to read the code before it
+  }
+}
+
+async function change({ code, wish, marked, events, tempoBpm, config, llm, signal, onProgress, measure }, over) {
   const free = marked ? linesOf(code, marked) : { from: 1, to: code.split('\n').length };
   const question = buildChangePrompt({ code, wish, marked, events, tempoBpm });
   const timeoutMs = Math.min(config.changeCheckTimeoutMs, config.validateTimeoutMs);
@@ -192,17 +201,18 @@ export async function changeCode({ code, wish, marked, events, tempoBpm, config,
   const { nBars } = toStepGrid(events, tempoBpm);
   const bars = Math.max(4, nBars);
 
-  async function check(text) {
-    const played = await readNotes(text, { config, signal, measure, timeoutMs, bars });
+  async function check(text, until = signal) {
+    const played = await readNotes(text, { config, signal: until, measure, timeoutMs, bars });
     if (played.ok && played.events > 0) return played;
     return { ok: false, error: played.ok ? 'the code plays nothing any more.' : `the code does not run with it: ${played.error}` };
   }
 
-  let checkOfBefore; // of the code before the change: once, together with the first changed one
+  // The code before the change is read once, while the model writes: so nobody waits for it.
+  const checkOfBefore = check(code, signal ? AbortSignal.any([signal, over]) : over);
+  checkOfBefore.catch(() => {}); // what goes wrong with it is told where its result is needed
 
   /** What the change has done (`notes`), or why nobody can use this code, in words for the model (`trouble`). */
   async function resultOf(changed) {
-    checkOfBefore ??= check(code);
     const [after, before] = await Promise.all([check(changed), checkOfBefore]);
     if (after.ok && before.ok) return { notes: whatChanged(before, after, nBars) };
     // The visitor may have typed something that only runs in a browser (samples

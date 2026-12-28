@@ -255,6 +255,24 @@ describe('a change', { skip: needsEngine }, () => {
     for (const ms of took) assert.ok(ms < 10_000, `${ms} ms`);
   });
 
+  it('does not let the visitor wait for the code before it: that is read while the model writes', async () => {
+    const checks = [];
+    const measure = measurer((row) => checks.push(row.error ?? 'read'));
+    const llm = model(DARKER);
+    const slow = {
+      async complete(...question) {
+        await until('the code before the change is read', () => checks.length === 1, 60_000);
+        return llm.complete(...question);
+      },
+    };
+    assert.equal((await change(slow, { measure })).change.notes, 'The notes are the same.');
+    assert.deepEqual(checks, ['read', 'read']);
+    // And nobody goes on reading it when there is no answer to compare it with.
+    await assert.rejects(change(model(new Error('no answer')), { measure }), { code: 'llm_failed' });
+    await until('nobody reads any more', () => checks.length === 3);
+    assert.equal(checks[2], 'cancelled');
+  });
+
   it('takes no more room for an answer than the code can need', async () => {
     const llm = model(DARKER);
     await change(llm);
@@ -439,9 +457,9 @@ describe('job.regenerate with code', () => {
     await rewrite({ code: TYPED, prompt: 'louder' });
     const rows = readSteps(dir, 0).filter((row) => row.revision > 1);
     assert.deepEqual(rows.map((row) => [row.revision, row.step, row.error]), [
-      // Two checks, because there is no engine here: the code before and after have the same trouble.
-      [2, 'llm', null], [2, 'check', 'not_valid'], [2, 'check', 'not_valid'], [2, 'change', null],
-      [3, 'llm', null], [3, 'llm', null], [3, 'change', 'change_failed'],
+      // There is no engine here: the code before and the one after it have the same trouble.
+      [2, 'check', 'not_valid'], [2, 'llm', null], [2, 'check', 'not_valid'], [2, 'change', null],
+      [3, 'check', 'not_valid'], [3, 'llm', null], [3, 'llm', null], [3, 'change', 'change_failed'],
     ]);
     assert.ok(!/louder|remark/.test(JSON.stringify(rows)));
   });
