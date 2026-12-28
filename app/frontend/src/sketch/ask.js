@@ -85,6 +85,7 @@ export function createAsk(converter, { chosen, unmark, typing }) {
     const { text, wrong = false, waits = false } = saying(c);
     if (said.textContent !== text) said.textContent = text;
     said.classList.toggle('wrong', wrong);
+    said.classList.toggle('long', text.length > 40);
     said.classList.toggle('dots', waits);
     // whoever has the focus on a button that has just gone gets the one that has come
     if (focus?.getClientRects().length || !form.contains(focus)) return;

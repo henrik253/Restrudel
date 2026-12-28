@@ -85,13 +85,16 @@ export function ResultView({
     window.setTimeout(() => setCopied(false), 1600);
   };
 
+  // Not when its clean-up was left out: then nothing of this code is from the model.
+  const model = result.codegen !== 'm2s' || result.change ? result.llm?.model : undefined;
+
   return (
     <section className={styles.wrap}>
       <header className={styles.header}>
         <h2>Strudel sketch</h2>
         <span className={`${styles.meta} mono`}>
           {result.tempoBpm} bpm · {MODE_LABELS[result.codegen] ?? result.codegen}
-          {result.llm ? ` · ${result.llm.model}` : ''}
+          {model ? ` · ${model}` : ''}
         </span>
       </header>
 
