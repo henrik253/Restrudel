@@ -47,6 +47,27 @@ function table(rows) {
     : String(cell).padStart(widths[i]))).join('  ').trimEnd()).join('\n');
 }
 
+/** How a clean-up can end (codegen/polish.mjs), the best first. */
+const ENDINGS = ['same', 'repaired', 'notes_changed', 'not_valid', 'cut_off', 'refused', 'unavailable'];
+
+/**
+ * How the clean-up of one conversion has ended, in one of these words; null when there was
+ * none, or it was broken off. The rows say it: what its last call did, and the check after it.
+ */
+function endingOf(rows) {
+  const calls = rows.filter((r) => r.step === 'llm');
+  const last = calls.at(-1);
+  if (!last || !rows.some((r) => r.step === 'convert')) return null; // without `convert` an AI has written it all
+  if (rows.some((r) => BROKEN_OFF.has(r.error))) return null;
+  const checks = rows.filter((r) => r.step === 'check' && r.id > calls[0].id);
+  const check = checks.filter((r) => r.id > last.id).at(-1);
+  if (last.error) return 'unavailable';
+  if (last.stop_reason === 'refusal') return 'refused';
+  if (last.stop_reason === 'max_tokens') return 'cut_off';
+  if (!check) return 'not_valid'; // there was no code in the answer
+  return check.error ?? (checks.some((r) => r.error) ? 'repaired' : 'same');
+}
+
 /** @param {object[]} rows of the table `steps` */
 export function report(rows, days) {
   if (!rows.length) return `Nothing was measured in the last ${days} days.`;
@@ -69,8 +90,16 @@ export function report(rows, days) {
   steps.splice(PARTS.indexOf('transcribe') + 1, 0,
     gpu('    until the GPU starts', 'gpu_delay_ms'), gpu('    the GPU at work', 'gpu_execution_ms'));
 
-  // An answer that was cut off at our limit is not an error yet, but it ends in one.
-  const reasons = rows.filter((r) => !worked(r) || r.stop_reason === 'max_tokens')
+  const conversions = new Map();
+  for (const row of rows) {
+    const key = `${row.job} ${row.revision}`;
+    conversions.set(key, [...(conversions.get(key) ?? []), row]);
+  }
+  const endings = [...conversions.values()].map(endingOf).filter(Boolean);
+  const cleanUps = ENDINGS.map((word) => [word, count(endings, (e) => e === word)]).filter(([, n]) => n);
+
+  // An answer that was cut off at our limit, or refused, is not an error yet, but it ends in one.
+  const reasons = rows.filter((r) => !worked(r) || ['max_tokens', 'refusal'].includes(r.stop_reason))
     .map((r) => `${r.step}: ${r.error ?? r.stop_reason}`);
   const errors = [...new Set(reasons)].sort()
     .map((reason) => [reason, count(reasons, (r) => r === reason)]);
@@ -84,6 +113,7 @@ export function report(rows, days) {
     table([['day', 'conversions', 'failed', 'rewrites', 'failed', 'examples', 'cost'], ...dates]),
     table([['step', 'times', 'failed', 'median', '90 %', 'cost'],
       line('conversion', 'conversion'), line('rewrite', 'rewrite'), line('change in words', 'change'), ...steps]),
+    ...(cleanUps.length ? [table([['clean-up', 'times'], ...cleanUps])] : []),
     errors.length ? table([['error', 'times'], ...errors]) : 'No errors.',
     `Cost: ${cost(rows) || '$0'}, an estimate from GPU seconds and tokens.`
       + (unknown ? ` Not in it: ${unknown} runs whose cost is not known.` : ''),

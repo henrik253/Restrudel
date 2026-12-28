@@ -1,5 +1,6 @@
 // generate.mjs — the LLM stage: events -> grid text -> LLM -> engine-validated
 // Strudel code, with up to maxAttempts retries feeding the rejection back.
+import { failedAtOnce, pause } from './client.mjs';
 import { describeGrids, toStepGrid } from './describe.mjs';
 import { buildRetryPrompt, buildSystem, buildUserPrompt } from './prompts.mjs';
 import { validateStrudel } from './validate.mjs';
@@ -32,10 +33,16 @@ export async function generateStrudel({ events, bpm, userPrompt, onProgress, con
       { attempt },
     );
     let text, model, source;
+    const startedAt = Date.now();
     try {
       ({ text, model, source } = await llm.complete(systemCache, prompt, { signal }));
     } catch (e) {
       if (e.code === 'cancelled' || signal?.aborted) throw Object.assign(e, { code: 'cancelled' });
+      if (attempt < config.llm.maxAttempts && failedAtOnce(e, startedAt)) {
+        lastError = 'the model did not answer';
+        await pause(config.llm.pauseMs, signal);
+        continue;
+      }
       throw Object.assign(new Error(`LLM call failed: ${String(e.message).slice(0, 300)}`), { code: 'llm_failed' });
     }
     const code = extractCode(text);

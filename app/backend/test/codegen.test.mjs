@@ -50,32 +50,25 @@ describe('codegen mode selection', () => {
 });
 
 describe('polish prompt', () => {
-  it('names each voice and translates drum pitches to drum names', () => {
+  it('names each voice and holds the wish', () => {
     const prompt = buildPolishPrompt({
-      code: 'setcpm(120/4)\n$: note(`<c2>`)',
+      code: 'setcpm(120/4)\n$: s(`<bd>`)',
       voices: [
         { isDrums: true, program: 118, noteCount: 16 },
         { isDrums: false, program: 38, noteCount: 8 },
       ],
-      events,
       userPrompt: 'make it darker',
     });
 
-    assert.match(prompt, /DRUMS — rewrite as s\("\.\.\."\)/);
-    assert.match(prompt, /GM program 38/);
-    // Pitch 36 is a kick and appears as "c2" in the tool's output; the prompt
-    // has to give both spellings or the model cannot find it in the code.
-    assert.match(prompt, /c2 \(MIDI 36\) = bd \(kick\)/);
-    assert.match(prompt, /f#2 \(MIDI 42\) = hh \(closed hi-hat\)/);
+    assert.match(prompt, /voice 1 \(16 notes\): drums/);
+    assert.match(prompt, /voice 2 \(8 notes\): pitched instrument \(GM program 38\)/);
     assert.match(prompt, /make it darker/);
+    assert.ok(prompt.includes('$: s(`<bd>`)'));
   });
 
-  it('omits the drum legend when there are no drums', () => {
-    const prompt = buildPolishPrompt({
-      code: 'x', voices: [{ isDrums: false, program: 80, noteCount: 4 }],
-      events: events.filter((e) => e.channel === 'pitched'),
-    });
-    assert.doesNotMatch(prompt, /uses these note names for drums/);
+  it('says nothing about drums when there are none', () => {
+    const prompt = buildPolishPrompt({ code: 'x', voices: [{ isDrums: false, program: 80, noteCount: 4 }] });
+    assert.doesNotMatch(prompt, /drum/i);
   });
 });
 
@@ -118,8 +111,8 @@ describe('polish never costs the user their result', { skip: needsEngine }, () =
     assert.match(res.reason, /plays nothing/);
   });
 
-  it('accepts polished code that does evaluate', async () => {
-    const good = 's("bd ~ sd ~").bank("RolandTR909")';
+  it('accepts polished code that plays the same', async () => {
+    const good = 'setcpm(30)\n\n$: note("[c2 e2 g2 c3]").slow(4).s("sawtooth").lpf(600)';
     const res = await polishCode({
       code: toolCode, voices: [], events, config, llm: stubLlm('```js\n' + good + '\n```'),
     });
@@ -162,12 +155,13 @@ describe('generateCode end to end', { skip: needsTool || needsEngine }, () => {
     assert.equal(res.mode, 'm2s');
     assert.equal(res.meta.requestedMode, 'm2s+polish');
     assert.equal(res.meta.polished, false);
-    assert.match(res.meta.polishSkipped, /LLM unavailable/);
+    assert.match(res.skipped, /LLM unavailable: LLM down/);
+    assert.equal(res.meta.polishSkipped, 'The AI could not be reached, so this is the code without its clean-up.');
     assert.ok(res.code.includes('setcpm'));
   });
 
   it('m2s+polish returns polished code when the LLM cooperates', async () => {
-    const good = 'stack(s("bd*4").bank("RolandTR909"), note("a1 c2 e2 g2").s("sawtooth").lpf(600))';
+    const good = 'setcpm(120/4)\nstack(s("bd hh bd hh bd hh bd hh").bank("RolandTR909"), note("a1 a#1 b1 c2").s("sawtooth").lpf(600))';
     const res = await generateCode({
       mode: 'm2s+polish', events, tempoBpm: 120, config,
       llm: stubLlm('```js\n' + good + '\n```'),

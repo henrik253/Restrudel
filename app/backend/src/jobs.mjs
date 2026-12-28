@@ -412,7 +412,7 @@ export class JobManager extends EventEmitter {
     this.log?.info(job.edit
       ? `job ${job.id} r${job.revision} changed as the visitor wished (${job.timings.generateMs} ms, ${g.attempts} attempts)`
       : `job ${job.id} r${job.revision} done via ${g.mode} (${job.timings.generateMs} ms)`
-        + (g.meta?.polishSkipped ? ` — polish skipped: ${g.meta.polishSkipped}` : ''));
+        + (g.skipped ? ` — polish skipped: ${g.skipped}` : ''));
     this.examples.keep(job);
   }
 

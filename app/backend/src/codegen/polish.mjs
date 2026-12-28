@@ -1,89 +1,58 @@
-// polish.mjs — make MIDI-To-Strudel's output readable and idiomatic (A7c).
+// polish.mjs — the clean-up: an AI makes the converted code nicer to read and to hear.
 //
-// The tool is deterministic and faithful but writes machine-flavoured code:
-// every voice is `note(...).sound("piano")`, and because it has no drum
-// handling at all, drum hits come out as melodic notes (kick -> "c2"). This
-// stage fixes presentation and applies the user's optional guidance, under one
-// hard rule: DO NOT CHANGE THE NOTES.
-//
-// It never fails a job. If the LLM is unavailable or its output does not
-// evaluate, the caller keeps the unpolished (still valid) tool output.
-import { corpusPriors } from '../llm/prompts.mjs';
+// It may change how the song looks and what it sounds like. It may not change the song.
+// So a program compares what both codes play, note for note (score/notes.mjs):
+//   the same      -> the visitor gets the nicer code
+//   not the same  -> the AI gets the list of differences, and one more try
+//   still not     -> the visitor gets the code from before, and is told so
+// This never fails a job: the code from before the clean-up is always good.
+import { failedAtOnce, pause } from '../llm/client.mjs';
 import { extractCode } from '../llm/generate.mjs';
-import { validateStrudel } from '../llm/validate.mjs';
+import { corpusPriors } from '../llm/prompts.mjs';
+import { checkAgainst, readNotes } from '../llm/validate.mjs';
+import { ERR } from '../protocol.mjs';
+import { listed } from '../score/notes.mjs';
 
-// General MIDI percussion map, restricted to what our model actually emits and
-// what Strudel's drum banks provide. Used to tell the LLM which "notes" in the
-// drum voice are really which drums.
-const GM_DRUMS = {
-  35: 'bd (acoustic kick)', 36: 'bd (kick)', 37: 'rim (side stick)',
-  38: 'sd (snare)', 39: 'cp (hand clap)', 40: 'sd (electric snare)',
-  41: 'lt (low tom)', 42: 'hh (closed hi-hat)', 43: 'lt (high floor tom)',
-  44: 'hh (pedal hi-hat)', 45: 'mt (low tom)', 46: 'oh (open hi-hat)',
-  47: 'mt (low-mid tom)', 48: 'ht (hi-mid tom)', 49: 'cr (crash)',
-  50: 'ht (high tom)', 51: 'rd (ride)', 52: 'cr (china)', 53: 'rd (ride bell)',
-  54: 'tb (tambourine)', 55: 'cr (splash)', 56: 'cb (cowbell)',
-  57: 'cr (crash 2)', 59: 'rd (ride 2)', 75: 'cl (claves)',
-};
+/** The most that one clean-up may ask: once, and once more to correct it. */
+const CALLS = 2;
+
+/** Twice the code: it comes back whole, with the sounds that are new in it. A token is about one and a half characters. */
+const roomFor = (code) => Math.max(2000, Math.ceil(1.5 * code.length));
 
 const SYSTEM = `You clean up auto-generated Strudel live-coding code.
 
-The code was produced mechanically from transcribed MIDI. It is already
-correct in timing and pitch. Your job is presentation and sound design.
+The code was produced mechanically from a recording. What it plays is right. Your job is
+how it reads and how it sounds.
 
-ABSOLUTE RULES — breaking these makes the output wrong:
-- NEVER change note pitches, their order, or their timing/rhythm.
-- NEVER add or remove notes, bars, or voices.
-- Keep setcpm(...) exactly as it is.
-- Keep each mini-notation string the same number of cycles. One string is ONE
-  cycle; if you merge bars you must add .slow(n_bars).
+ABSOLUTE RULES. A program compares both codes note for note, and throws yours away if they
+do not play the same:
+- Every note keeps its pitch, its time and its length. Every drum stays the same drum.
+- No note, bar or voice is added or left out. A rest "-" stays a rest.
+- setcpm(...) stays exactly as it is.
+- One mini-notation string is ONE cycle, and one cycle is one bar. "<[bar 1] [bar 2]>" plays
+  one bar after the other: keep it, or write "[bar 1] [bar 2]" with .slow(number of bars).
+- Every voice keeps its number of bars, with the empty ones at its end.
+- Only sounds that Strudel has. A name that does not exist is silent.
 
 WHAT TO DO:
-- Convert any voice marked as DRUMS from note(...) into idiomatic drum
-  notation: s("bd ~ sd ~") using the drum names given, on the same grid
-  positions, with .bank("RolandTR909") (or another bank if the user asks).
-  Rests stay "~". A drum voice must NOT use note(...) or note names.
 - Give pitched voices a fitting sound: .s("sawtooth")/.s("square")/.s("supersaw")
   with .lpf(...), .release(...), optionally .room()/.delay(). Replace the
   tool's guessed .sound("...") when a synth fits the material better.
+- Drums are written as s("...").bank("..."). Keep the names of the drums. You may choose
+  another bank if the user asks for it.
 - Wrap the voices in stack(...) only if they are not already using $:.
   Either form is fine — do not restructure for its own sake.
 - Improve readability: sensible line breaks and indentation.
 - Output ONLY one JavaScript code block. No explanation.`;
 
-/** Name the drum pitches present so the LLM can map positions to drum names. */
-function drumLegend(events) {
-  const pitches = [...new Set(events.filter((e) => e.channel === 'drums').map((e) => e.pitch))]
-    .sort((a, b) => a - b);
-  if (!pitches.length) return '';
-  const lines = pitches.map((p) => {
-    const name = GM_DRUMS[p] ?? 'perc (unmapped — pick a reasonable drum)';
-    // The tool renders drum pitches as note names; give the LLM both spellings
-    // so it can find them in the code it is editing.
-    return `  - ${noteName(p)} (MIDI ${p}) = ${name}`;
-  });
-  return `\nThe DRUMS voice uses these note names for drums:\n${lines.join('\n')}`;
-}
-
-const NOTE_NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
-function noteName(pitch) {
-  return `${NOTE_NAMES[pitch % 12]}${Math.floor(pitch / 12) - 1}`;
-}
-
-export function buildPolishPrompt({ code, voices, userPrompt, events }) {
-  const voiceLines = voices.map((v, i) => {
-    const what = v.isDrums
-      ? 'DRUMS — rewrite as s("...") drum notation'
-      : `pitched instrument (GM program ${v.program})`;
-    return `  ${i + 1}. voice ${i + 1} (${v.noteCount} notes): ${what}`;
-  }).join('\n');
+export function buildPolishPrompt({ code, voices, userPrompt }) {
+  const voiceLines = voices
+    .map(({ isDrums, program, noteCount }, i) => `  ${i + 1}. voice ${i + 1} (${noteCount} notes): ${isDrums ? 'drums' : `pitched instrument (GM program ${program})`}`)
+    .join('\n');
 
   let prompt = `Here is auto-generated Strudel code:\n\n\`\`\`js\n${code}\n\`\`\`\n\n`;
-  if (voiceLines) {
-    prompt += `The voices, in the order they appear:\n${voiceLines}\n`;
-  }
-  prompt += drumLegend(events ?? []);
-  prompt += '\n\nClean it up following your rules. Output only the code block.';
+  if (voiceLines) prompt += `The voices, in the order they appear:\n${voiceLines}\n\n`;
+  prompt += 'Clean it up following your rules. Output only the code block.';
   if (userPrompt?.trim()) {
     prompt +=
       `\n\nUser guidance (sound design and style only — never timing or pitch):\n${userPrompt.trim()}`;
@@ -91,40 +60,97 @@ export function buildPolishPrompt({ code, voices, userPrompt, events }) {
   return prompt;
 }
 
+/** The second question: the first one again, the answer to it, and what is wrong with that. */
+const buildRepairPrompt = (prompt, answer, wrong) => `${prompt}
+
+Your answer was:
+
+\`\`\`js
+${answer}
+\`\`\`
+
+It was rejected. ${wrong}
+
+Correct only these places, and leave the rest of your answer as it is. Output only the code block.`;
+
+/** How a clean-up can end, and what the visitor reads when it was for nothing. */
+const ENDINGS = {
+  same: null,
+  repaired: null,
+  notes_changed: ({ what }) => `The clean-up changed ${what}, so this is the code without it.`,
+  not_valid: () => 'After the clean-up the code did not run any more, so this is the code without it.',
+  cut_off: () => 'The clean-up broke off in the middle, so this is the code without it.',
+  refused: () => 'The AI did not want to clean up this code, so this is the code without it.',
+  unavailable: () => 'The AI could not be reached, so this is the code without its clean-up.',
+};
+
 /**
- * Polish tool output. Never throws except on cancellation.
+ * Clean up a code. Never throws except when it is cancelled.
  *
- * @returns {Promise<{code, polished: boolean, reason?: string, llm?: object}>}
+ * @param {object} what
+ * @param {string} what.code the code from before, good enough to be heard as it is
+ * @param {number} what.bars how many bars it has
+ * @param {object} [what.played] what it plays in one bar more (readNotes). Without it, it is read here
+ * @returns {Promise<{code: string, polished: boolean, ending: string, note?: string, reason?: string, llm?: object}>}
+ *   `ending` is one word (ENDINGS). When the clean-up was for nothing, `note` says so to the
+ *   visitor, and `reason` to the log: it holds nothing of what the visitor typed
  */
 export async function polishCode({
-  code, voices = [], events = [], userPrompt, config, llm, signal, onProgress, measure,
+  code, voices = [], bars = 4, played, userPrompt, config, llm, signal, onProgress, measure,
 }) {
   const system = SYSTEM + corpusPriors(config.repoRoot);
-  const prompt = buildPolishPrompt({ code, voices, userPrompt, events });
+  const question = buildPolishPrompt({ code, voices, userPrompt });
+  const check = { config, signal, measure };
+  let model;
+  const without = (ending, reason, found) => ({
+    code, polished: false, ending, note: ENDINGS[ending](found ?? {}), reason, ...(model ? { llm: model } : {}),
+  });
 
+  let before = played?.ok ? played : null;
+  let prompt = question;
+  let corrected = false;
+  let bad; // why the last answer cannot be used
   onProgress?.('polishing the code …');
-  let text;
-  let meta = {};
-  try {
-    const res = await llm.complete(system, prompt, { signal });
-    text = res.text;
-    meta = { model: res.model, source: res.source };
-  } catch (e) {
-    if (e.code === 'cancelled' || signal?.aborted) throw Object.assign(e, { code: 'cancelled' });
-    // The unpolished code is still valid and playable — degrade, don't fail.
-    return { code, polished: false, reason: `LLM unavailable: ${String(e.message).slice(0, 200)}` };
-  }
+  for (let call = 1; call <= CALLS; call += 1) {
+    const startedAt = Date.now();
+    let answer;
+    try {
+      answer = await llm.complete(system, prompt, { signal, maxTokens: roomFor(code) });
+    } catch (e) {
+      if (e.code === ERR.CANCELLED || signal?.aborted) throw Object.assign(e, { code: ERR.CANCELLED });
+      if (call < CALLS && failedAtOnce(e, startedAt)) {
+        await pause(config.llm.pauseMs, signal);
+        continue; // the same question again. There is no call left to correct the answer then
+      }
+      return without('unavailable', `LLM unavailable: ${String(e.message).slice(0, 200)}`);
+    }
+    const { text, stopReason, source } = answer;
+    model = { model: answer.model, source };
+    if (stopReason === 'refusal') return without('refused', 'the model refused');
+    if (stopReason === 'max_tokens') return without('cut_off', 'the answer was cut off at the limit of tokens');
 
-  const polished = extractCode(text);
-  if (!polished) {
-    return { code, polished: false, reason: 'the model returned no code block' };
+    const polished = extractCode(text);
+    if (!polished) bad = without('not_valid', 'the model returned no code block');
+    else {
+      // The code from before always runs. If it could not be read, this computer had too
+      // much to do, and has had time since then.
+      before ??= await readNotes(code, { ...check, bars: bars + 1 });
+      if (!before.ok) return without('not_valid', `the code before the clean-up could not be read: ${before.error}`);
+      const after = await checkAgainst(before, polished, { ...check, bars });
+      if (after.ok && after.difference.same) {
+        return { code: polished, polished: true, ending: corrected ? 'repaired' : 'same', llm: model };
+      }
+      if (!after.ok) bad = without('not_valid', `polished code did not evaluate: ${after.error}`);
+      else {
+        const { difference: found } = after;
+        bad = without('notes_changed', after.events ? `the clean-up changed ${found.what}` : 'polished code plays nothing', found);
+      }
+      prompt = buildRepairPrompt(question, polished, after.ok
+        ? `It does not play the same (voices, bars and steps are counted from 1, a bar has 16 steps):\n${listed(after.difference.lines)}`
+        : `It does not run: ${after.error}`);
+      corrected = true;
+      if (call < CALLS) onProgress?.('correcting the clean-up …');
+    }
   }
-
-  const v = await validateStrudel(polished, { config, signal, measure });
-  if (!v.ok || !v.events) {
-    const reason = v.ok ? 'polished code plays nothing' : `polished code did not evaluate: ${v.error}`;
-    return { code, polished: false, reason, llm: meta };
-  }
-
-  return { code: polished, polished: true, llm: meta, events: v.events };
+  return bad;
 }

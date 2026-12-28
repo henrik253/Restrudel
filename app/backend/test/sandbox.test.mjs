@@ -8,9 +8,9 @@ import { after, before, describe, it } from 'node:test';
 import { pathToFileURL } from 'node:url';
 
 import { runCommand } from '../src/lib/subprocess.mjs';
-import { readNotes, validateStrudel } from '../src/llm/validate.mjs';
+import { validateStrudel } from '../src/llm/validate.mjs';
 import { MOST, rebuilt } from '../src/sandbox/answer.mjs';
-import { SANDBOX_FLAGS } from '../src/sandbox/index.mjs';
+import { evaluateInSandbox, SANDBOX_FLAGS } from '../src/sandbox/index.mjs';
 import { findDataGenDir, testConfig } from './helpers.mjs';
 
 const dataGenDir = findDataGenDir();
@@ -157,7 +157,7 @@ describe('the engine in the sandbox', { skip }, () => {
       $: note("c 61 db4 cs4 h4").late(1/3).s('saw:1')
       $: freq(440).slow(2)
       $: "c4 e4"`;
-    const { ok, events, cps, notes } = await readNotes(code, { bars: 1, config });
+    const { ok, events, cps, notes } = await evaluateInSandbox(code, { cycles: 1, config });
     assert.deepEqual([ok, events, cps], [true, 13, 0.5]);
     const drum = { bank: 'RolandTR909', gain: 0.8 };
     const keys = { cutoff: 800 };
