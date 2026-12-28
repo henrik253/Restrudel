@@ -128,16 +128,6 @@ export function loadConfig(env = process.env) {
       // What an hour of the endpoint's GPU costs, for the estimate in the numbers.
       usdPerHour: amount(env, 'GPU_USD_PER_HOUR', 0.75),
     },
-    m2s: {
-      // Pinned submodule (GPL-3.0) invoked as a subprocess — see codegen/m2s.mjs.
-      dir: env.M2S_DIR ?? join(repoRoot, 'vendor', 'MIDI-To-Strudel'),
-      // The tool defaults to 64 steps/bar, which is unreadable for a 3–10 s
-      // snippet; 16 keeps a bar on one line and still resolves 16th notes.
-      notesPerBar: int(env.M2S_NOTES_PER_BAR, 16),
-      tabSize: int(env.M2S_TAB_SIZE, 2),
-      guessInstrument: (env.M2S_GUESS_INSTRUMENT ?? '1') !== '0',
-      timeoutMs: int(env.M2S_TIMEOUT_MS, 60_000),
-    },
     repoRoot,
     examples: {
       // The songs that the page offers (examples.mjs). The page is built from the same list.
@@ -145,6 +135,7 @@ export function loadConfig(env = process.env) {
       dir: env.EXAMPLES_DIR ?? join(repoRoot, 'app', 'frontend', 'public', 'examples'),
     },
     dataGenDir: env.DATA_GEN_DIR ?? join(repoRoot, 'data_gen'),
+    // Only for the model on this machine (TRANSCRIBER=local). Nothing else here is Python.
     pythonBin: env.PYTHON_BIN ?? join(repoRoot, '.venv', 'bin', 'python'),
     uploads: {
       // A8: the full track is uploaded once and cut server-side per selection.

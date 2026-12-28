@@ -85,11 +85,13 @@ user-facing).
   load at container start (FlashBoot), and honest staged progress in the UI.
 
 ### Backend (`app/backend/`, Node)
-- **Codegen is selectable** (A7): `m2s+polish` (MIDI-To-Strudel then an LLM
-  readability/style pass — the default), `m2s` (the tool alone, no LLM), or
-  `llm` (the original step-grid path). After the pass a program compares what both
-  codes play, note for note; the LLM may correct its version once, and without that
-  the tool's version is the result (A24). Switching mode on regenerate re-runs
+- **Codegen is selectable** (A7): `m2s+polish` (our own program, then an LLM
+  readability/style pass — the default), `m2s` (our own program alone, no LLM), or
+  `llm` (the original step-grid path). The names are from the tool that wrote the
+  code until December 2026, MIDI-To-Strudel. All three write on the beat that the
+  notes themselves have (A25). After the pass a program compares what both codes
+  play, note for note; the LLM may correct its version once, and without that the
+  version of our program is the result (A24). Switching mode on regenerate re-runs
   only that stage against cached events, so comparing paths costs no GPU.
 - Node HTTP + `ws`; ffmpeg cuts/resamples the interval (A8). Jobs, uploads and
   one row of numbers per step are in one SQLite file (`node:sqlite`, A16), so a

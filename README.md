@@ -90,7 +90,6 @@ with server and model: [app/README.md](app/README.md).
 
 [Strudel](https://strudel.cc) ·
 [YourMT3+](https://github.com/mimbres/YourMT3) by Sungkyun Chang and others ·
-[MIDI-To-Strudel](https://github.com/Emanuel-de-Jong/MIDI-To-Strudel) ·
 scores from [PDMX](https://zenodo.org/records/15571083), CC BY 4.0
 
 Restrudel is a project of its own and not part of Strudel. The page plays its code with

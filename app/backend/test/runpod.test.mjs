@@ -106,6 +106,8 @@ describe('runpod adapter — event normalization', () => {
     // A zero-length note keeps a usable duration rather than becoming silent.
     const [e] = normalizeWorkerEvents([{ onset_s: 1, offset_s: 1, pitch: 60, velocity: 90 }]);
     assert.ok(e.duration > 0);
+    const odd = [[200, 999], [-10, 0]].map(([pitch, velocity]) => ({ onset_s: 0, offset_s: 1, pitch, velocity }));
+    assert.deepEqual(normalizeWorkerEvents(odd).map((n) => [n.pitch, n.velocity]), [[127, 127], [0, 1]]);
   });
 
   it('normalizes the classifier block defensively', () => {

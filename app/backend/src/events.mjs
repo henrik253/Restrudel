@@ -49,7 +49,7 @@ export function sanitizeEvents(events) {
       const out = {
         onset: e.onset,
         duration: Number.isFinite(e.duration) && e.duration > 0 ? e.duration : 0.1,
-        pitch: Math.round(e.pitch),
+        pitch: Math.max(0, Math.min(127, Math.round(e.pitch))),
         velocity: Math.max(1, Math.min(127, Math.round(e.velocity ?? 96))),
         channel: e.channel === 'drums' ? 'drums' : 'pitched',
       };

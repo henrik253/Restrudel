@@ -23,9 +23,8 @@ sudo DOMAIN=your.domain.com ./deploy/setup_server.sh
 
 On the first run it creates `app/backend/.env` as a template and stops — fill
 in `RUNPOD_API_KEY`, `RUNPOD_ENDPOINT_ID`, `ANTHROPIC_API_KEY`, then run it
-again. It installs Node 26, ffmpeg, Caddy, the Python venv (`mido`), all npm
-deps, builds the frontend, installs + starts both services, and health-checks
-the result.
+again. It installs Node 26, ffmpeg, Caddy and all npm deps, builds the frontend,
+installs + starts both services, and health-checks the result.
 
 Node 26 is supported until April 2029. A server that still has an older version
 gets the new one from the script. The backend itself also starts on Node 20, but
@@ -53,8 +52,13 @@ ssh user@server 'cd restrudel && sudo DOMAIN=your.domain.com ./deploy/setup_serv
 ```
 
 (`--delete` mirrors code but leaves everything excluded untouched: the
-server-installed dirs `node_modules` and `.venv`, and the server's own
-`app/backend/.env` with the keys.)
+server-installed `node_modules`, and the server's own `app/backend/.env` with the
+keys.)
+
+Since 2026-12-28 the server needs no Python: our own program writes the code. An
+update from before that needs nothing by hand. What is left of the tool that did it,
+the folders `vendor/` and `.venv/`, is not used any more, and you can delete it. (`git
+pull` may say that it could not remove `vendor/MIDI-To-Strudel`.)
 
 What `.env` says stays valid, also when the default has changed. One that was made
 before 2026-12-28 names `LLM_MODEL=claude-haiku-4-5`. The default is `claude-haiku-5-5`
@@ -109,7 +113,6 @@ count again in the limits below.
   running, and the last conversions from before stay in `restrudel.db`. The log
   says why: `journalctl -u restrudel-backend | grep -E 'in memory only|cannot write'`.
   Repair it and restart, or stop the backend and delete the folder below.
-- On a full disk conversions fail: the converter needs a little room in `/tmp`.
 
 ## The examples
 
@@ -182,6 +185,10 @@ once, cost) and per step (how many, failed, median and 90th percentile), how the
 AI's clean-ups have ended, the errors by their code, and what the limits below have counted: "The limits count
 $0.21 of $1 in the last 24 hours, $1.80 of $10 in the last 30 days." Run it as the
 account of the backend, at any time.
+
+The table "tempo" says how well the GPU worker has guessed the speed of the songs:
+`as_said`, `corrected` (a little, by the notes), `another_beat` (it had counted other
+notes as the beat, for example those on every third eighth), `typed` (by the visitor).
 
 A clean-up ends in one of these words: `same` (it plays the same), `repaired` (the same
 after one correction), and for the visitor without a clean-up `notes_changed`,

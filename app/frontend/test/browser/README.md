@@ -52,10 +52,6 @@ to `OUT_DIR` (default `out/` next to this file, git-ignored): `NAME.json` with
 every read, every step and the console, and `img/*.jpg`. A run that fails also
 leaves what the page showed then: the read `failed`, and `img/NAME-failed.jpg`.
 
-Codegen: the page asks for `m2s+polish`, which needs `vendor/MIDI-To-Strudel`
-and a Python with `mido`. Without them a run ends in `codegen_unavailable`;
-either install both (see `app/README.md`) or pick "raw" in the Convert panel.
-
 ## The runs
 
 | steps file | what it shows |

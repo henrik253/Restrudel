@@ -32,9 +32,8 @@ export const USUAL = { codegen: DEFAULT_CODEGEN, model: DEFAULT_MODEL_CHOICE, pe
 const same = (a, b) => Math.abs(a - b) < 0.01;
 
 /** What makes the same recording come out differently. */
-const converterOf = ({ runpod, llm, m2s }) => JSON.stringify([
+const converterOf = ({ runpod, llm }) => JSON.stringify([
   CONVERTER, runpod.modelVersion ?? null, runpod.baseModelVersion, runpod.classifierEnabled, llm.model, llm.effort,
-  m2s.notesPerBar, m2s.tabSize, m2s.guessInstrument,
 ]);
 
 /** An entry of the list, or the reason why it cannot be used. */

@@ -35,8 +35,8 @@ export const MSG = {
 // falls back to its default for anything unrecognized. The result message
 // reports the mode that actually ran, which can differ when polish falls back.
 export const CODEGEN = {
-  M2S_POLISH: 'm2s+polish', // MIDI-To-Strudel, then LLM readability pass
-  M2S: 'm2s', // the tool alone, deterministic, no LLM
+  M2S_POLISH: 'm2s+polish', // our own program, then LLM readability pass
+  M2S: 'm2s', // our own program alone, deterministic, no LLM
   LLM: 'llm', // step-grid description -> LLM
 };
 
@@ -85,7 +85,7 @@ export const ERR = {
   VALIDATION_EXHAUSTED: 'validation_exhausted',
   CHANGE_FAILED: 'change_failed', // no usable answer to "change this code", which stays as it was
   CODEGEN_FAILED: 'codegen_failed',
-  CODEGEN_UNAVAILABLE: 'codegen_unavailable',
+  CODEGEN_UNAVAILABLE: 'codegen_unavailable', // kept for older pages: no way needs another program any more
   CANCELLED: 'cancelled',
   INTERRUPTED: 'interrupted', // the server died twice while it worked on the job
   INTERNAL: 'internal',
