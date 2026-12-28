@@ -4,10 +4,11 @@
 // environment variables, no processes.
 //
 // stdin:  JSON {engine, code, cycles}
-// stdout: one JSON line {ok: true, events} | {ok: false, error}
+// stdout: one JSON line, what answer.mjs makes of the answer of guest.mjs
 import { text } from 'node:stream/consumers';
 import variant from '@jitl/quickjs-wasmfile-release-sync';
 import { newQuickJSWASMModuleFromVariant } from 'quickjs-emscripten-core';
+import { MOST, rebuilt } from './answer.mjs';
 
 const MEMORY_LIMIT_BYTES = 128 * 1024 * 1024;
 const STACK_LIMIT_BYTES = 1024 * 1024;
@@ -20,12 +21,11 @@ runtime.setMemoryLimit(MEMORY_LIMIT_BYTES);
 runtime.setMaxStackSize(STACK_LIMIT_BYTES);
 const vm = runtime.newContext();
 
-/** The answer comes from inside the sandbox: take over two plain values, no more. */
-function checked(answer) {
-  if (answer?.ok === true && Number.isSafeInteger(answer.events) && answer.events >= 0) {
-    return { ok: true, events: answer.events };
-  }
-  return { ok: false, error: String(answer?.error ?? 'the code gave no usable result').slice(0, 500) };
+/** The text that evaluate() has answered. A text of 100 MB is not even fetched. */
+function answerOf(state) {
+  const text = vm.unwrapResult(state);
+  if (vm.typeof(text) !== 'string' || vm.getNumber(vm.getProp(text, 'length')) > MOST.answer) return null;
+  return JSON.parse(vm.getString(text));
 }
 
 let result;
@@ -38,9 +38,8 @@ try {
   vm.unwrapResult(runtime.executePendingJobs()); // until nothing is left to do
   const state = vm.getPromiseState(promise);
   if (state.type === 'pending') throw new Error('the code waits for something that never happens');
-  result = checked(JSON.parse(vm.getString(vm.unwrapResult(state))));
+  result = rebuilt(answerOf(state));
 } catch (e) {
-  result = checked({ ok: false, error: e?.message });
+  result = rebuilt({ ok: false, error: e?.message });
 }
-console.log(JSON.stringify(result));
-process.exit(0);
+process.stdout.write(`${JSON.stringify(result)}\n`, () => process.exit(0));

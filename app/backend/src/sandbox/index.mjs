@@ -24,7 +24,15 @@ export const SANDBOX_FLAGS = PERMISSION_FLAG
   : [];
 
 /**
- * @returns {Promise<{ok: true, events: number} | {ok: false, error: string}>}
+ * What the code plays in its first `cycles` bars.
+ *
+ * `events` counts all of it. `notes` holds what the page can play: `begin` and `end` in
+ * bars, as text ("25/8"); the number of the `voice`, from 1 on; the `pitch` as a MIDI
+ * number, or null; the `sound` without its bank, or null; and in `controls` every other
+ * number and text that belongs to the note, under the names of the engine (`cutoff`,
+ * `release`, `bank`, `n`). `cps` is the tempo that the code says, or null.
+ *
+ * @returns {Promise<{ok: true, events: number, cps: number|null, notes: object[]} | {ok: false, error: string}>}
  * @throws on timeout, cancellation and when the worker itself breaks
  */
 export async function evaluateInSandbox(code, { cycles, config, signal, timeoutMs = config.validateTimeoutMs }) {
