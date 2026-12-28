@@ -56,6 +56,11 @@ ssh user@server 'cd restrudel && sudo DOMAIN=your.domain.com ./deploy/setup_serv
 server-installed dirs `node_modules` and `.venv`, and the server's own
 `app/backend/.env` with the keys.)
 
+What `.env` says stays valid, also when the default has changed. One that was made
+before 2026-12-28 names `LLM_MODEL=claude-haiku-4-5`. The default is `claude-haiku-5-5`
+now, at a tenth of the price per token: change that line, or take it out, and start the
+service again.
+
 ### From a version of July 2026 or older
 
 Look at these once, before the first update:
@@ -173,10 +178,14 @@ cd app/backend && npm run stats -- --days 7    # on the server
 ```
 
 prints a table per day (conversions, failed, rewrites, examples that opened at
-once, cost) and per step (how many, failed, median and 90th percentile), the
-errors by their code, and what the limits below have counted: "The limits count
+once, cost) and per step (how many, failed, median and 90th percentile), how the
+AI's clean-ups have ended, the errors by their code, and what the limits below have counted: "The limits count
 $0.21 of $1 in the last 24 hours, $1.80 of $10 in the last 30 days." Run it as the
 account of the backend, at any time.
+
+A clean-up ends in one of these words: `same` (it plays the same), `repaired` (the same
+after one correction), and for the visitor without a clean-up `notes_changed`,
+`not_valid` (the code did not run), `cut_off`, `refused` or `unavailable`.
 
 The cost is an **estimate**: GPU seconds times `GPU_USD_PER_HOUR` (0.75), plus
 tokens times the prices in `src/llm/prices.mjs`. The seconds that RunPod bills
