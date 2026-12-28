@@ -1187,16 +1187,19 @@ Work packages, in dependency order:
         The real songs are the ones that no model was trained on. The last four lines are
         `node test/whole_way.mjs 300`, and `node test/right_place.mjs` measures the beat alone,
         for eight kinds of music: 43 to 74 % of the notes stood in the right place before, 95
-        to 100 % do now, and no kind has become worse. 62 rules were taken out on purpose, one
+        to 100 % do now, and no kind has become worse. 64 rules were taken out on purpose, one
         at a time, and a test fails for each.
+  - [ ] **A visitor does not get the code sooner.** The writing itself is much quicker, but the
+        check that plays the code takes most of the time, before as now: 1.2 s for a normal clip
+        (1.4 s before) and 4.4 s for the longest (4.1 s before), without the AI.
   - [ ] **Not guessed: which beat is the first of a bar.** It was right in 56 of 100 clips of real
         songs, and nine of ten were asked for. So a code can begin with the second beat of a bar.
         What stands together in the song stands together in the code all the same.
   - [ ] Still wrong: rhythms that have no place on such steps. 23 of the 300 songs of the generator
-        have fewer than nine of ten notes in the right place: 18 of them play five notes in a
-        beat or shift their notes, 3 have triplets and sixteenths at the same time. And a waltz
-        has bars of four beats. A clip that is no whole number of bars has a pause at the end
-        of its loop, as before.
+        have fewer than nine of ten notes in the right place: 18 of them have notes on neither
+        sixteenths nor thirds, for example five in a beat, and 3 have both at the same time. And
+        a waltz has bars of four beats. A clip that is no whole number of bars has a pause at
+        the end of its loop, as before.
   - [ ] Not tried here: the real model, and what it sounds like to somebody.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
