@@ -131,7 +131,9 @@ progress UI.
   code, the same every time. One voice per instrument, a line per drum, every length as
   it was heard. It asks the page's own writer for the shortest text
   ([frontend/src/sketch/write.js](frontend/src/sketch/write.js)), so what a visitor gets
-  from a recording looks like the pieces in the library.
+  from a recording looks like the pieces in the library. `node test/whole_way.mjs`
+  measures beat and writer together: songs of the training data's generator are heard as
+  a model hears them, and what the code plays is compared with the song.
 - **Clean-up** ([src/codegen/polish.mjs](backend/src/codegen/polish.mjs)), the usual
   way: our own program writes the code, and the language model makes it nicer to read
   and to hear. It may not change the song. So

@@ -1,6 +1,11 @@
 // clips.mjs — made songs of which everything is known, and clips of them as they arrive here:
 // cut anywhere, every note a little too early or too late, and a tempo that the GPU part has
-// only heard roughly. For grid.test.mjs and right_place.mjs. Not a test itself.
+// only heard roughly. For the tests and the tools that measure. Not a test itself.
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+import { drumFor } from '../src/codegen/sounds.mjs';
+import { findDataGenDir, hear } from './helpers.mjs';
 
 /** The same numbers for the same seed, every time. */
 export const dice = (seed) => () => {
@@ -111,4 +116,103 @@ export function inPlace(steps, grid, { notes, bpm }) {
     moved.set(by, (moved.get(by) ?? 0) + 1);
   });
   return Math.max(...moved.values()) / notes.length;
+}
+
+const DRUMS = {
+  bd: 36,
+  sd: 38,
+  hh: 42,
+  oh: 46,
+  cp: 39,
+  rim: 37,
+  lt: 41,
+  mt: 45,
+  ht: 48,
+  cr: 49,
+  rd: 51,
+  cb: 56,
+  tb: 54,
+  sh: 70,
+};
+const PROGRAMS = [38, 81, 89, 0, 24, 48]; // bass, saw, pad, piano, guitar, strings: one for each voice
+const earlier = (a, b) => a.onset - b.onset || a.pitch - b.pitch;
+const number = (fraction) => fraction.split('/').reduce((above, below) => above / below);
+
+let generator;
+/** A song of the generator that also makes the training data: the notes that begin in `seconds` seconds of it, until its end. */
+export async function generated(seed, { bpm, from = 0, seconds }) {
+  generator ??= await import(pathToFileURL(join(findDataGenDir(), 'generate.mjs')).href);
+  const bar = 240 / bpm; // seconds
+  const { notes } = await hear(generator.generateSong(seed).code, Math.ceil((from + seconds) / bar));
+  return notes
+    .map(({ begin, end, pitch, sound, voice }) => ({
+      onset: bar * number(begin) - from,
+      duration: Math.min(bar * number(end) - from, seconds) - (bar * number(begin) - from),
+      velocity: 90,
+      ...(pitch === null && DRUMS[sound]
+        ? { pitch: DRUMS[sound], channel: 'drums' }
+        : {
+            pitch: Math.min(95, Math.max(24, Math.round(pitch ?? 48))),
+            channel: 'pitched',
+            program: PROGRAMS[(voice - 1) % PROGRAMS.length],
+          }),
+    }))
+    .filter(({ onset }) => onset >= 0 && onset < seconds)
+    .sort(earlier);
+}
+
+/** `notes` as a model hears them: every beginning wrong by about `on` seconds, every end by about `off`. */
+export function heard(notes, random, { on = 0.01, off = 0.03 } = {}) {
+  const near = (second, wobble) => Math.max(0, Math.round(100 * (second + wobble * tremble(random))) / 100);
+  return notes
+    .map((note) => {
+      const onset = near(note.onset, on);
+      return { ...note, onset, duration: Math.max(0.01, near(note.onset + note.duration, off) - onset) };
+    })
+    .sort(earlier);
+}
+
+/** What a code of `bars` bars plays, in the seconds of the clip it was made from: it begins at `start`. */
+export async function played(code, bars, start = 0) {
+  const { cps, notes } = await hear(code, bars);
+  return notes.map(({ begin, end, pitch, sound, controls }) => ({
+    onset: number(begin) / cps + start,
+    duration: ((number(end) - number(begin)) / cps) * (controls.clip ?? 1),
+    ...(pitch === null ? { channel: 'drums', pitch: sound } : { channel: 'pitched', pitch }),
+  }));
+}
+
+/**
+ * How well do two lists of notes agree, from 0 to 1 (the F1 score)? A note is found when the other list has its
+ * pitch or drum within 50 ms. With `ends` its end has to be right too, within 50 ms or a fifth of its length, and
+ * drums do not count: they have no length. What the clip has cut off may sound longer. Null without a note.
+ */
+export function agreement(clip, code, { ends = false } = {}) {
+  const last = Math.max(...clip.map((note) => note.onset + note.duration)) - 0.1;
+  // The same tone of two instruments at the same time is one.
+  const tones = (notes) => {
+    const all = new Map();
+    for (const { channel, pitch, onset, duration } of notes) {
+      if (ends && channel === 'drums') continue;
+      const name = channel === 'drums' && typeof pitch === 'number' ? drumFor(pitch) : `${pitch}`;
+      const key = `${name} ${onset.toFixed(2)}`;
+      all.set(key, { name, onset, end: Math.max(onset + duration, all.get(key)?.end ?? 0) });
+    }
+    return [...all.values()];
+  };
+  const [there, here] = [tones(clip), tones(code)];
+  if (!there.length && !here.length) return null;
+  const total = there.length + here.length;
+  const right = (a, b) =>
+    a.name === b.name &&
+    Math.abs(a.onset - b.onset) <= 0.05 &&
+    (!ends || Math.abs(a.end - b.end) <= Math.max(0.05, (a.end - a.onset) / 5) || Math.min(a.end, b.end) >= last);
+  let found = 0;
+  for (const note of there) {
+    const i = here.findIndex((other) => right(note, other));
+    if (i < 0) continue;
+    here.splice(i, 1);
+    found++;
+  }
+  return (2 * found) / total;
 }
