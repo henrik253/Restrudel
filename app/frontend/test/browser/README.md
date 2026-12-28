@@ -76,6 +76,7 @@ either install both (see `app/README.md`) or pick "raw" in the Convert panel.
 | `lost-upload` | the server has forgotten the song (its hour is over): the page sends it again by itself |
 | `level` | the slider "Input level": −12 dBFS while the server cuts, −6 dBFS while the browser cuts, and the snippet that reaches the GPU is that loud |
 | `server-restart` | the server is killed while the model works, and stopped while the code is written again: the page finds its conversion again both times, and the GPU has seen the snippet once |
+| `notes` | the AI's clean-up changes a note, also when it is asked to correct that: the page shows the code without it and says why. Written again, it keeps every note, and there is nothing to say |
 | `money` | the limit in dollars is used up while a visitor has a code on the page, and then it is 0: another part and "Regenerate" are refused with a sentence, the code stays, and "Replace file" leads to an example that opens |
 
 The runs above drive the earlier page, at `/classic.html`. The start page has its
@@ -91,7 +92,8 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-second` | a wrong file costs neither the song nor its code; while a second song is being read, nothing can be sent under its name; "Show the code" does not wait for the drawing; "Delete my song" leaves nothing on the device |
 | `paper-faults` | the GPU breaks off, then hears nothing, then the network is pulled, once in the middle of a conversion that is stopped: each time the page says so, and one can go on |
 | `paper-editor` | on a wide screen: type into the code, read about a mistake and about a sound that does not exist, play and stop with the keys; what was typed is still there after the connection broke |
-| `paper-words` | change the code in words while it plays: a wish, *Undo* and *Redo*, a marked piece, an answer that goes beyond it, a language model that breaks off, *Cancel*; the same in the editor, into which nobody can type meanwhile |
+| `paper-notes` | the AI's clean-up changes a note and corrects it; then it does so twice, and the code without it lies on the sheet, with a sentence about that under *Details* |
+| `paper-words` | change the code in words while it plays: a wish, how many lines and how many notes are different then, *Undo* and *Redo*, a marked piece, an answer that goes beyond it, a language model that breaks off, *Cancel*; the same in the editor, into which nobody can type meanwhile |
 | `paper-typed` | type into the code and reload at once; *Undo*, the tempo by a tap and by holding, the big window of a phone; "Delete my song" takes what was typed with it |
 | `paper-more` | what is behind *More* and *Details*: words, model and level for the first version, the code before the AI, and writing it again on half the beat |
 | `paper-money` | the limit in dollars is used up: another part is refused with a sentence, and *Find a piece* leads to one that opens; the code from before is as it was |
@@ -146,8 +148,9 @@ recordings, or silence; `inject/microphone.js` counts how often the page has ask
 how many tracks are open. `close` closes the tab.
 `polls` says how long the fake GPU works, `hears` which notes it finds, and
 `breaks` lets it fail. `llm` says what the language model answers to a wish, after
-how long, or with which error; `asked` checks what it was asked last. (Asked to write
-code, it always writes the same four voices.) `inject` puts a small script from `inject/` in front of
+how long, or with which error; `asked` checks what it was asked last. Asked to clean a
+code up, the language model gives it back with other sounds, because the server compares
+every note; with `damage` it changes one. `inject` puts a small script from `inject/` in front of
 the page's own, for what a fast machine never shows: a picture that is not ready, answers
 that take a second, a server that has lost the upload, a library that does not arrive, a
 keyboard that lies over the lower part of the page. `media` says what the visitor's system asks for, for
@@ -156,6 +159,13 @@ example less motion. `hide` brings a second tab to the front and then freezes th
 browser gets: `document.visibilityState` is `hidden`, the page's timers stop,
 and its socket dies without an `onclose` the page can act on. `show` wakes it
 again, and the page then has to notice on its own that it is talking to nobody.
+
+## The list of sounds
+
+`sounds` is no test. It opens a piece and asks Strudel's editor for the names of all the
+sounds that it has loaded, and `node sounds.mjs` writes them into
+`app/backend/src/score/sounds.json`. By that list the server knows a note that nobody
+would hear. Do both again after an update of `@strudel/repl`.
 
 ## What these runs cannot show
 

@@ -161,12 +161,13 @@ describe('a change', { skip: needsEngine }, () => {
 
   it('says whether the song is still the same', async () => {
     const notes = async (answer) => (await change(model(answer))).change.notes;
-    // It listens to four bars. The bass repeats after two, the drums after one.
-    assert.equal(await notes(block(8, '$: s("bd hh cp hh").bank("RolandTR909")')), '4 notes are different.');
+    // The recording is one bar long, so that is what it counts in, although it listens to four.
+    assert.equal(await notes(block(8, '$: s("bd hh cp hh").bank("RolandTR909")')), '1 note is different.');
+    // The visitor has written more than there was in the recording: this one is in bar 4.
     assert.equal(await notes(block(5, '    [e2  -  g2 -] [a1 - c2 -] [e2 - a2 -]>`)')), '1 note is different.');
     assert.equal(await notes(block(1, 'setcpm(140/4)')), 'The notes are the same, the tempo is different.');
-    assert.equal(await notes(block('1-4', 'setcpm(90/4)\n\n$: note(`<\n    [a1 - d2 -]')), '2 notes and the tempo are different.');
-    assert.equal(await notes(block(9, '$: s("cp*2").gain(0)')), '8 notes are different.', 'what nobody hears is gone');
+    assert.equal(await notes(block('1-4', 'setcpm(90/4)\n\n$: note(`<\n    [a1 - d2 -]')), '1 note and the tempo are different.');
+    assert.equal(await notes(block(9, '$: s("cp*2").gain(0)')), '2 notes are different.', 'what nobody hears is gone');
   });
 
   it('may be about the notes when the wish is', async () => {

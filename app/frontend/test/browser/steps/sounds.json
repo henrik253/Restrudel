@@ -1,0 +1,6 @@
+[
+ {"inject":"paper.js","size":[1440,900,1],"url":"http://localhost:5173/?piece=5300478","wait":3000},
+ {"until":"paper.step()==='play' && !!document.querySelector('.sheet.typed .cm-content') && !!window.soundMap","timeout":180000,"label":"a piece lies in Strudel's editor"},
+ {"until":"(()=>{const n=Object.keys(soundMap.get()).length;if(n!==window.had){window.had=n;window.since=Date.now()}return n>1000&&Date.now()-window.since>8000})()","timeout":120000,"label":"its sounds are there, and no more come"},
+ {"run":"(()=>{const kinds={};for(const [name,{data}] of Object.entries(soundMap.get()))(kinds[data?.type??'other']??=[]).push(name);return kinds})()"}
+]

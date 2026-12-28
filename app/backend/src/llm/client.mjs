@@ -38,14 +38,16 @@ const FAKE_CODE = `stack(
 )`;
 
 /**
- * The fake one. Asked to clean up a code, it gives it back with a little more sound. Its
- * first `damaged` answers to a question also change a note: 1 is a clean-up that has to be
- * corrected, 2 one that is for nothing.
+ * The code that a fake model answers with. Asked to clean up a code, it gives it back with
+ * other sounds. Its first `damaged` answers to a question also change a note: 1 is a
+ * clean-up that has to be corrected, 2 one that is for nothing. The browser tests ask it, too.
  */
-function fakeAnswer(prompt, damaged) {
+export function fakeAnswer(prompt, damaged = 0) {
   const code = /```js\n([^]*?)\n```/.exec(prompt)?.[1];
   if (!code) return FAKE_CODE; // there is only a description: write something
-  const nicer = code.replace(/\.sound\("(\w+)"\)/g, '.s("$1").room(.2)').replace('.bank("RolandTR909")', '.bank("RolandTR909").gain(.8)');
+  const nicer = code
+    .replace(/\.sound\("\w+"\)/g, '.s("sawtooth").lpf(800).release(.1)')
+    .replace('.bank("RolandTR909")', '.bank("RolandTR909").gain(.8)');
   if ((prompt.includes('Your answer was') ? 2 : 1) > damaged) return nicer;
   const higher = nicer.replace(/\b([a-g]#?)(\d)\b/, (_, tone, octave) => `${tone}${Number(octave) + 1}`);
   return higher === nicer ? nicer.replace(/\bbd\b/, 'cp') : higher;

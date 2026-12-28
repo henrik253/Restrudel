@@ -157,8 +157,15 @@ export function applyAnswer(answer, code, free) {
   return { problem: leftOut ? `only ${place(free)} may change.` : 'nothing in it is different from the code that is there.' };
 }
 
-/** What a change has done to the song, for the visitor. The notes may change here, but nobody should have to guess whether they have. */
-function whatChanged({ count, tempo, what }) {
+/**
+ * What a change has done to the song, for the visitor. The notes may change here, but nobody
+ * should have to guess whether they have. They are counted as long as the recording is:
+ * after that a song begins again, and so does every difference.
+ */
+function whatChanged(before, after, bars) {
+  const inSong = compareNotes(before, after, { bars });
+  // Only later ones: the visitor has written more than there was in the recording.
+  const { count, tempo, what } = inSong.loop ? compareNotes(before, after) : inSong;
   if (!count) return `The notes are the same${tempo ? ', the tempo is different' : ''}.`;
   return `${what} ${count === 1 && !tempo ? 'is' : 'are'} different.`;
 }
@@ -180,8 +187,10 @@ export async function changeCode({ code, wish, marked, events, tempoBpm, config,
   const free = marked ? linesOf(code, marked) : { from: 1, to: code.split('\n').length };
   const question = buildChangePrompt({ code, wish, marked, events, tempoBpm });
   const timeoutMs = Math.min(config.changeCheckTimeoutMs, config.validateTimeoutMs);
-  // Nobody knows how long the visitor's own song is. It is heard as long as the recording.
-  const bars = Math.max(4, toStepGrid(events, tempoBpm).nBars);
+  // Nobody knows how long the visitor's own song is. It is heard as long as the recording,
+  // or a little longer.
+  const { nBars } = toStepGrid(events, tempoBpm);
+  const bars = Math.max(4, nBars);
 
   async function check(text) {
     const played = await readNotes(text, { config, signal, measure, timeoutMs, bars });
@@ -195,7 +204,7 @@ export async function changeCode({ code, wish, marked, events, tempoBpm, config,
   async function resultOf(changed) {
     checkOfBefore ??= check(code);
     const [after, before] = await Promise.all([check(changed), checkOfBefore]);
-    if (after.ok && before.ok) return { notes: whatChanged(compareNotes(before, after)) };
+    if (after.ok && before.ok) return { notes: whatChanged(before, after, nBars) };
     // The visitor may have typed something that only runs in a browser (samples
     // from the web), or that does not run yet. It was like that before the change,
     // so the change is not to blame, and must not be refused for it.
