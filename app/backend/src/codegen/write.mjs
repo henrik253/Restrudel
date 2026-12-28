@@ -17,9 +17,11 @@ const WIDE = 44; // signs in a line, so that it fits on a phone
 /** A length may be wrong by so many seconds, or by such a share of it. Nobody hears that, and no model listens better. */
 const TREMBLE = 0.06;
 const SHARE = 0.2;
-/** One wrong length is as bad as three signs more in the text, and as many lines may one instrument have. */
-const WRONG = 3;
+/** A note half as long as it was heard is as bad as so many signs more in the text. So many lines may one instrument have. */
+const WRONG = 4;
 const LINES = 3;
+/** Low notes and high ones are two hands. To part held notes from the others instead has to save so much of what is wrong. */
+const HANDS = 6;
 /** What ends so soon after a bar line that this is only a small part of it ends at the bar line. */
 const OVER = 0.25;
 
@@ -70,31 +72,45 @@ function lineOf(notes, song) {
     chord.gap = (chords[i + 1]?.step ?? song.steps) - chord.step;
     chord.long = Math.min(chord.gap, median(chord.notes.map(({ long }) => long)));
   });
-  // Notes in the same rhythm are played alike, and only heard a little longer or shorter.
+  // Notes in the same rhythm are played alike, and only heard a little longer or shorter. The more of them
+  // there are, the surer is what they have in common: a short gap behind each of them, or none.
   for (const gap of new Set(chords.map((chord) => chord.gap))) {
-    const alike = chords.filter((chord) => chord.gap === gap);
-    const usual = median(alike.map(({ long }) => long));
-    for (const chord of alike) if (Math.abs(chord.long - usual) <= 1.5 * song.slack(usual)) chord.long = usual;
+    const all = chords.filter((chord) => chord.gap === gap);
+    const usual = median(all.map(({ long }) => long));
+    const alike = all.filter(({ long }) => Math.abs(long - usual) <= 1.5 * song.slack(usual));
+    const slack = Math.max(SHARE * usual, song.slack(0) / Math.sqrt(alike.length));
+    for (const chord of alike)
+      Object.assign(chord, { long: usual, slack, legato: gap - usual <= Math.max(slack, SHARE * gap) });
   }
   for (const chord of chords) {
+    const { legato = chord.gap - chord.long <= song.slack(chord.gap) } = chord;
+    chord.slack ??= song.slack(chord.long);
     const line = song.bar * (Math.floor(chord.step / song.bar) + 1);
     const over = chord.step + chord.long - line;
     if (over > 0 && over <= OVER * chord.long) chord.long = line - chord.step;
-    else if (chord.gap - chord.long <= song.slack(chord.gap)) chord.long = chord.gap;
+    else if (legato) chord.long = chord.gap;
   }
   const right = ({ long }, chord) => Math.abs(long - chord.long) <= Math.max(0.5, song.slack(long));
-  return { chords, wrong: sum(chords, (chord) => chord.notes.filter((note) => !right(note, chord)).length) };
+  const off = (note, chord) => (right(note, chord) ? 0 : Math.abs(Math.log2(Math.max(0.25, note.long) / chord.long)));
+  return { chords, wrong: sum(chords, (chord) => sum(chord.notes, (note) => off(note, chord))) };
 }
 
-/** Two lines instead of one, the low notes and the high ones, like two hands: at the pitch that leaves the fewest wrong lengths. */
-function hands(notes, song) {
-  const pitches = [...new Set(notes.map(({ pitch }) => pitch))].sort((a, b) => a - b);
-  return pitches.slice(1).reduce((best, pitch, i) => {
-    const halves = [notes.filter((note) => note.pitch < pitch), notes.filter((note) => note.pitch >= pitch)];
+/** Two lines instead of one, so that fewer notes are cut: the low and the high notes, or the held ones and the others. */
+function parted(notes, song) {
+  const way = (first, more) => {
+    const halves = [notes.filter(first), notes.filter((note) => !first(note))];
     const wrong = sum(halves, (half) => lineOf(half, song).wrong);
-    const cost = wrong - Math.min(6, pitch - pitches[i]) / 7; // of equals the one with more room between the hands
-    return best?.cost <= cost ? best : { halves, wrong, cost };
-  }, null);
+    return { halves, wrong, cost: wrong + more };
+  };
+  const pitches = [...new Set(notes.map(({ pitch }) => pitch))].sort((a, b) => a - b);
+  const ways = pitches.slice(1).map((pitch, i) => {
+    const room = Math.min(6, pitch - pitches[i]) / 14; // of equals the one with more room between the hands
+    return way((note) => note.pitch < pitch, -room);
+  });
+  const { chords } = lineOf(notes, song);
+  const held = new Set(chords.flatMap(({ long, notes }) => notes.filter((note) => note.long > 1.5 * long)));
+  if (held.size && held.size < notes.length) ways.push(way((note) => held.has(note), HANDS));
+  return ways.length ? cheapest(ways) : null;
 }
 
 /** The lines of an instrument: as many as it needs for its lengths, and as few as possible. */
@@ -116,7 +132,7 @@ function tones(events, song) {
   const ways = [written(lines)];
   while (lines.length < LINES) {
     const better = lines
-      .map((line, i) => ({ i, before: wrong(line), after: wrong(line) ? hands(line, song) : null }))
+      .map((line, i) => ({ i, before: wrong(line), after: wrong(line) ? parted(line, song) : null }))
       .filter(({ after }) => after)
       .reduce((a, b) => (a && a.before - a.after.wrong >= b.before - b.after.wrong ? a : b), null);
     if (!better) break;
@@ -127,12 +143,12 @@ function tones(events, song) {
 }
 
 /** A chord as the page's writer wants it. */
-function stroke({ step, long, notes }, song) {
+function stroke({ step, long, slack, notes }, song) {
   const names = notes.map(({ pitch }) => song.name(pitch));
   return {
     from: Math.round((BAR * step) / song.bar),
     long: Math.max(1, (BAR * long) / song.bar),
-    slack: (BAR * song.slack(long)) / song.bar,
+    slack: (BAR * slack) / song.bar,
     text: names.length > 1 ? `[${names}]` : names[0],
     cost: 0.6 + 0.4 * names.length,
     names: names.map(() => [0]),

@@ -123,6 +123,13 @@ describe('how long a note lasts', { skip }, () => {
     assert.doesNotMatch(text(events), /[@~]|clip/);
   });
 
+  it('is short for a whole voice of short notes, also when the gaps are as small as a mistake', async () => {
+    const random = dice(4);
+    const played = (count) => notes(every(1, count, (step) => [step, 45, 0.6 + 0.3 * (random() - 0.5)]));
+    assert.match(text(played(32)), /^\$: note\("a2\*16"\)\.clip\(\.6\)/m, 'thirty-two times is no accident');
+    assert.deepEqual(await lengths(notes([[0, 45, 4], [4, 47, 0.6], [5, 48, 3], [12, 45, 4]])), [4, 1, 3, 4], 'once it is');
+  });
+
   it('is the same for notes in the same rhythm, however roughly they were heard', async () => {
     const random = dice(3);
     const rough = notes(every(4, 64, (step, i) => [step, 40 + (i % 5), 2 + 0.8 * (random() - 0.5)]));
@@ -170,6 +177,16 @@ describe('notes that sound at the same time', { skip }, () => {
     assert.match(song.code, /\n\)\.sound\("piano"\)$/);
     const wanted = [...bass, ...tune].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     assert.deepEqual(await plays(song), Object.assign(wanted, { cps: 0.5 }));
+  });
+
+  it('get one for the held notes, when low and high ones cannot be told apart', async () => {
+    const chords = [[0, [60, 65, 69], 16], [16, [59, 62, 67], 16], [32, [57, 60, 64], 16], [48, [60, 64, 67], 16]];
+    const steps = [2, 5, 8, 10, 13];
+    const melody = chords.flatMap(([bar], i) => steps.map((step, j) => [bar + step, [62, 64, 65, 67, 66][(i + j) % 5], 2]));
+    const song = writeSong(notes([...chords, ...melody]), SIXTEENTHS);
+    assert.match(song.code, /^\$: stack\(\n {2}note\(`<\n {4}\[c4,f4,a4\] \[b3,d4,g4\]\n/m, song.code);
+    const wanted = [...chords, ...melody].flatMap(([step, pitches, long]) => [pitches].flat().map((pitch) => [step, pitch, long]));
+    assert.deepEqual(await plays(song), Object.assign(wanted.sort((a, b) => a[0] - b[0] || a[1] - b[1]), { cps: 0.5 }));
   });
 
   it('stay in one line when that costs only a few lengths', () => {
