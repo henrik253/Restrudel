@@ -4,8 +4,8 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 
-import { bar as barOf, steps, words } from '../src/codegen/drums.mjs';
 import { compareNotes, listed, pageHas } from '../src/score/notes.mjs';
+import { change, DAMAGE } from './damage.mjs';
 import { findDataGenDir, hear } from './helpers.mjs';
 import { band, longest, missing, piano, written } from './songs.mjs';
 
@@ -13,49 +13,6 @@ const at = ({ begin }) => begin.split('/').reduce((above, below) => above / belo
 
 /** Compares two codes over `bars` bars, and the beginning of the next round. */
 const compare = async (one, other, bars = 4) => compareNotes(await hear(one, bars + 1), await hear(other, bars + 1), { bars });
-
-/** One voice of a code (from 1 on), taken apart for a change and put together again. */
-function change(code, voice, how) {
-  const parts = code.split('\n\n');
-  const [, name, body, end] = /^\$: (\w+)\(`<\n([^`]+)>`\)([^]*)$/.exec(parts[voice]);
-  const song = { name, bars: words(body).map(steps), end };
-  how(song);
-  parts[voice] = `$: ${song.name}(\`<\n${song.bars.map(barOf).join(' ')}>\`)${song.end}`;
-  return parts.join('\n\n');
-}
-
-const NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
-/** "b4" and 1 -> "c5" */
-function higher(name, by) {
-  const [, tone, octave] = /^(\D+)(\d)$/.exec(name);
-  const pitch = NAMES.indexOf(tone) + 12 * octave + by;
-  return `${NAMES[pitch % 12]}${Math.floor(pitch / 12)}`;
-}
-
-/** Changes the first note of a bar: `how` gets its name and gives back what stands there instead. */
-const firstNote = (how) => (song, bar) => {
-  const step = song.bars[bar - 1].find((names) => names.length);
-  step[0] = how(step[0], 16 / song.bars[bar - 1].length);
-};
-/** "1 1 0 1": something for one bar only. */
-const only = (song, bar, there, otherwise) => `<${song.bars.map((_, i) => (i === bar - 1 ? there : otherwise)).join(' ')}>`;
-
-// What an AI could do to a voice in one bar, and what the comparison has to call it.
-const DAMAGE = {
-  'a note is gone': [(song, bar) => { song.bars[bar - 1].find((names) => names.length).shift(); }, { missing: 1 }],
-  'a note too much': [(song, bar) => { song.bars[bar - 1].at(-1).push(song.name === 's' ? 'cp' : 'c8'); }, { extra: 1 }],
-  'a semitone too high': [firstNote((name) => higher(name, 1)), { changed: 1 }, 'note'],
-  'an octave too high': [firstNote((name) => higher(name, 12)), { changed: 1 }, 'note'],
-  'a sixteenth too late': [firstNote((name, long) => (long > 1 ? `[- ${name}@${long - 1}]` : `[- ${name}]`)), { moved: 1 }],
-  'half as long': [firstNote((name) => `[${name} -]`), { length: 1 }, 'note'],
-  'another drum': [firstNote(() => 'cp'), { changed: 1 }, 's'],
-  'no volume': [(song, bar) => { song.end += `.gain("${only(song, bar, 0, 1)}")`; }, { silent: 'all' }],
-  'hardly any volume': [(song, bar) => { song.end += `.velocity("${only(song, bar, 0.005, 1)}")`; }, { silent: 'all' }],
-  'a sound that the page does not have': [(song, bar) => { song.end += `.s("${only(song, bar, 'gm_electric_bass', 'piano')}")`; }, { silent: 'all' }, 'note'],
-  'a drum that the machine does not have': [(song, bar) => { song.end = `.bank("${only(song, bar, 'LinnLM2000', 'RolandTR909')}")`; }, { silent: 'all' }, 's'],
-  'the bar is empty': [(song, bar) => { song.bars[bar - 1] = [[]]; }, { missing: 'all' }],
-  'the bar is another one': [(song, bar) => { song.bars[bar - 1] = [[song.name === 's' ? 'cb' : 'c8']]; }, null],
-};
 
 describe('a changed note', { skip: missing }, () => {
   const songs = { 'drums, bass and chords': band, 'a piano alone': piano, 'the longest clip': longest };
