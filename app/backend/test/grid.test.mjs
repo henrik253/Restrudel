@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { fitGrid, stepOf } from '../src/score/grid.mjs';
+import { fitGrid, gridOf, stepOf, verdict } from '../src/score/grid.mjs';
 import { clip, dice, inPlace, roughly, SONGS } from './clips.mjs';
 
 const near = (a, b, by, what) => assert.ok(Math.abs(a - b) <= by, `${what ?? ''} ${a} is not ${b}`);
@@ -230,5 +230,21 @@ describe('many clips', () => {
       return performance.now() - start;
     });
     assert.ok(Math.min(...took) < 200, `${Math.min(...took)} ms`);
+  });
+});
+
+describe('what is kept of it', () => {
+  it('is one word for where the tempo came from', () => {
+    const word = (bpm, said, fixed = false) => verdict(bpm, { said, fixed });
+    assert.equal(word(120, 120.2), 'as_said');
+    assert.equal(word(121, 119.7), 'corrected');
+    for (const bpm of [60, 90, 160, 240]) assert.equal(word(bpm, 119.7), 'another_beat');
+    assert.equal(word(90, 90, true), 'typed');
+  });
+
+  it('is the grid of a result, also of one from before', () => {
+    const result = { tempoBpm: 117.5, offsetSec: -0.1, stepsPerBar: 12 };
+    assert.deepEqual(gridOf(result), { bpm: 117.5, start: -0.1, steps: 12 });
+    assert.deepEqual(gridOf({ tempoBpm: 121 }), { bpm: 121, start: 0, steps: 16 }, 'every code began with its clip');
   });
 });

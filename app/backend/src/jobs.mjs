@@ -22,6 +22,7 @@ import { SERVER_STOPS } from './lib/stop.mjs';
 import { estimateBpm } from './lib/tempo.mjs';
 import { measuredLlm } from './llm/client.mjs';
 import { CODEGEN, DEFAULT_MODEL_CHOICE, ERR, MODEL_CHOICES } from './protocol.mjs';
+import { fitGrid, gridOf } from './score/grid.mjs';
 import { NO_STORE } from './store.mjs';
 
 const normalizeModel = (m) => (MODEL_CHOICES.includes(m) ? m : DEFAULT_MODEL_CHOICE);
@@ -29,7 +30,11 @@ const normalizeModel = (m) => (MODEL_CHOICES.includes(m) ? m : DEFAULT_MODEL_CHO
 const TERMINAL = new Set(['done', 'error']);
 
 /** What a result says of the way its code was written from the notes. A change in words does not change that. */
-const writingOf = ({ codegen: mode, rawCode, tempoBpm, describeText, meta } = {}) => ({ mode, rawCode, tempoBpm, describeText, meta });
+const writingOf = ({ codegen: mode, rawCode, tempoBpm, offsetSec, stepsPerBar, describeText, meta } = {}) => (
+  { mode, rawCode, tempoBpm, offsetSec, stepsPerBar, describeText, meta });
+
+/** Where the tempo of a result came from, for the next version of it. A result from before December 2026 does not say. */
+const tempoOf = ({ tempoBpm, meta }) => ({ tempoBpm: meta?.tempo?.said ?? tempoBpm, tempoFixed: meta?.tempo?.fixed ?? false });
 
 /** A job that was running every time the server died may well be the reason. */
 const MAX_CRASHES = 2;
@@ -173,7 +178,8 @@ export class JobManager extends EventEmitter {
       answerKey: this.examples.keyOf(wishes),
       events: null,
       transcriberMeta: null,
-      tempoBpm: null,
+      tempoBpm: null, // as somebody has said it: the notes know it better (score/grid.mjs) …
+      tempoFixed: false, // … but not better than the visitor
       timings: {},
       result: null, // the last good one: a rewrite that fails does not take it away
       error: null,
@@ -281,7 +287,9 @@ export class JobManager extends EventEmitter {
       // Switching codegen mode re-runs only this stage against cached events —
       // comparing the three paths costs no GPU time.
       if (codegen !== undefined) job.codegen = normalizeMode(codegen);
-      if (Number.isFinite(bpmOverride) && bpmOverride >= 40 && bpmOverride <= 260) job.tempoBpm = Math.round(bpmOverride);
+      if (Number.isFinite(bpmOverride) && bpmOverride >= 40 && bpmOverride <= 260) {
+        Object.assign(job, { tempoBpm: Math.round(10 * bpmOverride) / 10, tempoFixed: true });
+      }
     }
     job.error = null;
     job.startedAt = Date.now();
@@ -369,16 +377,24 @@ export class JobManager extends EventEmitter {
     const measure = this.#measure(job);
     const work = {
       events: job.events,
-      tempoBpm: job.tempoBpm,
       config: this.config,
       llm: measuredLlm(this.llm, measure),
       signal: job.abort.signal,
       onProgress: (message, extra) => this.#update(job, 'generating', message, extra),
       measure,
     };
+    const { tempoBpm, tempoFixed } = job;
     const g = job.edit
-      ? { ...writingOf(job.result ?? undefined), ...await changeCode({ ...work, ...job.edit }) }
-      : await generateCode({ ...work, mode: job.codegen, userPrompt: job.prompt });
+      ? {
+          ...writingOf(job.result ?? undefined),
+          ...await changeCode({
+            ...work,
+            // The notes stand where the code has them, also when it came from an older converter.
+            grid: job.result ? gridOf(job.result) : fitGrid(job.events, { said: tempoBpm, fixed: tempoFixed }),
+            ...job.edit,
+          }),
+        }
+      : await generateCode({ ...work, tempoBpm, tempoFixed: tempoFixed === true, mode: job.codegen, userPrompt: job.prompt });
     job.timings.generateMs = Date.now() - t0;
     job.result = {
       revision: job.revision,
@@ -388,6 +404,10 @@ export class JobManager extends EventEmitter {
       // What actually ran — may differ from job.codegen when polish fell back.
       codegen: g.mode,
       tempoBpm: g.tempoBpm ?? job.tempoBpm,
+      // In which second of the snippet the code begins (before 0: it was cut between two beats), and how many
+      // steps its bars have. Without them: at 0, and 16.
+      offsetSec: g.offsetSec,
+      stepsPerBar: g.stepsPerBar,
       events: job.events,
       describeText: g.describeText,
       attempts: g.attempts,
@@ -453,7 +473,7 @@ export class JobManager extends EventEmitter {
     job.error = { code: e?.code ?? 'internal', message: String(e?.message ?? e) };
     job.gpuJob = null;
     // The last good code stays, so the next rewrite starts from its tempo.
-    if (job.result) job.tempoBpm = job.result.tempoBpm;
+    if (job.result) Object.assign(job, tempoOf(job.result));
     this.#finish(job, { clip: null });
     if (job.error.code !== 'cancelled') this.log?.warn(`job ${job.id} failed [${job.error.code}]: ${job.error.message}`);
   }

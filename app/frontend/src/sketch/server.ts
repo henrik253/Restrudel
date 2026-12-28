@@ -258,7 +258,7 @@ export class Server implements Converter {
    */
   private pieceOf(result: JobResultMsg | null) {
     if (!result) return (this.piece = null);
-    const { jobId, events, tempoBpm, madeAt } = result;
+    const { jobId, events, tempoBpm, offsetSec, madeAt } = result;
     const id = `${jobId}/${tempoBpm}`;
     if (this.piece?.id === id) return this.piece;
     if (madeAt === undefined) this.refused = null; // there is money again
@@ -268,7 +268,8 @@ export class Server implements Converter {
       id,
       job: jobId,
       part,
-      drawn: drawn(events, tempoBpm),
+      start: offsetSec,
+      drawn: drawn(events, tempoBpm, result),
       heard: played(events, part.end - part.start, tempoBpm),
       written: null,
       ready: madeAt !== undefined,

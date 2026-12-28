@@ -2,7 +2,7 @@
 // Pure: no DOM and no Strudel, so Node can test it (test/score.test.ts).
 //
 // One result becomes three scores, because three things must be right at once:
-//   drawn    the notes on a grid of sixteenths, at the tempo the converter
+//   drawn    the notes on the grid of the code, at the tempo the converter
 //            found. Only the picture is chosen from it: the same notes always
 //            give the same picture, and it is there before Strudel has loaded.
 //   played   the notes at the moments at which they really begin. The drawing
@@ -141,26 +141,50 @@ export function played(events: NoteEvent[], sec: number, tempoBpm: number): Scor
   return { bars, beat: BEATS, bpm, notes: arrange(notes), code: '', spots: [] };
 }
 
-/** The notes on the grid the code is written on. Only the picture is chosen from it. */
-export function drawn(events: NoteEvent[], tempoBpm: number): Score {
-  const grid = (beats: number) => Math.round(beats * 4) / 4;
+/**
+ * The notes on the grid the code is written on: it begins `offsetSec` seconds after the part, and has so many steps
+ * in a bar. Only the picture is chosen from it.
+ */
+export function drawn(
+  events: NoteEvent[],
+  tempoBpm: number,
+  { offsetSec = 0, stepsPerBar = 4 * BEATS }: { offsetSec?: number; stepsPerBar?: number } = {},
+): Score {
+  const step = BEATS / stepsPerBar;
+  const grid = (beats: number) => Math.max(0, Math.round(beats / step)) * step;
   const taken = new Map<string, Sound>(); // two hits of one drum on one place of the grid are one
   for (const e of events) {
-    const n = fromEvent(e, tempoBpm / 60);
-    const on = { ...n, at: grid(n.at), long: Math.max(1 / 4, grid(n.long)) };
+    const n = fromEvent({ ...e, onset: e.onset - offsetSec }, tempoBpm / 60);
+    const on = { ...n, at: grid(n.at), long: Math.max(step, grid(n.long)) };
     const place = `${on.at} ${on.p}`;
     if (on.loud > (taken.get(place)?.loud ?? 0)) taken.set(place, on);
   }
   const notes = [...taken.values()];
-  const end = Math.max(0, ...notes.map((n) => n.at + 1 / 4));
+  const end = Math.max(0, ...notes.map((n) => n.at + step));
   return {
-    bars: Math.max(1, Math.ceil(end / BEATS)),
+    bars: Math.max(1, Math.ceil(end / BEATS - 1e-9)),
     beat: BEATS,
     bpm: tempoBpm,
     notes: arrange(notes),
     code: '',
     spots: [],
   };
+}
+
+/** A song that is there twice: as a part of a recording, and as code that begins at its second `start`. */
+interface Twice {
+  start?: number;
+  drawn: Pick<Score, 'bpm'>;
+  heard: Pick<Score, 'bars' | 'beat' | 'bpm'>;
+}
+
+/** Which beat of the code is heard in this second of the part. Before the code begins it is less than 0. */
+export const beatOf = ({ start = 0, drawn }: Twice, second: number) => ((second - start) * drawn.bpm) / 60;
+
+/** The other way round. The part may be over earlier than the code: then it has begun again. */
+export function secondOf({ start = 0, drawn, heard }: Twice, beat: number) {
+  const part = (heard.bars * heard.beat * 60) / heard.bpm;
+  return Math.max(0, start + (beat * 60) / drawn.bpm) % part;
 }
 
 // ---------------------------------------------------------------- the notes of the code

@@ -21,10 +21,10 @@ describe('a clean-up', { skip: missing }, () => {
   let nicer;
   let wrong; // one note of the bass is another one, and one bass drum is gone
   before(async () => {
-    ({ code } = await written(band));
+    ({ code } = written(band));
     nicer = code.replace('.sound("gm_synth_bass_1")', '.s("sawtooth").lpf(600)').replace('.sound("gm_pad_warm")', '.s("supersaw").room(.4)');
-    wrong = nicer.replace('a1', 'a2').replace(/\[bd,[a-z,]+\](?![^]*\[bd,)/, 'hh');
-    assert.notEqual(wrong, nicer);
+    wrong = nicer.replace('a1', 'a2').replace('"bd*4"', '"<bd*4!4 [bd bd bd ~]>"');
+    assert.ok(/a2/.test(wrong) && /bd bd bd ~/.test(wrong));
   });
 
   /** A conversion with an AI that gives these answers, one after the other. */

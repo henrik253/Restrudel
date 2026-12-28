@@ -9,12 +9,12 @@ import { fileURLToPath } from 'node:url';
 
 import { measurer } from '../src/lib/measure.mjs';
 import { runCommand } from '../src/lib/subprocess.mjs';
-import { createLlmClient } from '../src/llm/client.mjs';
+import { createLlmClient, fakeAnswer } from '../src/llm/client.mjs';
 import { tokenCost } from '../src/llm/prices.mjs';
 import { createApp } from '../src/server.mjs';
 import { report } from '../src/stats.mjs';
 import { readSteps } from '../src/store.mjs';
-import { closeAfterEach, fakeM2S, makeTestWav, noSqlite, tempDir, testConfig, until } from './helpers.mjs';
+import { closeAfterEach, makeTestWav, noSqlite, tempDir, testConfig, until } from './helpers.mjs';
 
 const CODE = '```js\ns("bd sd hh hh")\n```';
 const closing = closeAfterEach();
@@ -106,11 +106,10 @@ describe('the numbers of a conversion', { skip: noSqlite }, () => {
       runpod: { apiKey: 'k', endpointId: 'e', baseUrl: gpu.url, pollIntervalMs: 5, usdPerHour: 0.72 },
       llm: { provider: 'fake' },
       logLevel: 'error',
-      ...fakeM2S(),
     })));
     app.jobManager.llm = {
-      complete: async () => ({
-        text: CODE, model: 'claude-haiku-4-5', ran: 'claude-haiku-4-5-20251001', source: 'sdk', stopReason: 'end_turn',
+      complete: async (system, prompt) => ({
+        text: `\`\`\`js\n${fakeAnswer(prompt)}\n\`\`\``, model: 'claude-haiku-4-5', ran: 'claude-haiku-4-5-20251001', source: 'sdk', stopReason: 'end_turn',
         usage: { input_tokens: 2000, output_tokens: 500 },
       }),
     };
@@ -136,6 +135,8 @@ describe('the numbers of a conversion', { skip: noSqlite }, () => {
       '2 convert', '2 check', '2 rewrite',
     ]);
     assert.ok(rows.every((r) => r.job === job.id && r.error === null && r.ms >= 0));
+
+    assert.deepEqual(rows.filter((r) => r.step === 'convert').map((r) => r.stop_reason), ['as_said', 'as_said']);
 
     const transcribe = rows.find((r) => r.step === 'transcribe');
     assert.equal(transcribe.model, 'v2mix_s42-20260722');
@@ -241,6 +242,16 @@ describe('npm run stats', () => {
       ['clean-up', 'times'],
       ['same', '2'], ['repaired', '1'], ['notes_changed', '1'], ['not_valid', '1'], ['cut_off', '1'], ['refused', '1'], ['unavailable', '1'],
     ]);
+  });
+
+  it('how often the notes knew the tempo better than what was said', () => {
+    const times = { as_said: 3, corrected: 2, another_beat: 1, typed: 1 };
+    const rows = Object.entries(times).flatMap(([word, n]) => Array.from({ length: n }, () => row('convert', 10, { stop_reason: word })));
+    const text = report(rows, 7);
+    assert.deepEqual(text.split('\n\n').find((t) => t.startsWith('tempo')).split('\n').map((l) => l.split(/ {2,}/)), [
+      ['tempo', 'times'], ['as_said', '3'], ['corrected', '2'], ['another_beat', '1'], ['typed', '1'],
+    ]);
+    assert.doesNotMatch(report([row('convert', 10)], 7), /tempo/, 'rows from before do not say it');
   });
 
   it('with nothing in it', () => {

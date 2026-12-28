@@ -93,7 +93,7 @@ const SCHEMA = [
  * What the visitor asked for. A new option of a conversion belongs in this list,
  * otherwise a restart forgets it (test/store.test.mjs notices).
  */
-const REQUEST = ['prompt', 'codegen', 'model', 'peakDb', 'bpmHint', 'snippet', 'source', 'answerKey', 'edit'];
+const REQUEST = ['prompt', 'codegen', 'model', 'peakDb', 'bpmHint', 'tempoFixed', 'snippet', 'source', 'answerKey', 'edit'];
 
 /**
  * What has cost something and ended after a moment, as budget.mjs reads it. Two

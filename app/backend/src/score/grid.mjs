@@ -233,6 +233,20 @@ export function fitGrid(events, { said, fixed = false } = {}) {
   };
 }
 
+/** The grid of a code that is there already. Until December 2026 every code began with its clip, in sixteenths. */
+export const gridOf = ({ tempoBpm, offsetSec = 0, stepsPerBar = 16 }) => ({
+  bpm: tempoBpm,
+  start: offsetSec,
+  steps: stepsPerBar,
+});
+
+/** What the notes have made of the tempo that was said, in one word for the numbers (npm run stats). */
+export function verdict(bpm, { said, fixed }) {
+  if (fixed) return 'typed';
+  const off = Math.abs(bpm / said - 1);
+  return off < 0.005 ? 'as_said' : off < 0.05 ? 'corrected' : 'another_beat';
+}
+
 /** On which step of the song a note begins, from 0 on. */
 export const stepOf = ({ bpm, start, steps }, second) =>
   Math.max(0, Math.round(((second - start) * bpm * steps) / 240));

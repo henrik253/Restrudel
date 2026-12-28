@@ -5,14 +5,12 @@
 //
 // Hermetic: mock transcriber, fake LLM, no GPU, no network.
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
 import { connect } from 'node:net';
-import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { createApp } from '../src/server.mjs';
 import {
-  encodeJobCreate, fakeM2S, findDataGenDir, makeTestWav, openTab, tempDir, testConfig, until,
+  encodeJobCreate, findDataGenDir, holdAi, makeTestWav, openTab, testConfig, until,
 } from './helpers.mjs';
 
 const dataGenDir = findDataGenDir();
@@ -24,7 +22,7 @@ async function startApp(overrides = {}) {
     transcriber: 'mock',
     dataGenDir,
     llm: { provider: 'fake' },
-    defaultCodegen: 'llm', // hermetic: no python, no submodule
+    defaultCodegen: 'llm',
     ...overrides,
   });
   const app = createApp(config);
@@ -111,25 +109,24 @@ test('a reload after the conversion is finished gets the whole result back', { s
   }
 });
 
-/** A finished conversion whose next rewrite fails: the code writer is gone. */
+/** A finished conversion whose next rewrite fails: the AI does not answer. */
 async function failedRewrite(app, tab) {
   tab.ws.send(encodeJobCreate({ requestId: 'r1', codegen: 'm2s', snippet: { selStartSec: 0, selEndSec: 4 } }, makeTestWav(4)));
   const good = await tab.inbox.next((m) => m.type === 'job.result' || m.type === 'job.error');
   assert.equal(good.type, 'job.result', JSON.stringify(good));
-  app.jobManager.config.pythonBin = '/nonexistent/python';
-  tab.ws.send(JSON.stringify({ type: 'job.regenerate', requestId: 'r2', jobId: good.jobId, bpmOverride: 200 }));
+  app.jobManager.llm = { complete: async () => { throw new Error('nobody is there'); } };
+  tab.ws.send(JSON.stringify({ type: 'job.regenerate', requestId: 'r2', jobId: good.jobId, codegen: 'llm', bpmOverride: 200 }));
   const failure = await tab.inbox.next((m) => m.type === 'job.error');
   return { good, failure };
 }
 
 test('a rewrite that fails does not take the last good code away', async () => {
-  const { pythonBin, m2s } = fakeM2S();
-  const { app, port } = await startApp({ pythonBin, m2s });
+  const { app, port } = await startApp();
   try {
     const tab = await openTab(port);
     const { good, failure } = await failedRewrite(app, tab);
     assert.equal(good.revision, 1);
-    assert.equal(failure.revision, 2);
+    assert.deepEqual([failure.revision, failure.code], [2, 'llm_failed']);
     assert.equal(tab.inbox.all.filter((m) => m.type === 'job.result').length, 1, 'this page has the code already');
     tab.close();
 
@@ -140,25 +137,47 @@ test('a rewrite that fails does not take the last good code away', async () => {
     assert.deepEqual(reloaded.inbox.all.slice(1), [good, failure]);
 
     // The next one starts from the code the visitor sees, so with its tempo.
-    app.jobManager.config.pythonBin = pythonBin;
-    reloaded.ws.send(JSON.stringify({ type: 'job.regenerate', requestId: 'r3', jobId: good.jobId }));
+    reloaded.ws.send(JSON.stringify({ type: 'job.regenerate', requestId: 'r3', jobId: good.jobId, codegen: 'm2s' }));
     const again = await reloaded.inbox.next((m) => m.type === 'job.result' && m.revision === 3);
-    assert.equal(again.tempoBpm, good.tempoBpm);
+    assert.deepEqual([again.code, again.tempoBpm, again.meta.tempo], [good.code, good.tempoBpm, good.meta.tempo]);
     reloaded.close();
   } finally {
     await app.close();
   }
 });
 
+test('a tempo that was typed stays, until another one is typed', async () => {
+  const { app, port } = await startApp();
+  try {
+    const tab = await openTab(port);
+    const { good } = await failedRewrite(app, tab);
+    let revision = 2;
+    const rewrite = async (more) => {
+      revision += 1;
+      tab.ws.send(JSON.stringify({ type: 'job.regenerate', jobId: good.jobId, codegen: 'm2s', ...more }));
+      const { tempoBpm, meta: { tempo }, code } = await tab.inbox.next((m) => (m.type === 'job.result' || m.type === 'job.error') && m.revision === revision);
+      return [tempoBpm, tempo.said, tempo.fixed, tempo.heard, code.split('\n')[0]];
+    };
+    assert.deepEqual(await rewrite({}), [120, 120, false, 'as_said', 'setcpm(120/4)'], 'the 200 of the rewrite that failed are forgotten');
+    const typed = [117.5, 117.5, true, 'typed', 'setcpm(117.5/4)'];
+    assert.deepEqual(await rewrite({ bpmOverride: 117.54 }), typed);
+    assert.deepEqual(await rewrite({}), typed);
+    for (const nonsense of [39, 261, '90', null]) assert.deepEqual(await rewrite({ bpmOverride: nonsense }), typed, `${nonsense}`);
+    assert.equal((await rewrite({ bpmOverride: 90 }))[0], 90);
+    tab.close();
+  } finally {
+    await app.close();
+  }
+});
+
 test('a page that is loaded anew during a rewrite shows the code from before', async () => {
-  const gate = join(tempDir(), 'gate');
-  const { app, port } = await startApp(fakeM2S(gate));
+  const { app, port } = await startApp();
   try {
     const tab = await openTab(port);
     tab.ws.send(encodeJobCreate({ requestId: 'r1', codegen: 'm2s', snippet: { selStartSec: 0, selEndSec: 4 } }, makeTestWav(4)));
     const good = await tab.inbox.next((m) => m.type === 'job.result');
-    writeFileSync(gate, '');
-    tab.ws.send(JSON.stringify({ type: 'job.regenerate', requestId: 'r2', jobId: good.jobId }));
+    const letAiAnswer = holdAi(app);
+    tab.ws.send(JSON.stringify({ type: 'job.regenerate', requestId: 'r2', jobId: good.jobId, codegen: 'm2s+polish' }));
     await tab.inbox.next((m) => m.type === 'job.accepted' && m.revision === 2);
     tab.close();
 
@@ -167,7 +186,7 @@ test('a page that is loaded anew during a rewrite shows the code from before', a
     const status = await reloaded.inbox.next((m) => m.type === 'job.status');
     assert.equal(status.status, 'generating');
     assert.deepEqual(reloaded.inbox.all[1], good);
-    rmSync(gate);
+    letAiAnswer();
     await reloaded.inbox.next((m) => m.type === 'job.result' && m.revision === 2);
     reloaded.close();
   } finally {

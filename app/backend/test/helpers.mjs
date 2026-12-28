@@ -1,7 +1,7 @@
 // helpers.mjs — shared test utilities.
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach } from 'node:test';
@@ -225,17 +225,21 @@ export const noSqlite = process.getBuiltinModule?.('node:sqlite')
   : `Node ${process.version} has no node:sqlite, so there is no store to test`;
 
 /**
- * A stand-in for MIDI-To-Strudel and its Python: writes the same code every time,
- * as long as the file `gate` does not exist. With `gate` a test holds a
- * conversion in the stage "generating" until it has seen what it wants to see.
+ * Lets the AI of an app answer only after the function that this gives back was called: so a
+ * test can hold a conversion in the stage "generating" until it has seen what it wants to see.
  */
-export function fakeM2S(gate = '/nonexistent') {
-  const dir = tempDir();
-  writeFileSync(join(dir, 'Midi-to-Strudel.py'), '');
-  const pythonBin = join(dir, 'python');
-  writeFileSync(pythonBin, `#!/bin/sh
-while [ -e '${gate}' ]; do sleep 0.05; done
-echo 's("bd sd hh hh")' > result.txt
-`, { mode: 0o755 });
-  return { pythonBin, m2s: { dir } };
+export function holdAi(app) {
+  const { llm } = app.jobManager;
+  let open;
+  const opened = new Promise((resolve) => { open = resolve; });
+  app.jobManager.llm = {
+    async complete(system, prompt, options) {
+      await new Promise((resolve, reject) => {
+        opened.then(resolve);
+        options.signal?.addEventListener('abort', () => reject(new Error('Request was aborted.')));
+      });
+      return llm.complete(system, prompt, options);
+    },
+  };
+  return open;
 }

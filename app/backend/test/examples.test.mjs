@@ -18,7 +18,7 @@ import { prepare } from '../src/prepare.mjs';
 import { createApp } from '../src/server.mjs';
 import { readSteps } from '../src/store.mjs';
 import {
-  closeAfterEach, fakeM2S, findDataGenDir, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
+  closeAfterEach, findDataGenDir, holdAi, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
 } from './helpers.mjs';
 
 const closing = closeAfterEach();
@@ -41,7 +41,6 @@ async function start({ examples = listOf(SONG), ...overrides } = {}) {
     dataDir: null,
     transcriber: 'mock',
     llm: { provider: 'fake' },
-    ...fakeM2S(),
     dataGenDir: findDataGenDir() ?? '/nonexistent',
     logLevel: 'error',
     ...overrides,
@@ -365,9 +364,8 @@ describe('the kept answers on the disk', { skip: noSqlite || noEngine }, () => {
 
   it('a conversion from before a restart is not kept for the recording that came with it', async () => {
     const dataDir = tempDir();
-    const gate = join(tempDir(), 'wait');
-    writeFileSync(gate, '');
-    const one = await start({ dataDir, ...fakeM2S(gate) });
+    const one = await start({ dataDir });
+    holdAi(one.app);
     const tab = await visitor(one.port);
     tab.ws.send(JSON.stringify({
       type: 'job.create', ...USUAL, uploadId: 'example:my-song', snippet: { selStartSec: 1, selEndSec: 6 },

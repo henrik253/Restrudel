@@ -40,14 +40,14 @@ export function readNotes(code, { measure = unmeasured, bars, ...options }) {
  *
  * @returns {Promise<{ok: true, events: number, difference: object} | {ok: false, error: string}>}
  */
-export function checkAgainst(before, code, { measure = unmeasured, bars, ...options }) {
+export function checkAgainst(before, code, { measure = unmeasured, bars, steps, ...options }) {
   return measure('check', async (row) => {
     const after = await evaluated(code, { cycles: twoRounds(bars), ...options });
     if (!after.ok) {
       row.error = 'not_valid';
       return after;
     }
-    const difference = compareNotes(before, after, { bars });
+    const difference = compareNotes(before, after, { bars, steps });
     if (!difference.same) row.error = 'notes_changed';
     return { ok: true, events: after.events, difference };
   });

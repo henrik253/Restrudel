@@ -68,6 +68,9 @@ function endingOf(rows) {
   return check.error ?? (checks.some((r) => r.error) ? 'repaired' : 'same');
 }
 
+/** Where the tempo of a code comes from: verdict() in score/grid.mjs, kept with the step `convert`. */
+const TEMPOS = ['as_said', 'corrected', 'another_beat', 'typed'];
+
 /** @param {object[]} rows of the table `steps` */
 export function report(rows, days) {
   if (!rows.length) return `Nothing was measured in the last ${days} days.`;
@@ -97,6 +100,7 @@ export function report(rows, days) {
   }
   const endings = [...conversions.values()].map(endingOf).filter(Boolean);
   const cleanUps = ENDINGS.map((word) => [word, count(endings, (e) => e === word)]).filter(([, n]) => n);
+  const tempos = TEMPOS.map((word) => [word, count(of('convert'), (r) => r.stop_reason === word)]).filter(([, n]) => n);
 
   // An answer that was cut off at our limit, or refused, is not an error yet, but it ends in one.
   const reasons = rows.filter((r) => !worked(r) || ['max_tokens', 'refusal'].includes(r.stop_reason))
@@ -114,6 +118,7 @@ export function report(rows, days) {
     table([['step', 'times', 'failed', 'median', '90 %', 'cost'],
       line('conversion', 'conversion'), line('rewrite', 'rewrite'), line('change in words', 'change'), ...steps]),
     ...(cleanUps.length ? [table([['clean-up', 'times'], ...cleanUps])] : []),
+    ...(tempos.length ? [table([['tempo', 'times'], ...tempos])] : []),
     errors.length ? table([['error', 'times'], ...errors]) : 'No errors.',
     `Cost: ${cost(rows) || '$0'}, an estimate from GPU seconds and tokens.`
       + (unknown ? ` Not in it: ${unknown} runs whose cost is not known.` : ''),

@@ -15,7 +15,7 @@ import { loadConfig } from '../src/config.mjs';
 import { createApp } from '../src/server.mjs';
 import { NO_STORE, openStore, readSteps } from '../src/store.mjs';
 import {
-  closeAfterEach, encodeJobCreate, fakeM2S, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
+  closeAfterEach, encodeJobCreate, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
 } from './helpers.mjs';
 
 const sqlite = process.getBuiltinModule?.('node:sqlite');
@@ -28,7 +28,6 @@ const appIn = (dataDir, overrides = {}) => closing(createApp(testConfig({
   uploads: { dir: undefined }, // the one in `dataDir`
   transcriber: 'mock',
   defaultCodegen: 'm2s',
-  ...fakeM2S(),
   dataGenDir: '/nonexistent', // no engine to check the code with
   logLevel: 'error',
   ...overrides,
@@ -50,7 +49,7 @@ const request = (extra = {}) => ({
   ...extra,
 });
 /** Traces of it: guidance, song name, code, notes. */
-const TRACES = ['a grittier bass please', 'My unreleased song.mp3', 'bd sd hh hh', '"pitch":'];
+const TRACES = ['a grittier bass please', 'My unreleased song.mp3', '~ sd ~ sd', '"pitch":'];
 
 const ended = (job) => until('the job to end', () => job.finishedAt !== null);
 

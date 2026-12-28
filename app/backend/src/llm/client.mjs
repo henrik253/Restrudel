@@ -52,7 +52,7 @@ export function fakeAnswer(prompt, damaged = 0) {
     .replace(/\.sound\("\w+"\)/g, '.s("sawtooth").lpf(800).release(.1)')
     .replace('.bank("RolandTR909")', '.bank("RolandTR909").gain(.8)');
   if ((prompt.includes('Your answer was') ? 2 : 1) > damaged) return nicer;
-  const higher = nicer.replace(/\b([a-g]#?)(\d)\b/, (_, tone, octave) => `${tone}${Number(octave) + 1}`);
+  const higher = nicer.replace(/\b([a-g][#b]?)(\d)\b/, (_, tone, octave) => `${tone}${Number(octave) + 1}`);
   return higher === nicer ? nicer.replace(/\bbd\b/, 'cp') : higher;
 }
 

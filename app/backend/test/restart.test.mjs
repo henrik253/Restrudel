@@ -2,9 +2,9 @@
 // conversion, starts again, and the same job gets its result.
 //
 // With real processes, because only then is everything gone that was in memory.
-// The GPU is a fake in this process: it works on while the server is away, and
-// it counts what it is asked. Every slow step waits at a gate until the test has
-// seen what it wants to see, so nothing here depends on how fast the machine is.
+// The GPU and the AI are fakes in this process: the GPU works on while the server is
+// away, and it counts what it is asked. Every slow step waits until the test has seen
+// what it wants to see, so nothing here depends on how fast the machine is.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { runCommand } from '../src/lib/subprocess.mjs';
 import { readSteps } from '../src/store.mjs';
 import {
-  encodeJobCreate, fakeM2S, makeTestWav, noSqlite, openTab, pcm16Peak, tempDir, until,
+  encodeJobCreate, makeTestWav, noSqlite, openTab, pcm16Peak, tempDir, until,
 } from './helpers.mjs';
 
 const SERVER = fileURLToPath(new URL('../src/server.mjs', import.meta.url));
@@ -34,7 +34,7 @@ const OUTPUT = {
   tempo_bpm: 120,
 };
 
-/** RunPod, which knows nothing of our restarts. */
+/** RunPod, which knows nothing of our restarts. The language model answers at the same address. */
 async function fakeGpu() {
   const gpu = {
     peaks: [], // the loudest sample of every snippet it was sent
@@ -43,6 +43,7 @@ async function fakeGpu() {
     cancelled: [],
     forgotten: new Set(),
     hold: false,
+    thinking: false, // the AI, for as long as this is true
   };
   const server = createServer(async (req, res) => {
     const chunks = [];
@@ -52,6 +53,10 @@ async function fakeGpu() {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(body));
     };
+    if (req.url.startsWith('/v1/messages')) {
+      while (gpu.thinking && !res.destroyed) await delay(20);
+      return send(200, { type: 'message', role: 'assistant', model: 'test', stop_reason: 'end_turn', content: [], usage: {} });
+    }
     if (verb === 'run') {
       const { input } = JSON.parse(Buffer.concat(chunks));
       gpu.peaks.push(pcm16Peak(Buffer.from(input.audio_b64, 'base64')));
@@ -72,15 +77,14 @@ async function fakeGpu() {
   return gpu;
 }
 
-/** Everything that stays when the server goes: its folder, the GPU, the gates. */
+/** Everything that stays when the server goes: its folder, the GPU, the AI, and the gate before the cutting. */
 async function world(env = {}) {
   const dir = tempDir();
   const gpu = await fakeGpu();
-  const gate = { cut: join(dir, 'gate-cut'), code: join(dir, 'gate-code') };
-  const { pythonBin, m2s } = fakeM2S(gate.code);
+  const gate = join(dir, 'gate-cut');
   const ffmpeg = join(dir, 'ffmpeg');
   writeFileSync(ffmpeg, `#!/bin/sh
-while [ -e '${gate.cut}' ]; do sleep 0.05; done
+while [ -e '${gate}' ]; do sleep 0.05; done
 exec ffmpeg "$@"
 `, { mode: 0o755 });
 
@@ -89,8 +93,8 @@ exec ffmpeg "$@"
     dir,
     gpu,
     data: join(dir, 'data'),
-    shut: (name) => writeFileSync(gate[name], ''),
-    open: (name) => rmSync(gate[name], { force: true }),
+    shutCutting: () => writeFileSync(gate, ''),
+    openCutting: () => rmSync(gate),
 
     async start() {
       const child = spawn(process.execPath, [SERVER], {
@@ -106,9 +110,8 @@ exec ffmpeg "$@"
           RUNPOD_ENDPOINT_ID: 'endpoint',
           RUNPOD_API_KEY: 'test',
           RUNPOD_POLL_INTERVAL_MS: '20',
-          LLM_PROVIDER: 'fake',
-          PYTHON_BIN: pythonBin,
-          M2S_DIR: m2s.dir,
+          ANTHROPIC_API_KEY: 'test',
+          ANTHROPIC_BASE_URL: gpu.url,
           DATA_GEN_DIR: '/nonexistent', // no engine to check the code: that is not what takes time here
           FFMPEG_BIN: ffmpeg,
           LIMITS: 'off',
@@ -182,10 +185,10 @@ describe('the server goes away in the middle of the work', { skip }, () => {
         const rewrite = await w.convert(song);
         await rewrite.stage('done');
 
-        w.shut('code');
-        rewrite.tab.ws.send(JSON.stringify({ type: 'job.regenerate', jobId: rewrite.id, bpmOverride: 90 }));
+        w.gpu.thinking = true;
+        rewrite.tab.ws.send(JSON.stringify({ type: 'job.regenerate', jobId: rewrite.id, bpmOverride: 90, codegen: 'm2s+polish' }));
         await rewrite.tab.inbox.next((m) => m.status === 'generating' && m.revision === 2);
-        const generating = await w.convert(song);
+        const generating = await w.convert(song, { codegen: 'm2s+polish' });
         await generating.stage('generating');
 
         w.gpu.hold = true;
@@ -193,7 +196,7 @@ describe('the server goes away in the middle of the work', { skip }, () => {
         await until('the GPU to work', () => w.gpu.asked.includes('gpu-4'));
 
         const queued = await w.convert(); // its audio is nowhere but in the store
-        w.shut('cut');
+        w.shutCutting();
         const cutting = await w.convert(song, { peakDb: -12 });
         await cutting.stage('cutting');
         assert.equal(w.gpu.runs, 4);
@@ -203,8 +206,8 @@ describe('the server goes away in the middle of the work', { skip }, () => {
         assert.deepEqual(w.gpu.cancelled, [], 'the GPU works on');
         assert.equal(readdirSync(join(w.data, 'uploads')).length, 1, 'the song is still there');
 
-        w.open('code');
-        w.open('cut');
+        w.gpu.thinking = false;
+        w.openCutting();
         w.gpu.hold = false;
         await w.start();
 
@@ -213,6 +216,7 @@ describe('the server goes away in the middle of the work', { skip }, () => {
         assert.equal(rewritten.type, 'job.result', JSON.stringify(rewritten));
         assert.equal(rewritten.revision, 2);
         assert.equal(rewritten.tempoBpm, 90, 'with what the visitor asked for');
+        assert.equal(rewritten.meta.tempo.heard, 'typed', 'and it is still known that it was typed');
         for (const [stage, { id }] of Object.entries({ generating, transcribing, queued, cutting })) {
           const last = await w.comeBack(id);
           assert.equal(last.type, 'job.result', `${stage}: ${JSON.stringify(last)}`);
@@ -303,12 +307,12 @@ describe('the server goes away in the middle of the work', { skip }, () => {
       await w.start();
       assert.equal((await w.comeBack(id)).type, 'job.result');
 
-      w.shut('code');
+      w.gpu.thinking = true;
       const tab = await openTab(w.port);
-      tab.ws.send(JSON.stringify({ type: 'job.regenerate', jobId: id }));
+      tab.ws.send(JSON.stringify({ type: 'job.regenerate', jobId: id, codegen: 'm2s+polish' }));
       await tab.inbox.next((m) => m.status === 'generating' && m.revision === 2);
       await w.end('SIGKILL');
-      w.open('code');
+      w.gpu.thinking = false;
       await w.start();
       const last = await w.comeBack(id);
       assert.equal(last.type, 'job.result', JSON.stringify(last));

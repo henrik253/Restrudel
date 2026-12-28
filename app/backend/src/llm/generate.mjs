@@ -18,9 +18,9 @@ let systemCache = null;
  * @returns {Promise<{code, attempts, describeText, nBars, llm: {model, source}}>}
  * @throws {{code: 'llm_failed'|'validation_exhausted'|'cancelled'}}
  */
-export async function generateStrudel({ events, bpm, userPrompt, onProgress, config, llm, signal, measure }) {
-  const { grids, nBars } = toStepGrid(events, bpm);
-  const describeText = describeGrids(grids, nBars, bpm);
+export async function generateStrudel({ events, grid, userPrompt, onProgress, config, llm, signal, measure }) {
+  const { grids, nBars } = toStepGrid(events, grid);
+  const describeText = describeGrids(grids, nBars, grid);
   const expectedPerCycle = events.length / nBars;
   systemCache ??= buildSystem(config.repoRoot);
   const basePrompt = buildUserPrompt(describeText, userPrompt);

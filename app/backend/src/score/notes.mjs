@@ -19,7 +19,6 @@ const fullName = (sound, bank) => `${bank ? `${bank}_` : ''}${sound ?? 'triangle
 export const pageHas = (sound, bank) => SOUNDS.has(fullName(sound, bank));
 
 const BAR = 3840; // times are compared in parts of a bar: 1/3840 is half a millisecond
-const STEP = BAR / 16;
 const QUIETEST = 0.01; // a hundredth of the usual volume: nobody hears it
 
 const parts = (fraction) => {
@@ -144,13 +143,21 @@ function moved(left, right) {
  */
 export const twoRounds = (bars) => 2 * bars;
 
-/** Every difference between two lists of heard notes, as {kind, was, is}. */
+/**
+ * Every difference between two lists of heard notes, as {kind, was, is}.
+ *
+ * Like .release(.1), a .clip(.5) that is added only shapes the sound, so the length that is written
+ * counts. But where the code before says with its own .clip how long the notes are, they have to last so long.
+ */
 function differences(before, after) {
   const audible = (note) => note.silent === null;
-  const same = pairs(before.filter(audible), after.filter(audible), (n) => `${n.at} ${n.what} ${n.pitched ? n.length : ''}`);
+  const clipped = (note) => note.pitched && note.lasts !== note.length;
+  const by = (...lengths) => (note) => `${note.at} ${note.what} ${note.pitched ? lengths.map((name) => note[name]) : ''}`;
+  const equal = pairs(before.filter(audible), after.filter(audible), by('length', 'lasts'));
+  const same = pairs(equal.left.filter((note) => !clipped(note)), equal.right, by('length'));
   // A note that is written twice as long and played with .clip(.5) sounds the same.
-  const sounds = pairs(same.left, same.right, (n) => `${n.at} ${n.what} ${n.pitched ? n.lasts : ''}`);
-  const lengths = pairs(sounds.left, sounds.right, (n) => `${n.at} ${n.what}`);
+  const sounds = pairs([...same.left, ...equal.left.filter(clipped)], same.right, by('lasts'));
+  const lengths = pairs(sounds.left, sounds.right, by());
   const quiet = pairs(lengths.left, after.filter((note) => !audible(note)), (n) => `${n.at} ${n.what}`);
 
   // A melody one step late, or one tone too high? Whatever explains it in fewer words.
@@ -179,15 +186,16 @@ const time = (difference) => Math.min(difference.was?.at ?? Infinity, difference
  *
  * @param before what the code before plays: {cps, notes} of readNotes
  * @param after  the same of the code after
- * @param {{bars: number}} song how many bars it has. Only what is different in them is counted,
- *   and what comes after them (twoRounds) has to be the same, too
+ * @param {{bars: number, steps: number}} song how many bars it has. Only what is different in them is
+ *   counted, and what comes after them (twoRounds) has to be the same, too. In so many `steps` of a bar
+ *   the lines say where something is
  * @returns {{same: boolean, count: number, missing: number, extra: number, changed: number, moved: number,
  *            length: number, silent: number, tempo: boolean, loop: boolean, what: string|null, lines: string[]}}
  *   `count` is the number of all notes that differ; `what` says it in words ("3 notes and the
  *   tempo", null: nothing); `lines` says each one ("voice 2, bar 3, step 5: e4 became f4"),
  *   or what has happened to a whole voice
  */
-export function compareNotes(before, after, { bars = Infinity } = {}) {
+export function compareNotes(before, after, { bars = Infinity, steps = 16 } = {}) {
   const [was, is] = [before, after].map(({ notes }) => notes.map(heard));
   const all = differences(was, is);
   const found = all.filter((d) => time(d) < bars * BAR);
@@ -198,7 +206,7 @@ export function compareNotes(before, after, { bars = Infinity } = {}) {
   if (tempo) lines.push(`the tempo is ${bpm(after.cps)} instead of ${bpm(before.cps)}`);
   if (loop) lines.push(`after bar ${bars} the song does not begin again like the code before: every voice needs exactly ${bars} bars`);
   const inSong = (note) => note.at < bars * BAR;
-  lines.push(...described(found, was.filter(inSong), is.filter(inSong)));
+  lines.push(...described(found, was.filter(inSong), is.filter(inSong), BAR / steps));
 
   const count = (kind) => found.filter((d) => d.kind === kind).length;
   const n = found.length;
@@ -217,7 +225,7 @@ export function compareNotes(before, after, { bars = Infinity } = {}) {
 const bpm = (cps) => (cps === null ? 'not said' : `${Math.round(cps * 24000) / 100}`);
 
 /** The differences as text, in the order of the song. What has happened to a whole voice is one line. */
-function described(found, was, is) {
+function described(found, was, is, step) {
   const size = { was: grouped(was, (n) => n.voice), is: grouped(is, (n) => n.voice) };
   const whole = [];
   const single = [];
@@ -232,37 +240,37 @@ function described(found, was, is) {
     found = found.filter((d) => !here.includes(d));
   }
 
-  const groups = grouped(found, (d) => `${d.kind} ${(d.is ?? d.was).voice} ${detail(d, true)}`);
+  const groups = grouped(found, (d) => `${d.kind} ${(d.is ?? d.was).voice} ${detail(d, true, step)}`);
   for (const group of groups.values()) {
     const { kind, was: a, is: b } = group[0];
     const { voice } = b ?? a;
     const all = size[b ? 'is' : 'was'].get(voice).length;
-    if (group.length > 3 && group.length === all) whole.push(`voice ${voice}: all ${all} notes ${detail(group[0], true)}`);
-    else if (kind === 'silent' && group.length > 3) whole.push(`voice ${voice}: ${group.length} notes ${detail(group[0], true)}`);
+    if (group.length > 3 && group.length === all) whole.push(`voice ${voice}: all ${all} notes ${detail(group[0], true, step)}`);
+    else if (kind === 'silent' && group.length > 3) whole.push(`voice ${voice}: ${group.length} notes ${detail(group[0], true, step)}`);
     else single.push(...group);
   }
   single.sort((a, b) => time(a) - time(b));
-  return [...whole, ...single.map((d) => `voice ${(d.is ?? d.was).voice}, ${place((d.was ?? d.is).at)}: ${name(d.was ?? d.is)} ${detail(d, false)}`)];
+  return [...whole, ...single.map((d) => `voice ${(d.is ?? d.was).voice}, ${place((d.was ?? d.is).at, step)}: ${name(d.was ?? d.is)} ${detail(d, false, step)}`)];
 }
 
 /** What has happened, to one note or to many. */
-function detail({ kind, was, is }, many) {
+function detail({ kind, was, is }, many, step) {
   const are = many ? 'are' : 'is';
   if (kind === 'missing') return `${are} missing`;
   if (kind === 'extra') return `${are} too much`;
   if (kind === 'silent') return `${are} not heard: ${many ? is.silent.replace(/^it has/, 'they have') : is.silent}`;
-  if (kind === 'length') return `last${many ? '' : 's'} ${steps(is.length)} instead of ${steps(was.length)}`;
+  const steps = (length) => `${rounded(length / step)} step${length === step ? '' : 's'}`;
+  if (kind === 'length') return `last${many ? '' : 's'} ${steps(is.lasts)} instead of ${steps(was.lasts)}`;
   if (kind === 'moved') {
     const by = is.at - was.at;
-    return many ? `are ${steps(Math.abs(by))} too ${by > 0 ? 'late' : 'early'}` : `has moved to ${place(is.at)}`;
+    return many ? `are ${steps(Math.abs(by))} too ${by > 0 ? 'late' : 'early'}` : `has moved to ${place(is.at, step)}`;
   }
   if (many && was.pitched) return `are ${tones(Math.abs(is.what - was.what))} too ${is.what > was.what ? 'high' : 'low'}`;
   return `became ${name(is)}`;
 }
 
 const rounded = (x) => Math.round(x * 100) / 100;
-const place = (at) => `bar ${Math.floor(at / BAR) + 1}, step ${rounded((at % BAR) / STEP + 1)}`;
-const steps = (length) => `${rounded(length / STEP)} step${length === STEP ? '' : 's'}`;
+const place = (at, step) => `bar ${Math.floor(at / BAR) + 1}, step ${rounded((at % BAR) / step + 1)}`;
 const tones = (n) => `${rounded(n)} semitone${n === 1 ? '' : 's'}`;
 
 const NAMES = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];

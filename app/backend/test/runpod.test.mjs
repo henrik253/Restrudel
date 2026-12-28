@@ -137,7 +137,7 @@ describe('runpod adapter — job lifecycle', () => {
       .then((r) => ({ ...r, seen })));
 
     assert.equal(result.events.length, 2);
-    assert.equal(result.tempoBpm, 117); // rounded
+    assert.equal(result.tempoBpm, 117.19, 'as it was heard: the notes decide what is meant');
     assert.equal(result.meta.adapter, 'runpod');
     assert.equal(result.meta.jobId, 'job-1');
     assert.equal(result.meta.modelVersion, 'v2mix_s42-20260722');

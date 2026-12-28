@@ -17,7 +17,9 @@ export interface Piece {
   job: string;
   /** Which part of the song it is, in seconds. */
   part: Part;
-  /** The notes that choose the picture. */
+  /** The second of the part in which the code begins. Not there: with the part. */
+  start?: number;
+  /** The notes that choose the picture, on the grid and at the tempo of the code as it came. */
   drawn: Score;
   /** The notes as they sound in the recording; the loop is as long as the part. */
   heard: Score;
