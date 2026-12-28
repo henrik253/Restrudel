@@ -3249,6 +3249,9 @@ window.sketch = {
   get busy() {
     return busy();
   },
+  get now() {
+    return now() % shown.round;
+  },
   goTo: (s) => scrollTo(0, s ? yOf(s) : 0),
   fix(n) {
     level = n;

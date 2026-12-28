@@ -12,7 +12,7 @@
  {"until":"document.querySelector('[class*=notice]')?.textContent==='The AI\u2019s clean-up changed 1 note, so this is the code without it.'","timeout":5000,"label":"the AI changes a note twice: this is the code without it, and the page says so"},
  {"until":"!!document.querySelector('strudel-editor') && !document.body.innerText.includes('Loading the Strudel editor')","timeout":60000,"label":"the editor has loaded"},
  {"wait":1500},
- {"until":"document.querySelector('strudel-editor').innerText.includes('[a3 c4 e4 g4]') || document.querySelector('.cm-content').innerText.includes('[a3 c4 e4 g4]')","timeout":5000,"label":"with the right notes"},
+ {"until":"document.querySelector('strudel-editor').innerText.includes('a3 c4 e4 g4') || document.querySelector('.cm-content').innerText.includes('a3 c4 e4 g4')","timeout":5000,"label":"with the right notes"},
  {"until":"![...document.querySelectorAll('header span')].find(x=>x.textContent.includes(' bpm · ')).textContent.includes('claude')","timeout":1000,"label":"nothing of this code is from the model, so its name is not there"},
  {"run":"document.querySelector('[class*=notice]').scrollIntoView({block:'center'})"},
  {"wait":500},

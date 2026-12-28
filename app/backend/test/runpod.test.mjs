@@ -108,6 +108,9 @@ describe('runpod adapter — event normalization', () => {
     assert.ok(e.duration > 0);
     const odd = [[200, 999], [-10, 0]].map(([pitch, velocity]) => ({ onset_s: 0, offset_s: 1, pitch, velocity }));
     assert.deepEqual(normalizeWorkerEvents(odd).map((n) => [n.pitch, n.velocity]), [[127, 127], [0, 1]]);
+    // One note of an hour would be 1,800 bars.
+    const far = [[4, 3600], [3600, 3601]].map(([onset_s, offset_s]) => ({ onset_s, offset_s, pitch: 60 }));
+    assert.deepEqual(normalizeWorkerEvents(far).map((n) => [n.onset, n.duration]), [[4, 56]]);
   });
 
   it('normalizes the classifier block defensively', () => {

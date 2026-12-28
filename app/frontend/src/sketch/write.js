@@ -14,6 +14,9 @@
 //
 // Every bar is written in many ways, and the one that costs the reader least wins: every name, rest, pair of
 // brackets, @ and * is a sign to think about.
+//
+// The server writes the songs of the visitors with it, too (app/backend/src/codegen/write.mjs): it decides about voices
+// and lengths itself and borrows write(), call() and speller(). So after a change here run the tests of both.
 import { digits } from './verse.js';
 
 const WIDE = 44; // no line is longer than this, if possible

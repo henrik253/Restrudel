@@ -73,6 +73,7 @@ leaves what the page showed then: the read `failed`, and `img/NAME-failed.jpg`.
 | `level` | the slider "Input level": −12 dBFS while the server cuts, −6 dBFS while the browser cuts, and the snippet that reaches the GPU is that loud |
 | `server-restart` | the server is killed while the model works, and stopped while the code is written again: the page finds its conversion again both times, and the GPU has seen the snippet once |
 | `notes` | the AI's clean-up changes a note, also when it is asked to correct that: the page shows the code without it and says why. Written again, it keeps every note, and there is nothing to say |
+| `tempo` | a song at 100 beats a minute that was said to have 104.17: the code has 100. A tempo that is typed in then stays as it is, also with a digit behind the point |
 | `money` | the limit in dollars is used up while a visitor has a code on the page, and then it is 0: another part and "Regenerate" are refused with a sentence, the code stays, and "Replace file" leads to an example that opens |
 
 The runs above drive the earlier page, at `/classic.html`. The start page has its
@@ -89,6 +90,7 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-faults` | the GPU breaks off, then hears nothing, then the network is pulled, once in the middle of a conversion that is stopped: each time the page says so, and one can go on |
 | `paper-editor` | on a wide screen: type into the code, read about a mistake and about a sound that does not exist, play and stop with the keys; what was typed is still there after the connection broke |
 | `paper-notes` | the AI's clean-up changes a note and corrects it; then it does so twice, and the code without it lies on the sheet, with a sentence about that under *Details* |
+| `paper-beat` | a song that begins 2.4 s into the part, at a tempo that was said wrongly: the code has the right one, short notes and held ones; and whoever changes from the recording to the code and back stays at the same place in the music |
 | `paper-words` | change the code in words while it plays: a wish, how many lines and how many notes are different then, *Undo* and *Redo*, a marked piece, an answer that goes beyond it, a language model that breaks off, *Cancel*; the same in the editor, into which nobody can type meanwhile |
 | `paper-typed` | type into the code and reload at once; *Undo*, the tempo by a tap and by holding, the big window of a phone; "Delete my song" takes what was typed with it |
 | `paper-more` | what is behind *More* and *Details*: words, model and level for the first version, the code before the AI, and writing it again on half the beat |
