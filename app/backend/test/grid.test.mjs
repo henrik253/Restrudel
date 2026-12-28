@@ -149,21 +149,55 @@ describe('the steps of a bar', () => {
   });
 });
 
+describe('fine steps', () => {
+  const hats = (bpm, from, to) => at(bpm, range(from, to, 0.125));
+
+  it('are there when a drummer rolls', () => {
+    const grid = fitGrid([...at(125, range(0, 16, 0.5)), ...hats(125, 3, 4), ...hats(125, 11, 12)], { said: 125 });
+    assert.deepEqual([grid.bpm, grid.steps], [125, 32]);
+    const thirds = at(125, [...range(0, 12, 1 / 3), ...range(4, 6, 1 / 6)]);
+    assert.deepEqual([fitGrid(thirds, { said: 125 }).bpm, fitGrid(thirds, { said: 125 }).steps], [125, 24]);
+  });
+
+  it('are twice the tempo when that is not too fast', () => {
+    const grid = fitGrid(hats(70, 0, 8), { said: roughly(70) });
+    assert.deepEqual([grid.bpm, grid.steps], [140, 16]);
+  });
+
+  it('are fine steps when the visitor has typed the tempo', () => {
+    const grid = fitGrid(hats(70, 0, 8), { said: 70, fixed: true });
+    assert.deepEqual([grid.bpm, grid.steps], [70, 32]);
+  });
+
+  it('are not there for one note between two sixteenths, nor for a tremble', () => {
+    const one = [...at(125, range(0, 16, 0.25)), ...at(125, [5.125])];
+    assert.equal(fitGrid(one, { said: 125 }).steps, 16);
+    const random = dice(4);
+    for (let i = 0; i < 20; i++) {
+      const { events, said } = clip(SONGS.arpeggio, random, { bpm: 100 + 4 * i, wobble: 0.02 });
+      assert.equal(fitGrid(events, { said }).steps, 16, `${100 + 4 * i}`);
+    }
+  });
+});
+
 describe('many clips', () => {
   it('have their notes in the right place: no kind of song has become worse', () => {
     for (const [kind, song] of Object.entries(SONGS)) {
       const random = dice(9);
       const places = { before: 0, now: 0 };
       for (let i = 0; i < 30; i++) {
-        const { events, notes, said } = clip(song, random);
-        const grid = fitGrid(events, { said });
-        const old = { bpm: Math.round(said), start: 0, steps: 16 };
-        const written = (on) => events.map(({ onset }) => (4 * stepOf(on, onset)) / on.steps);
-        places.before += inPlace(written(old), notes) / 30;
-        places.now += inPlace(written(grid), notes) / 30;
+        const one = clip(song, random);
+        const { events, said } = one;
+        const right = (grid) => {
+          const steps = events.map(({ onset }) => stepOf(grid, onset));
+          return inPlace(steps, grid, one);
+        };
+        places.before += right({ bpm: Math.round(said), start: 0, steps: 16 }) / 30;
+        places.now += right(fitGrid(events, { said })) / 30;
       }
       assert.ok(places.now > places.before + 0.1, `${kind}: ${places.now} after ${places.before}`);
-      assert.ok(places.now > 0.97, `${kind}: ${places.now}`);
+      // From 150 on a roll is written in sixteenths, and nobody hears that.
+      assert.ok(places.now > (kind === 'rolls' ? 0.9 : 0.97), `${kind}: ${places.now}`);
     }
   });
 

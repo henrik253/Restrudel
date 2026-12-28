@@ -27,12 +27,17 @@ for (const [kind, song] of Object.entries(SONGS)) {
       const one = clip(song, random, { seconds, wobble: ms / 1000 });
       if (one.events.length < 2) continue;
       const grid = way(one);
-      const written = one.events.map(({ onset }) => (4 * stepOf(grid, onset)) / grid.steps);
-      places.push(inPlace(written, one.notes));
+      const steps = one.events.map(({ onset }) => stepOf(grid, onset));
+      places.push(inPlace(steps, grid, one));
       times.push(
-        mean(written.map((beat, i) => Number(Math.abs((beat * 60) / grid.bpm + grid.start - one.notes[i].at) <= 0.05))),
+        mean(
+          steps.map((step, i) => {
+            const second = (240 * step) / grid.steps / grid.bpm + grid.start;
+            return Number(Math.abs(second - one.notes[i].at) <= 0.05);
+          }),
+        ),
       );
-      tempos.push(Math.abs(grid.bpm / one.bpm - 1));
+      tempos.push(Math.min(...[1, 2, 1.5, 4 / 3].map((reading) => Math.abs(grid.bpm / reading / one.bpm - 1))));
     }
     const whole = mean(places.map((x) => Number(x === 1)));
     console.log(

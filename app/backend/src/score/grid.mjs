@@ -17,6 +17,8 @@
 
 /** Steps in a beat: sixteenths, or the thirds of a shuffle. When both fit, it is the first. */
 const SPLITS = [4, 3];
+/** The same twice as fine, for rolls and quick runs: 5 of 100 clips of real songs need them. */
+const FINE = [8, 6];
 /** When the notes do not fit the beat that was said: maybe only every second or third one was counted, or three as four. */
 const READINGS = [2, 3 / 2, 4 / 3, 3, 3 / 4, 2 / 3];
 const SLOWEST = 60; // such another beat lies between these two
@@ -133,8 +135,12 @@ function search(onsets, beat, reach, split) {
   );
 }
 
-/** Thirds only when they fit clearly better, and another beat only when the one that was said does not fit. */
+/** Thirds only when they fit clearly better, and fine steps only when many notes stand between the others … */
 const forThirds = (notes) => 4 + 0.03 * notes;
+const forFine = (notes) => 6 + 0.15 * notes;
+/** … and really on the fine ones. Free playing is always nearer to them, so what does not fit counts more than twice. */
+const STRICT = 2.5;
+/** Another beat only when the one that was said does not fit. */
 const forAnotherBeat = (notes) => 8 + 0.5 * notes;
 
 /** The tempo as somebody would write it: a whole number when the notes allow it, else with one digit behind the point. */
@@ -185,7 +191,7 @@ function firstBeat(events, { step, start, split }) {
  * @param {boolean} [tempo.fixed] the visitor has typed it, so it stays what it is
  * @returns {{bpm: number, start: number, steps: number, clear: number}}
  *   `start`: the second of the clip in which the song begins, on a beat. Before 0 when the clip begins between two beats;
- *   `steps`: in a bar of four beats, 16 or 12;
+ *   `steps`: in a bar of four beats, 16 or 12, or twice as many;
  *   `clear`: how well the notes agree on this grid, 0 to 1. Free playing has none: then it is under 0.5, and the notes
  *   are only as near to their steps as they can be
  */
@@ -194,26 +200,27 @@ export function fitGrid(events, { said, fixed = false } = {}) {
   if (!events?.length) return { bpm: fixed ? bpm : Math.round(bpm), start: 0, steps: 16, clear: 0 };
   const onsets = onsetsOf(events);
   const beat = 60 / bpm;
-  const thirds = (split) => (split === 3 ? forThirds(events.length) : 0);
+  const count = events.length;
 
-  let grid;
-  if (fixed) {
-    grid = best(
-      SPLITS.map((split) => {
-        const found = straightened(onsets, { ...agreement(onsets, beat / split), split }, false);
-        return { ...found, cost: misfit(onsets, found) + thirds(split) };
-      }),
-    );
-  } else {
-    const read = (reading, more) =>
-      SPLITS.map((split) => {
-        const found = search(onsets, beat / reading, Math.min(REACH, beat / 5) / reading, split);
-        return { ...found, cost: found.cost + thirds(split) + more };
-      });
-    const price = forAnotherBeat(events.length);
+  /** The best grid for a beat of so many seconds, in one of these splits. */
+  const tried = (splits, seconds, more = 0) =>
+    splits.map((split) => {
+      const found = fixed
+        ? straightened(onsets, { ...agreement(onsets, seconds / split), split }, false)
+        : search(onsets, seconds, (Math.min(REACH, beat / 5) * seconds) / beat, split);
+      const cost = fixed ? misfit(onsets, found) : found.cost;
+      const price = (split % 3 ? 0 : forThirds(count)) + (split > 4 ? forFine(count) : 0) + more;
+      return { ...found, cost: (split > 4 ? STRICT : 1) * cost + price };
+    });
+  let grid = best(tried(SPLITS, beat));
+  // Fine steps are the same as twice the tempo: they are for songs that would be too fast then. And a note between two
+  // of the usual steps must be wrong enough to be heard.
+  const fine = fixed || 2 * bpm > FASTEST ? FINE.filter((split) => beat / split > LOST) : [];
+  if (grid.cost > forFine(count)) grid = best([grid, ...tried(fine, beat)]);
+  const price = forAnotherBeat(count);
+  if (!fixed && grid.cost > price) {
     const others = READINGS.filter((reading) => bpm * reading >= SLOWEST && bpm * reading <= FASTEST);
-    grid = best(read(1, 0));
-    if (grid.cost > price) grid = best([grid, ...others.flatMap((reading) => read(reading, price))]);
+    grid = best([grid, ...others.flatMap((reading) => tried(SPLITS, beat / reading, price))]);
   }
 
   const tempo = fixed ? bpm : rounded(60 / (grid.step * grid.split), grid.loose);

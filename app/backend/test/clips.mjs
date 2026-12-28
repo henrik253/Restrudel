@@ -46,6 +46,14 @@ export const SONGS = {
       ...drum(beat + 2 / 3, HAT),
       ...[beat, beat + 2 / 3].flatMap((at) => tone(at, 40 + [0, 4, 7, 9][beat % 4])),
     ]),
+  // a beat with hats twice as fast as sixteenths in it, and a snare that rolls at the end of the bar
+  rolls: () =>
+    beats(64, (beat) => [
+      ...drum(beat, beat % 2 ? SNARE : KICK),
+      ...[0, 1, 2, 3, 4, 5, 6, 7].flatMap((i) => (beat % 4 === 2 || i % 2 === 0 ? drum(beat + i / 8, HAT) : [])),
+      ...(beat % 4 === 3 ? [5, 6, 7].flatMap((i) => drum(beat + i / 8, SNARE)) : []),
+      ...tone(beat, 33 + (beat % 4) * 2),
+    ]),
   waltz: (random) => [
     ...beats(64, (beat) => (beat % 3 ? tone(beat, 55, 59, 62) : tone(beat, 40 + (beat % 4)))),
     ...melody(64, random, [0.5, 1, 1, 2], 72),
@@ -91,11 +99,15 @@ export function clip(
   return { events, notes, bpm, said: roughly(bpm) };
 }
 
-/** Which share of the notes keeps its distance to the others? `beats`: where the code has them. */
-export function inPlace(written, notes) {
+/** Another beat of the same song: twice as fast, or three notes counted as four. */
+const READINGS = [1, 2, 1 / 2, 3, 3 / 2, 2 / 3, 4 / 3, 3 / 4];
+
+/** Which share of the notes of a clip keeps its distance to the others, when they stand on these steps of a grid? */
+export function inPlace(steps, grid, { notes, bpm }) {
+  const reading = READINGS.reduce((a, b) => (Math.abs(b - grid.bpm / bpm) < Math.abs(a - grid.bpm / bpm) ? b : a));
   const moved = new Map();
-  written.forEach((beat, i) => {
-    const by = Math.round(200 * (beat - notes[i].beat));
+  steps.forEach((step, i) => {
+    const by = Math.round(200 * ((4 * step) / grid.steps / reading - notes[i].beat));
     moved.set(by, (moved.get(by) ?? 0) + 1);
   });
   return Math.max(...moved.values()) / notes.length;
