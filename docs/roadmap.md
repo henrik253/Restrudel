@@ -1124,16 +1124,17 @@ Work packages, in dependency order:
         has, and all voices are equally long. Both used to be the AI's work, and were
         missing whenever it failed.
   - [x] **"Change it" says what has become of the notes:** "2 lines are different. The notes
-        are the same."
+        are the same." The code from before is read while the AI writes.
   - [x] **Claude Haiku 5.5** with little effort to think, at a tenth of the price for a
         token (`LLM_MODEL`, `LLM_EFFORT`). An answer that is cut off, refused or slower than
         a minute has a name of its own. A call that fails at once is made once more.
   - [x] **To look at it:** `npm run stats` counts how the clean-ups have ended, in one word
         each: `same`, `repaired`, `notes_changed`, `not_valid`, `cut_off`, `refused`,
         `unavailable`.
-  - [x] Reading a code is @@FASTER@@ than before, although it now gives back every note:
-        the places of the notes in the text are left out, because only an editor needs them.
-        The whole check of a normal clip took @@NORMAL@@, of the longest one @@LONG@@.
+  - [x] Reading two rounds and giving back every note takes as long as counting the notes
+        of four bars did: 1.2 s instead of 1.3 s for a usual clip (5 bars), 3.9 s instead of
+        3.5 s for the longest one (11 bars), on a small machine. The places of the notes in
+        the text are left out now, because only an editor needs them.
   - [x] Proof: @@SONGS@@
         Server tests: @@SERVER@@, page tests: @@PAGE@@, @@NEW@@ of them new. @@FAULTS@@
         New runs in a real browser: `paper-notes` and `notes`, with an AI that changes a note.

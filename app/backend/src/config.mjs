@@ -157,7 +157,8 @@ export function loadConfig(env = process.env) {
     },
     jobTtlMs: int(env.JOB_TTL_MS, 60 * 60 * 1000),
     validateTimeoutMs: int(env.VALIDATE_TIMEOUT_MS, 30_000),
-    changeCheckTimeoutMs: 10_000, // the same for a change in words (codegen/edit.mjs), which checks more often
+    // The same for a change in words (codegen/edit.mjs), which checks more often.
+    changeCheckTimeoutMs: int(env.CHANGE_CHECK_TIMEOUT_MS, 10_000),
     limits: {
       maxPayloadBytes: 1024 * 1024, // ws frame cap; connection dies above this
       maxWavBytes: int(env.MAX_WAV_BYTES, 700_000), // 10 s @ 16 kHz mono PCM16 = ~320 KB
