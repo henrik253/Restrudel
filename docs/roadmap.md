@@ -1135,9 +1135,11 @@ Work packages, in dependency order:
         of four bars did: 1.2 s instead of 1.3 s for a usual clip (5 bars), 3.9 s instead of
         3.5 s for the longest one (11 bars), on a small machine. The places of the notes in
         the text are left out now, because only an editor needs them.
-  - [x] Proof: @@SONGS@@
-        Server tests: @@SERVER@@, page tests: @@PAGE@@, @@NEW@@ of them new. @@FAULTS@@
-        New runs in a real browser: `paper-notes` and `notes`, with an AI that changes a note.
+  - [x] Proof: 300 songs from the generator with 12,379 notes (`test/many_songs.mjs`).
+        Written in other words there was no false alarm, and one changed thing was found in
+        all 300. 388 server tests (70 new) and 333 page tests, none skipped. 95 faults were
+        put into the new code on purpose, one at a time, and a test fails for each. New runs
+        in a real browser: `paper-notes` and `notes`, with an AI that changes a note.
   - [ ] Not tried here: the real model. How often it changes a note, and how often the
         correction helps, `npm run stats` says after the deploy.
   - [ ] Not judged: what a filter or an envelope does to the volume. A bass behind a very low

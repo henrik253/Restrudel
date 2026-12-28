@@ -292,6 +292,16 @@ describe('when the language model does not answer', () => {
     await assert.rejects(change(model(new Error(CODE))), { code: 'llm_failed', message: /\(no answer\)/ });
   });
 
+  it('it is asked once more when that came at once, and not a third time', async () => {
+    const busy = Object.assign(new Error('busy'), { status: 529 });
+    const llm = model(busy, DARKER);
+    assert.equal((await change(llm)).code, CODE.replace('lpf(800)', 'lpf(300)'));
+    assert.equal(llm.asked[1].prompt, llm.asked[0].prompt, 'the same question');
+    const never = model(busy);
+    await assert.rejects(change(never), { code: 'llm_failed', message: /\(529\)/ });
+    assert.equal(never.asked.length, 2);
+  });
+
   it('because it was stopped, it is stopped', async () => {
     const abort = new AbortController();
     abort.abort();

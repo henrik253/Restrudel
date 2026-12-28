@@ -143,7 +143,9 @@ describe('generateCode end to end', { skip: needsTool || needsEngine }, () => {
     assert.equal(res.mode, 'm2s');
     assert.equal(res.meta.polished, false);
     assert.match(res.code, /setcpm\(120\/4\)/);
+    assert.match(res.code, /^\$: s\(`<\n *\[bd hh bd hh .*\n *\.bank\("RolandTR909"\)$/m, 'drums are drums without an AI, too');
     assert.equal(res.meta.validated, true);
+    assert.equal(res.meta.cleanUp, undefined);
   });
 
   it('m2s+polish reports the real mode when polish falls back', async () => {
@@ -155,6 +157,7 @@ describe('generateCode end to end', { skip: needsTool || needsEngine }, () => {
     assert.equal(res.mode, 'm2s');
     assert.equal(res.meta.requestedMode, 'm2s+polish');
     assert.equal(res.meta.polished, false);
+    assert.equal(res.meta.cleanUp, 'unavailable');
     assert.match(res.skipped, /LLM unavailable: LLM down/);
     assert.equal(res.meta.polishSkipped, 'The AI could not be reached, so this is the code without its clean-up.');
     assert.ok(res.code.includes('setcpm'));
@@ -168,6 +171,7 @@ describe('generateCode end to end', { skip: needsTool || needsEngine }, () => {
     });
     assert.equal(res.mode, 'm2s+polish');
     assert.equal(res.meta.polished, true);
+    assert.deepEqual([res.meta.cleanUp, res.meta.polishSkipped], ['same', undefined]);
     assert.equal(res.code, good);
   });
 });

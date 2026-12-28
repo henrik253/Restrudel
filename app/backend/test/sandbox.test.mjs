@@ -136,8 +136,13 @@ describe('an answer from the sandbox', () => {
     for (const more of [{ cps: 0 }, { cps: -1 }, { cps: '1' }, { cps: NaN }, { events: 1.5 }, { events: '1' }, { notes: {} }, { notes: 'many' }, { notes: [null] }]) {
       assert.deepEqual(rebuilt(answer({}, more)), refused, JSON.stringify(more));
     }
-    assert.deepEqual(rebuilt(answer({}, { notes: Array(1_000_000).fill(NOTE) })), refused);
+    assert.equal(rebuilt(answer({}, { notes: Array(MOST.notes + 1).fill(NOTE) })).ok, false);
     assert.equal(rebuilt(answer({}, { notes: Array(MOST.notes).fill(NOTE) })).ok, true);
+  });
+
+  it('is a short error, whatever else comes', () => {
+    for (const nothing of [null, undefined, 7, 'ok', [], {}, { ok: 'true' }]) assert.deepEqual(rebuilt(nothing), refused);
+    assert.equal(rebuilt({ ok: false, error: 'x'.repeat(10_000) }).error.length, 500);
   });
 });
 
@@ -174,6 +179,10 @@ describe('the engine in the sandbox', { skip }, () => {
       ['14/15', '17/15', 3, 61, 'saw', saw],
       ['0', '2', 4, 69, null, {}],
     ]);
+  });
+
+  it('says no tempo when the code says none', async () => {
+    assert.equal((await evaluateInSandbox('s("bd")', { cycles: 1, config })).cps, null);
   });
 
   it('counts the same events as plain Node, for our own songs', async () => {

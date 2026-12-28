@@ -63,7 +63,7 @@ describe('a question to the language model', () => {
   });
 
   it('gets the text of the answer, without what was thought before it', async () => {
-    const { ask } = await clientFor({}, [200, { ...ANSWER, content: [{ type: 'thinking', thinking: '', signature: 'x' }, { type: 'text', text: 'one ' }, { type: 'text', text: 'two' }] }]);
+    const { ask } = await clientFor({}, [200, { ...ANSWER, content: [{ type: 'thinking', thinking: 'one? ', signature: 'x' }, { type: 'text', text: 'one ' }, { type: 'text', text: 'two' }] }]);
     const { text, stopReason, ran } = await ask();
     assert.deepEqual([text, stopReason, ran], ['one two', 'end_turn', 'claude-haiku-5-5']);
     const refused = await clientFor({}, [200, { ...ANSWER, stop_reason: 'refusal', content: [] }]);
@@ -84,7 +84,9 @@ describe('a question to the language model', () => {
   it('ends after a minute, and says whether that was the time or the connection', async () => {
     assert.equal(loadConfig({}).llm.timeoutMs, 60_000);
     const slow = await clientFor({ LLM_TIMEOUT_MS: '200' }, ['never']);
+    const start = Date.now();
     await assert.rejects(slow.ask(), (e) => e.code === 'too_slow' && !failedAtOnce(e, Date.now()));
+    assert.ok(Date.now() - start < 30_000, `${Date.now() - start} ms`);
     const gone = await clientFor({});
     gone.server.close();
     await assert.rejects(gone.ask(), (e) => e.code === 'no_connection' && failedAtOnce(e, Date.now()));

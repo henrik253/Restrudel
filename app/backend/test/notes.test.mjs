@@ -185,6 +185,10 @@ describe('what is said about a difference', () => {
     ]);
     assert.deepEqual(say('0 e4 0.25', '0 e4 0.0625'), ['voice 1, bar 1, step 1: e4 lasts 1 step instead of 4 steps']);
     assert.deepEqual(say('0.03125 e4', ''), ['voice 1, bar 1, step 1.5: e4 is missing']);
+    assert.deepEqual(say('0 c4, 1 d4', '1 d4, 2.5 c4'), [
+      'voice 1, bar 1, step 1: c4 is missing',
+      'voice 1, bar 3, step 9: c4 is too much',
+    ], 'more than a bar away it is another note');
   });
 
   it('is short when it happens to a whole voice', () => {
@@ -200,6 +204,10 @@ describe('what is said about a difference', () => {
     assert.deepEqual([melody.moved, melody.count], [4, 4], 'one step late, not three other notes');
     const chord = compareNotes(song('0 c4, 0 e4, 0 g4'), song('0 c4, 0 f4, 0 g4'), { bars: 1 });
     assert.deepEqual([chord.changed, chord.count], [1, 1]);
+    assert.deepEqual(say('0 c4, 0 e4', '0 f4, 0 d4'), [
+      'voice 1, bar 1, step 1: c4 became d4',
+      'voice 1, bar 1, step 1: e4 became f4',
+    ], 'the nearest ones belong together');
   });
 
   it('tells the model when a voice of many bars is played as one, and nothing else about this voice', async () => {
