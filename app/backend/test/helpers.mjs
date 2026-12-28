@@ -5,9 +5,12 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach } from 'node:test';
+import vm from 'node:vm';
 import WebSocket from 'ws';
 import { loadConfig } from '../src/config.mjs';
 import { parseWavHeader } from '../src/protocol.mjs';
+import { rebuilt } from '../src/sandbox/answer.mjs';
+import { engineBundle } from '../src/sandbox/bundle.mjs';
 
 /**
  * Locate a data_gen with installed node_modules. In a git worktree the
@@ -52,6 +55,23 @@ export function findPythonBin() {
     resolve(base, '..', '..', '..', '.venv', 'bin', 'python'),
   ].filter(Boolean);
   return candidates.find((p) => existsSync(p)) ?? 'python3';
+}
+
+let evaluate; // of guest.mjs. Taken once: the engine puts a function of its own under this name
+/**
+ * What `code` plays in its first `bars` bars, like readNotes in llm/validate.mjs. The same
+ * engine reads it, but without the sandbox around it: for hundreds of codes, and only for
+ * those that a test has written itself.
+ */
+export async function hear(code, bars) {
+  if (!evaluate) {
+    const context = vm.createContext({});
+    vm.runInContext(engineBundle(findDataGenDir()), context);
+    ({ evaluate } = context);
+  }
+  const played = rebuilt(JSON.parse(await evaluate(code, bars)));
+  if (!played.ok) throw new Error(`${played.error}\n${code}`);
+  return played;
 }
 
 export function testConfig(overrides = {}) {
