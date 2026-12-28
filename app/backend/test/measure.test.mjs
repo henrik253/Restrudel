@@ -216,6 +216,33 @@ describe('npm run stats', () => {
     assert.match(text, /Cost: \$0\.0065, an estimate .* Not in it: 1 runs whose cost is not known/);
   });
 
+  it('how the clean-ups have ended: what the last call did, and the check after it', () => {
+    let id = 0;
+    const [CONVERT, LLM, CHECK] = ['convert', 'llm', 'check'].map((step) => [step, {}]);
+    const failed = (step, error) => [step, { error }];
+    const stopped = (reason) => ['llm', { stop_reason: reason }];
+    const jobs = {
+      'the same': [CONVERT, CHECK, LLM, CHECK],
+      'the same, but the first call has failed': [CONVERT, CHECK, failed('llm', 'http_529'), LLM, CHECK],
+      corrected: [CONVERT, CHECK, LLM, failed('check', 'notes_changed'), LLM, CHECK],
+      'wrong twice': [CONVERT, CHECK, LLM, failed('check', 'not_valid'), LLM, failed('check', 'notes_changed')],
+      'no code in the answer': [CONVERT, CHECK, LLM, LLM],
+      'broken off': [CONVERT, CHECK, LLM, failed('check', 'notes_changed'), stopped('max_tokens')],
+      refused: [CONVERT, CHECK, stopped('refusal')],
+      'no connection': [CONVERT, CHECK, failed('llm', 'no_connection'), failed('llm', 'no_connection')],
+      // and these were none
+      cancelled: [CONVERT, CHECK, failed('llm', 'cancelled')],
+      'without an AI': [CONVERT, CHECK],
+      'written by the AI alone, or changed in words': [LLM, CHECK, CHECK],
+    };
+    const text = report(Object.entries(jobs).flatMap(([job, steps]) =>
+      steps.map(([step, more]) => row(step, 10, { id: ++id, job, revision: 1, ...more }))), 7);
+    assert.deepEqual(text.split('\n\n').find((t) => t.startsWith('clean-up')).split('\n').map((l) => l.split(/ {2,}/)), [
+      ['clean-up', 'times'],
+      ['same', '2'], ['repaired', '1'], ['notes_changed', '1'], ['not_valid', '1'], ['cut_off', '1'], ['refused', '1'], ['unavailable', '1'],
+    ]);
+  });
+
   it('with nothing in it', () => {
     assert.match(report([], 7), /Nothing was measured/);
   });

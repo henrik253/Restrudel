@@ -24,6 +24,9 @@ const MOST_TOKENS = 16_000;
 export const failedAtOnce = (e, startedAt) =>
   (e.status === 429 || e.status >= 500 || e.code === 'no_connection') && Date.now() - startedAt < 10_000;
 
+/** With these there never was a connection. Nobody has worked for it, so it has cost nothing. */
+const NEVER_THERE = new Set(['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+
 /** The second before asking again. It ends at once when the work is cancelled. */
 export const pause = (ms, signal) => sleep(ms, undefined, { signal }).catch(() => {
   throw Object.assign(new Error('cancelled'), { code: ERR.CANCELLED });
@@ -56,7 +59,10 @@ export function fakeAnswer(prompt, damaged = 0) {
 /** The same client with a stopwatch: one row of numbers per call (lib/measure.mjs). */
 export const measuredLlm = (llm, measure) => ({
   complete: (...args) => measure('llm', async (row) => {
-    const res = await llm.complete(...args);
+    const res = await llm.complete(...args).catch((e) => {
+      if (NEVER_THERE.has(e.cause?.cause?.code)) row.usd = 0;
+      throw e;
+    });
     row.model = res.ran ?? res.model;
     row.tokensIn = res.usage?.input_tokens;
     row.tokensOut = res.usage?.output_tokens;

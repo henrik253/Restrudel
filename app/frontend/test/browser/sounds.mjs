@@ -16,11 +16,12 @@ const { ok, steps } = JSON.parse(readFileSync(join(resolve(process.env.OUT_DIR ?
 const line = steps.findLast((step) => step.startsWith('run ')) ?? '';
 if (!ok || !line) throw new Error('The run "sounds" has not worked.');
 const kinds = JSON.parse(line.slice(line.indexOf(' -> ') + 4));
+delete kinds.input; // "bus" makes no sound of its own
 
 const { version } = JSON.parse(readFileSync(join(here, '../../node_modules/@strudel/repl/package.json'), 'utf8'));
 const list = {
-  about: `The sounds of the page, by kind, in small letters: what Strudel's editor (@strudel/repl ${version}) has loaded when it is there. Written by app/frontend/test/browser/sounds.mjs.`,
-  ...Object.fromEntries(Object.keys(kinds).sort().map((kind) => [kind, kinds[kind].map((name) => name.toLowerCase()).sort().join(' ')])),
+  about: `The sounds of the page, by kind: what Strudel's editor (@strudel/repl ${version}) has loaded when it is there. Written by app/frontend/test/browser/sounds.mjs.`,
+  ...Object.fromEntries(Object.keys(kinds).sort().map((kind) => [kind, kinds[kind].filter((name) => !name.startsWith('_')).sort().join(' ')])),
 };
 writeFileSync(join(here, '../../../backend/src/score/sounds.json'), `${JSON.stringify(list, null, 2)}\n`);
 console.log(Object.entries(kinds).map(([kind, names]) => `${kind}: ${names.length}`).join(', '));

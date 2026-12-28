@@ -5,8 +5,9 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { after, beforeEach, describe, it } from 'node:test';
 
-import { createLlmClient, failedAtOnce } from '../src/llm/client.mjs';
+import { createLlmClient, failedAtOnce, measuredLlm } from '../src/llm/client.mjs';
 import { loadConfig } from '../src/config.mjs';
+import { measurer } from '../src/lib/measure.mjs';
 import { closeAfterEach } from './helpers.mjs';
 
 // No test here may reach the real one, not even by a slip.
@@ -33,7 +34,9 @@ async function clientFor(settings, answer) {
   process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${server.address().port}`;
   const { llm } = loadConfig({ ANTHROPIC_API_KEY: 'test-key', ...settings });
   const client = createLlmClient({ llm });
-  return { asked, server, ask: (options) => client.complete('system', 'prompt', options) };
+  const rows = [];
+  const measured = measuredLlm(client, measurer((row) => rows.push(row)));
+  return { asked, server, rows, ask: (options) => measured.complete('system', 'prompt', options) };
 }
 
 describe('a question to the language model', () => {
@@ -85,5 +88,7 @@ describe('a question to the language model', () => {
     const gone = await clientFor({});
     gone.server.close();
     await assert.rejects(gone.ask(), (e) => e.code === 'no_connection' && failedAtOnce(e, Date.now()));
+    assert.deepEqual([slow, gone].map(({ rows: [{ error, usd }] }) => [error, usd]), [['too_slow', undefined], ['no_connection', 0]],
+      'nobody knows what the slow one has cost, and the other one has cost nothing');
   });
 });
