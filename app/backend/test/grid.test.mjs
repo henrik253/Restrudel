@@ -39,8 +39,7 @@ describe('the tempo', () => {
     for (const bpm of [92.5, 117.5, 131.4]) {
       const { events, said } = clip(SONGS.house, dice(1), { bpm, wobble: 0.003, seconds: 10 });
       const found = fitGrid(events, { said }).bpm;
-      near(found, bpm, 0.11);
-      assert.equal(Math.round(10 * found) / 10, found);
+      assert.equal(found, bpm);
     }
   });
 
@@ -129,6 +128,7 @@ describe('the beginning', () => {
       const first = ((events[0].onset - start) * bpm * steps) / 240;
       between(first, -0.5, steps / 4 - 0.5);
     }
+    assert.equal(stepOf({ bpm: 120, start: 1, steps: 16 }, 0.5), 0, 'nor when the song is said to begin later');
   });
 });
 

@@ -146,6 +146,13 @@ describe('how long a note lasts', { skip }, () => {
     const events = notes(every(4, 32, (step, i) => [step, 40 + i, 3.6]));
     assert.deepEqual(await lengths(events), Array(8).fill(4));
     assert.doesNotMatch(text(events), /[@~]|clip/);
+    // Two notes one after the other, then a pause, with the lengths that were heard.
+    const heard = [1.66, 1.75, 1.66, 1.93, 2.21, 1.66, 1.66, 2.3, 2.48, 1.93, 2.48, 1.84, 1.75, 1.75];
+    const pairs = heard.map((long, i) => [8 * (i >> 1) + 2 * (i % 2), i % 2 ? 61 : 57, long]);
+    assert.doesNotMatch(
+      text(notes([[-6, 61, 1.93], ...pairs].map(([step, ...note]) => [step + 8, ...note]))),
+      /stack|clip/,
+    );
   });
 
   it('is short for a whole voice of short notes, also when the gaps are as small as a mistake', async () => {
@@ -167,8 +174,8 @@ describe('how long a note lasts', { skip }, () => {
   });
 
   it('is the same for notes in the same rhythm, however roughly they were heard', async () => {
-    const random = dice(3);
-    const rough = notes(every(4, 64, (step, i) => [step, 40 + (i % 5), 2 + 0.8 * (random() - 0.5)]));
+    const random = dice(1);
+    const rough = notes(every(4, 64, (step, i) => [step, 40 + (i % 5), 2 + random() - 0.5]));
     assert.deepEqual(await lengths(rough), Array(16).fill(2));
     const different = notes(every(8, 72, (step, i) => [step, 40 + i, i % 2 ? 1 : 6]));
     assert.deepEqual(await lengths(different), [6, 1, 6, 1, 6, 1, 6, 1, 6], 'but not for those that really differ');
@@ -182,6 +189,13 @@ describe('how long a note lasts', { skip }, () => {
       ]),
     );
     assert.match(text(chord), /note\("\[a3,c4,e4\]\*2"\)\.clip\(\.75\)/);
+    const oneLetGo = notes(
+      [0, 8].flatMap((step) => [
+        [step, 57, 5],
+        [step, [60, 64], 8],
+      ]),
+    );
+    assert.match(text(oneLetGo), /note\("\[a3,c4,e4\] \[a3,c4,e4\]"\)\s+\.sound/, 'as long as most of them');
   });
 
   it('goes over the bar line when it was long there, and ends at it when it was not', async () => {
@@ -289,6 +303,8 @@ describe('notes that sound at the same time', { skip }, () => {
   });
 
   it('stay in one line when that costs only a few lengths', () => {
+    const oneIsHeld = notes(every(2, 32, (step, i) => [step, 60 + ((5 * i) % 12), i === 5 ? 4 : 2]));
+    assert.doesNotMatch(text(oneIsHeld), /stack/);
     const { events, bpm } = piano;
     assert.doesNotMatch(text(events, { bpm, start: 0, steps: 16 }), /stack/);
   });
@@ -360,9 +376,9 @@ describe('the sounds', () => {
   it('are all on the page, whatever was heard', () => {
     for (let number = 0; number < 128; number++) {
       assert.ok(pageHas(drumFor(number), BANK), `the drum ${number} is ${drumFor(number)}`);
-      assert.ok(pageHas(soundFor(number)), `the instrument ${number} is ${soundFor(number)}`);
+      assert.ok(soundFor(number) && pageHas(soundFor(number)), `the instrument ${number} is ${soundFor(number)}`);
     }
-    assert.ok(pageHas(soundFor(undefined)));
+    assert.ok(soundFor(undefined) && pageHas(soundFor(undefined)));
     const all = new Set(Array.from({ length: 96 }, (_, program) => soundFor(program)));
     assert.ok(all.size > 90, `${all.size} different ones`);
   });

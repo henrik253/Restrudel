@@ -163,7 +163,12 @@ test('a tempo that was typed stays, until another one is typed', async () => {
     assert.deepEqual(await rewrite({ bpmOverride: 117.54 }), typed);
     assert.deepEqual(await rewrite({}), typed);
     for (const nonsense of [39, 261, '90', null]) assert.deepEqual(await rewrite({ bpmOverride: nonsense }), typed, `${nonsense}`);
-    assert.equal((await rewrite({ bpmOverride: 90 }))[0], 90);
+    const slower = [90, 90, true, 'typed', 'setcpm(90/4)'];
+    assert.deepEqual(await rewrite({ bpmOverride: 90 }), slower);
+    revision += 1; // this one fails
+    tab.ws.send(JSON.stringify({ type: 'job.regenerate', jobId: good.jobId, codegen: 'llm', bpmOverride: 200 }));
+    await tab.inbox.next((m) => m.type === 'job.error' && m.revision === revision);
+    assert.deepEqual(await rewrite({}), slower, 'it was typed, also after a rewrite that failed');
     tab.close();
   } finally {
     await app.close();
