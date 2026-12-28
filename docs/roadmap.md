@@ -1144,6 +1144,63 @@ Work packages, in dependency order:
         correction helps, `npm run stats` says after the deploy.
   - [ ] Not judged: what a filter or an envelope does to the volume. A bass behind a very low
         filter counts as heard.
+- [x] **A25 — Our own program writes the code** (architecture step 6, built 2026-12-28,
+      branch `own-writer`; active on the server after the next deploy):
+  - [x] **The notes say how fast a song is, and where it begins** (`app/backend/src/score/grid.mjs`).
+        The GPU worker can only name a few tempos (117.2 or 125, and nothing between),
+        sometimes it counts every second or third beat, and a visitor cuts a part anywhere. So
+        three of ten notes stood on a wrong step before the AI was even asked. Now the tempo
+        that was said is only where a search begins: the tempo and the beginning that bring all
+        notes closest to a step win. A tempo that a visitor types in stays as it is.
+  - [x] A bar has 16 steps, 12 for a shuffle, and 32 or 24 when a slow song has quick runs:
+        5 of 100 clips of real songs need those.
+  - [x] **Every note is as long as it was heard** (`src/codegen/write.mjs`). Until now each
+        lasted until the next one of its instrument. Short notes get a `.clip(.5)`, held ones go
+        on over the bar line, and a chord under a tune has a line of its own. The shortest text
+        for it is found by the page's writer, the one that has written the library
+        (`app/frontend/src/sketch/write.js`), so both look alike.
+  - [x] **The recording and the code stand together on the page.** The result says in which
+        second of the part its code begins (`offsetSec`). Whoever changes from one to the other
+        stays at the same place in the music, and the light in the text follows both.
+  - [x] **The comparison of A24 knows the new form:** a lost `.clip` is a difference now,
+        because it changes how long the notes are. Every sign of our own text was taken out
+        once, and each time it is noticed.
+  - [x] **The borrowed converter is gone**, and with it Python on the server and a MIDI file
+        for every conversion. An update needs nothing by hand. The set-up script has the
+        examples converted again; until then visitors get the answers from before.
+  - [x] **To look at it:** `npm run stats` counts how often the notes knew the tempo better:
+        `as_said`, `corrected`, `another_beat`, `typed`.
+  - [x] Proof, with notes that tremble as a model hears them, the borrowed converter against
+        our own program:
+
+        | how much is right | before | now |
+        | --- | --- | --- |
+        | notes that begin at the right time, 318 clips of 106 real songs | 60.9 % | 99.0 % |
+        | … in the worst tenth of them | 6.4 % | 90.3 % |
+        | notes that also end there | 18.6 % | 94.3 % |
+        | letters of a code, on average | 440 | 368 |
+        | the same for 300 songs of the generator: begin | 69.3 % | 98.2 % |
+        | … in the worst tenth of them | 20.9 % | 82.9 % |
+        | … also end there | 11.0 % | 96.0 % |
+        | … letters | 418 | 231 |
+
+        The real songs are the ones that no model was trained on. The last four lines are
+        `node test/whole_way.mjs 300`, and `node test/right_place.mjs` measures the beat alone,
+        for eight kinds of music: 43 to 74 % of the notes stood in the right place before, 95
+        to 100 % do now, and no kind has become worse. 64 rules were taken out on purpose, one
+        at a time, and a test fails for each.
+  - [ ] **A visitor does not get the code sooner.** The writing itself is much quicker, but the
+        check that plays the code takes most of the time, before as now: 1.2 s for a normal clip
+        (1.4 s before) and 4.4 s for the longest (4.1 s before), without the AI.
+  - [ ] **Not guessed: which beat is the first of a bar.** It was right in 56 of 100 clips of real
+        songs, and nine of ten were asked for. So a code can begin with the second beat of a bar.
+        What stands together in the song stands together in the code all the same.
+  - [ ] Still wrong: rhythms that have no place on such steps. 23 of the 300 songs of the generator
+        have fewer than nine of ten notes in the right place: 18 of them have notes on neither
+        sixteenths nor thirds, for example five in a beat, and 3 have both at the same time. And
+        a waltz has bars of four beats. A clip that is no whole number of bars has a pause at
+        the end of its loop, as before.
+  - [ ] Not tried here: the real model, and what it sounds like to somebody.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while

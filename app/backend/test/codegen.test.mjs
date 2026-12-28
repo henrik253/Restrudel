@@ -2,24 +2,18 @@
 //
 // The load-bearing property: polish must NEVER cost the user their result. If
 // the LLM is down, returns junk, or returns code that will not evaluate, the
-// deterministic tool output has to come back instead — labelled honestly.
+// code of our own program has to come back instead — labelled honestly.
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { CODEGEN_MODES, generateCode, normalizeMode } from '../src/codegen/index.mjs';
 import { buildPolishPrompt, polishCode } from '../src/codegen/polish.mjs';
-import { findDataGenDir, findM2SDir, findPythonBin, testConfig } from './helpers.mjs';
+import { findDataGenDir, testConfig } from './helpers.mjs';
 
-const m2sDir = findM2SDir();
 const dataGenDir = findDataGenDir();
-const needsTool = !m2sDir ? 'MIDI-To-Strudel submodule not initialized' : false;
 const needsEngine = !dataGenDir ? 'data_gen node_modules not installed' : false;
 
-const config = testConfig({
-  ...(dataGenDir ? { dataGenDir } : {}),
-  pythonBin: findPythonBin(),
-  m2s: { ...(m2sDir ? { dir: m2sDir } : {}) },
-});
+const config = testConfig(dataGenDir ? { dataGenDir } : {});
 
 const events = (() => {
   const out = [];
@@ -73,48 +67,48 @@ describe('polish prompt', () => {
 });
 
 describe('polish never costs the user their result', { skip: needsEngine }, () => {
-  const toolCode = 'setcpm(120/4)\n\n$: note(`<c2 e2 g2 c3>`)\n  .sound("piano")';
+  const before = 'setcpm(120/4)\n\n$: note(`<c2 e2 g2 c3>`)\n  .sound("piano")';
 
-  it('keeps tool output when the LLM fails', async () => {
+  it('keeps the code from before when the LLM fails', async () => {
     const res = await polishCode({
-      code: toolCode, voices: [], events, config, llm: stubLlm(new Error('network down')),
+      code: before, voices: [], events, config, llm: stubLlm(new Error('network down')),
     });
     assert.equal(res.polished, false);
-    assert.equal(res.code, toolCode);
+    assert.equal(res.code, before);
     assert.match(res.reason, /LLM unavailable/);
   });
 
-  it('keeps tool output when the model returns no code', async () => {
+  it('keeps the code from before when the model returns no code', async () => {
     const res = await polishCode({
-      code: toolCode, voices: [], events, config, llm: stubLlm(''),
+      code: before, voices: [], events, config, llm: stubLlm(''),
     });
     assert.equal(res.polished, false);
-    assert.equal(res.code, toolCode);
+    assert.equal(res.code, before);
   });
 
-  it('keeps tool output when the polished code does not evaluate', async () => {
+  it('keeps the code from before when the polished code does not evaluate', async () => {
     const res = await polishCode({
-      code: toolCode, voices: [], events, config,
+      code: before, voices: [], events, config,
       llm: stubLlm('```js\nthis is (not( valid strudel\n```'),
     });
     assert.equal(res.polished, false);
-    assert.equal(res.code, toolCode);
+    assert.equal(res.code, before);
     assert.match(res.reason, /did not evaluate/);
   });
 
-  it('keeps tool output when the polished code plays nothing', async () => {
+  it('keeps the code from before when the polished code plays nothing', async () => {
     const res = await polishCode({
-      code: toolCode, voices: [], events, config, llm: stubLlm('```js\nsetcpm(120/4)\n```'),
+      code: before, voices: [], events, config, llm: stubLlm('```js\nsetcpm(120/4)\n```'),
     });
     assert.equal(res.polished, false);
-    assert.equal(res.code, toolCode);
+    assert.equal(res.code, before);
     assert.match(res.reason, /plays nothing/);
   });
 
   it('accepts polished code that plays the same', async () => {
     const good = 'setcpm(30)\n\n$: note("[c2 e2 g2 c3]").slow(4).s("sawtooth").lpf(600)';
     const res = await polishCode({
-      code: toolCode, voices: [], events, config, llm: stubLlm('```js\n' + good + '\n```'),
+      code: before, voices: [], events, config, llm: stubLlm('```js\n' + good + '\n```'),
     });
     assert.equal(res.polished, true);
     assert.equal(res.code, good);
@@ -126,7 +120,7 @@ describe('polish never costs the user their result', { skip: needsEngine }, () =
     ac.abort();
     await assert.rejects(
       () => polishCode({
-        code: toolCode, voices: [], events, config, signal: ac.signal,
+        code: before, voices: [], events, config, signal: ac.signal,
         llm: { async complete() { throw Object.assign(new Error('cancelled'), { code: 'cancelled' }); } },
       }),
       (err) => err.code === 'cancelled',
@@ -134,18 +128,52 @@ describe('polish never costs the user their result', { skip: needsEngine }, () =
   });
 });
 
-describe('generateCode end to end', { skip: needsTool || needsEngine }, () => {
-  it('m2s mode returns deterministic tool output, no LLM involved', async () => {
+describe('generateCode end to end', { skip: needsEngine }, () => {
+  it('m2s mode returns what our own program writes, no LLM involved', async () => {
     const res = await generateCode({
       mode: 'm2s', events, tempoBpm: 120, config,
       llm: stubLlm(new Error('must not be called')),
     });
     assert.equal(res.mode, 'm2s');
     assert.equal(res.meta.polished, false);
-    assert.match(res.code, /setcpm\(120\/4\)/);
-    assert.match(res.code, /^\$: s\(`<\n *\[bd hh bd hh .*\n *\.bank\("RolandTR909"\)$/m, 'drums are drums without an AI, too');
+    assert.equal(res.code, [
+      'setcpm(120/4)', '',
+      '$: stack(', '  s("bd*4"),', '  s("[~ hh]*4")', ').bank("RolandTR909")', '',
+      '$: note("a1 bb1 b1 c2")', '  .sound("gm_synth_bass_1")',
+    ].join('\n'), 'drums are drums without an AI, too');
+    assert.equal(res.code, res.rawCode);
     assert.equal(res.meta.validated, true);
     assert.equal(res.meta.cleanUp, undefined);
+    assert.deepEqual([res.tempoBpm, res.offsetSec, res.stepsPerBar], [120, 0, 16]);
+    const { codegen, bars, voiceCount, drumVoices, drumBank } = res.meta;
+    assert.deepEqual({ codegen, bars, voiceCount, drumVoices, drumBank }, { codegen: 'own', bars: 2, voiceCount: 2, drumVoices: 1, drumBank: 'RolandTR909' });
+  });
+
+  it('every way writes at the speed of the notes, and says where the song begins and what was said about it', async () => {
+    // The song is a little slower than it was said, and was cut 0.1 s before a beat.
+    const late = events.map((e) => ({ ...e, onset: e.onset * (120 / 117.5) + 0.1 }));
+    const asked = [];
+    const llm = { complete: async (system, prompt) => { asked.push(prompt); return stubLlm('no code').complete(); } };
+    for (const mode of ['m2s', 'm2s+polish', 'llm']) {
+      const res = await generateCode({ mode, events: late, tempoBpm: 120.3, config, llm }).catch((e) => e);
+      if (mode === 'llm') assert.match(asked.at(-1), /Tempo: 117\.5 bpm; 2 bar\(s\) of 4\/4, 16 steps per bar\.[^]*bar 1: bd ~ hh ~ bd ~ hh ~/);
+      else {
+        assert.match(res.code, /^setcpm\(117\.5\/4\)\n/, mode);
+        assert.equal(res.tempoBpm, 117.5);
+        assert.ok(Math.abs(res.offsetSec - 0.1) < 0.005, `${res.offsetSec}`);
+        assert.deepEqual({ ...res.meta.tempo, clear: res.meta.tempo.clear > 0.9 }, { said: 120.3, fixed: false, heard: 'corrected', clear: true });
+      }
+    }
+  });
+
+  it('but not at another speed than the one that the visitor has typed', async () => {
+    const res = await generateCode({ mode: 'm2s', events, tempoBpm: 90, tempoFixed: true, config, llm: stubLlm('') });
+    assert.match(res.code, /^setcpm\(90\/4\)\n/);
+    assert.deepEqual([res.tempoBpm, res.meta.tempo.heard, res.meta.tempo.fixed], [90, 'typed', true]);
+  });
+
+  it('there is nothing to write without notes', async () => {
+    await assert.rejects(generateCode({ mode: 'm2s', events: [], tempoBpm: 120, config, llm: stubLlm('') }), { code: 'codegen_failed' });
   });
 
   it('m2s+polish reports the real mode when polish falls back', async () => {
@@ -153,7 +181,7 @@ describe('generateCode end to end', { skip: needsTool || needsEngine }, () => {
       mode: 'm2s+polish', events, tempoBpm: 120, config,
       llm: stubLlm(new Error('LLM down')),
     });
-    // Asked for polish, got the tool output — the label must say so.
+    // Asked for polish, got the code from before it — the label must say so.
     assert.equal(res.mode, 'm2s');
     assert.equal(res.meta.requestedMode, 'm2s+polish');
     assert.equal(res.meta.polished, false);

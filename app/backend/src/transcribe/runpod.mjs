@@ -330,7 +330,8 @@ export function createRunpodTranscriber(config) {
 
         return {
           events: normalizeWorkerEvents(output.events),
-          tempoBpm: Number.isFinite(output.tempo_bpm) ? Math.round(output.tempo_bpm) : null,
+          // Not rounded: score/grid.mjs begins its search here.
+          tempoBpm: Number.isFinite(output.tempo_bpm) ? output.tempo_bpm : null,
           meta: {
             adapter: 'runpod',
             jobId,

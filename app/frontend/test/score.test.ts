@@ -5,8 +5,9 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 
+import { writeSong } from '../../backend/src/codegen/write.mjs';
 import type { NoteEvent } from '../src/protocol.ts';
-import { drawn, drumOf, pitchOf, played, written, type Score } from '../src/sketch/score.ts';
+import { beatOf, drawn, drumOf, pitchOf, played, secondOf, written, type Score } from '../src/sketch/score.ts';
 import { strudel } from './strudel.ts';
 
 interface Result { code: string; tempoBpm: number; events: NoteEvent[] }
@@ -100,6 +101,35 @@ describe('drawn: the picture', () => {
     assert.equal(drawn([tone(2.1, 60)], 120).bars, 2);
     assert.equal(drawn([], 120).bars, 1);
   });
+
+  it('stands on the grid of the code, which has its own beginning and its own steps', () => {
+    const at = (events: NoteEvent[], grid: Parameters<typeof drawn>[2]) => drawn(events, 120, grid).notes.map((n) => n[0]);
+    // The part begins 0.1 s before the code. Three notes in the first beat, and one in the second bar.
+    const thirds = [0, 1 / 6, 2 / 6, 2].map((t, i) => tone(0.1 + t, 60 + i));
+    assert.deepEqual(at(thirds, { offsetSec: 0.1, stepsPerBar: 12 }), [0, 33, 67, 400]);
+    assert.equal(drawn(thirds, 120, { offsetSec: 0.1, stepsPerBar: 12 }).bars, 2);
+    assert.deepEqual(at(thirds, {}), [25, 50, 75, 425], 'an answer from before: sixteenths, from the beginning of the part');
+    // Or it begins between two beats: then the code has begun before it. Nothing stands before the code.
+    assert.deepEqual(at([tone(0, 60), tone(0.4, 62)], { offsetSec: -0.1 }), [25, 100]);
+    assert.deepEqual(at([tone(0, 60), tone(0.6, 62)], { offsetSec: 0.1 }), [0, 100]);
+  });
+});
+
+describe('the same place in the recording and in the code', () => {
+  const eight = { drawn: { bpm: 120 }, heard: { bars: 4, beat: 4, bpm: 120 } }; // seconds
+  const late = { ...eight, start: 0.5 };
+
+  it('is counted from where the code begins', () => {
+    assert.deepEqual([0, 0.5, 2.5].map((second) => beatOf(late, second)), [-1, 0, 4]);
+    assert.deepEqual([0, 4].map((beat) => secondOf(late, beat)), [0.5, 2.5]);
+    assert.deepEqual([0, 2].map((second) => beatOf({ ...eight, start: -0.25 }, second)), [0.5, 4.5]);
+    assert.deepEqual([beatOf(eight, 2), secondOf(eight, 4)], [4, 2], 'an answer from before begins with the part');
+  });
+
+  it('is always one that the part has', () => {
+    assert.equal(secondOf(late, 16), 0.5, 'the code is longer than the rest of the part, so that has begun again');
+    assert.equal(secondOf({ ...eight, start: -0.25 }, 0), 0);
+  });
 });
 
 describe('written: the code', () => {
@@ -116,6 +146,25 @@ describe('written: the code', () => {
         assert.ok(p === n[2] || drumOf(p) === n[2], `${id}: ${n[2]} points to ${word}`);
       }
     }
+  });
+
+  it('finds every note in the text of our own program too, however it was written', async () => {
+    for (const [id, { events, tempoBpm }] of Object.entries(RESULTS)) {
+      const { code, bars } = writeSong(events, { bpm: tempoBpm, start: 0, steps: 16 });
+      const s = (await read(code))!;
+      assert.equal(s.bars, bars, id);
+      assert.equal(s.notes.length, events.length, `${id}: every note is there once`);
+      for (const n of s.notes) {
+        const [word, ...more] = wordsOf(s, n);
+        assert.equal(more.length, 0);
+        assert.ok(pitchOf(word) === n[2] || /^[a-z]{2,3}$/.test(word), `${id}: ${n[2]} points to ${word}`);
+      }
+    }
+    // Four times the same, a bar that comes again, a chord with a rhythm of its own, and a note over the bar line.
+    const s = (await read('$: s("<bd*4!3 ~>")\n$: note("<[a3,c4]>").struct("x ~ x x")\n$: note("<[e4@3 g4@5]@2 c5!2>").clip(.5)'))!;
+    const where = (pitch: number) => new Set(s.notes.filter((n) => n[2] === pitch).flatMap((n) => wordsOf(s, n)));
+    assert.deepEqual([-1, 57, 60, 64, 67, 72].map((p) => [...where(p)]), [['bd'], ['a3'], ['c4'], ['e4'], ['g4'], ['c5']]);
+    assert.deepEqual([s.bars, s.notes.filter((n) => n[2] === -1).length, s.notes.find((n) => n[2] === 67)![1]], [4, 12, 250]);
   });
 
   it('knows the tempo and the length of a round', async () => {

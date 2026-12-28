@@ -41,15 +41,18 @@ export function fromToneMidi(midi) {
   return { events, tempoBpm: tempoBpm ? Math.round(tempoBpm) : null };
 }
 
+/** No clip is as long as this (seconds). What a broken transcriber says beyond it would become thousands of bars. */
+const LATEST = 60;
+
 /** Drop malformed events; clamp fields into range. */
 export function sanitizeEvents(events) {
   return (events ?? [])
-    .filter((e) => Number.isFinite(e.onset) && Number.isFinite(e.pitch) && e.onset >= 0)
+    .filter((e) => Number.isFinite(e.onset) && Number.isFinite(e.pitch) && e.onset >= 0 && e.onset < LATEST)
     .map((e) => {
       const out = {
         onset: e.onset,
-        duration: Number.isFinite(e.duration) && e.duration > 0 ? e.duration : 0.1,
-        pitch: Math.round(e.pitch),
+        duration: Number.isFinite(e.duration) && e.duration > 0 ? Math.min(e.duration, LATEST - e.onset) : 0.1,
+        pitch: Math.max(0, Math.min(127, Math.round(e.pitch))),
         velocity: Math.max(1, Math.min(127, Math.round(e.velocity ?? 96))),
         channel: e.channel === 'drums' ? 'drums' : 'pitched',
       };

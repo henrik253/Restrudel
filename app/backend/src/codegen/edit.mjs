@@ -27,11 +27,13 @@ Strudel essentials:
 - "$:" starts a voice; stack(a, b, ...) layers voices; setcpm(bpm/4) is the tempo.
 - One cycle = one bar. A mini-notation string is ONE cycle, no matter how many
   steps are in it, so a step more or less changes the speed of all the others.
-  "~" and "-" are rests, "bd*2" repeats, "[a b]" subdivides, "<[bar1] [bar2]>"
-  plays one bar per cycle.
+  "~" and "-" are rests, "bd*2" repeats, "c4@3" lasts three steps, "[a b]"
+  subdivides, "<[bar1] [bar2]>" plays one bar per cycle. In there "[bar1]!2" is
+  the same bar twice, and "[...]@2" one text for two bars.
 - Pitched voices: note("c2 eb2").s("sawtooth"). Drums: s("bd sd hh cp").bank("RolandTR909").
 - Sound: .lpf(hz) is darker or brighter, .gain(0..1) softer or louder, .attack()
   and .release() the shape, .room() and .delay() the space around it.
+- .clip(.5) makes every note half as long, .struct("x ~ x x") says when chords play.
 
 Rules:
 - Do what the wish says and nothing else.
@@ -74,13 +76,13 @@ function linesOf(code, { from, to }) {
   };
 }
 
-export function buildChangePrompt({ code, wish, marked, events, tempoBpm }) {
-  const { grids, nBars } = toStepGrid(events, tempoBpm);
+export function buildChangePrompt({ code, wish, marked, events, grid }) {
+  const { grids, nBars } = toStepGrid(events, grid);
   const numbered = code.split('\n').map((line, i) => `${i + 1}| ${line}`).join('\n');
   const parts = [
     `The code that is playing:\n<code>\n${numbered}\n</code>`,
     'For background, what was heard in the recording that the code began with. '
-      + `The code may differ from it on purpose:\n<heard>\n${describeGrids(grids, nBars, tempoBpm)}\n</heard>`,
+      + `The code may differ from it on purpose:\n<heard>\n${describeGrids(grids, nBars, grid)}\n</heard>`,
   ];
   if (marked) {
     parts.push(`The wish is about this piece of the code:\n<marked>\n${code.slice(marked.from, marked.to)}\n</marked>\n`
@@ -177,6 +179,7 @@ const alike = (a, b) => a.ok === b.ok && a.error?.replace(/\d+/g, '#') === b.err
  * @param {object} what
  * @param {string} what.code what stands on the sheet now
  * @param {string} what.wish what is to be different, in the visitor's words
+ * @param {{bpm: number, start: number, steps: number}} what.grid on which the first code was written
  * @param {{from: number, to: number} | null} what.marked a piece of `code`, as
  *   places in the text. Only the lines it touches may change
  * @returns {Promise<{code: string, attempts: number, llm: {model, source}, change: {wish: string, notes?: string}}>}
@@ -192,13 +195,13 @@ export async function changeCode(what) {
   }
 }
 
-async function change({ code, wish, marked, events, tempoBpm, config, llm, signal, onProgress, measure }, over) {
+async function change({ code, wish, marked, events, grid, config, llm, signal, onProgress, measure }, over) {
   const free = marked ? linesOf(code, marked) : { from: 1, to: code.split('\n').length };
-  const question = buildChangePrompt({ code, wish, marked, events, tempoBpm });
+  const question = buildChangePrompt({ code, wish, marked, events, grid });
   const timeoutMs = Math.min(config.changeCheckTimeoutMs, config.validateTimeoutMs);
   // Nobody knows how long the visitor's own song is. Two rounds of the recording are heard,
   // or a little more of a very short one.
-  const { nBars } = toStepGrid(events, tempoBpm);
+  const { nBars } = toStepGrid(events, grid);
   const bars = Math.max(4, twoRounds(nBars));
 
   async function check(text, until = signal) {

@@ -1,6 +1,6 @@
 // subprocess.mjs — shared child-process runner: stdin input, timeout kill,
 // abort-signal kill, stderr tail in errors. Used by ffmpeg, the local
-// transcriber, MIDI-To-Strudel, the LLM CLI fallback, and the sandbox.
+// transcriber, the LLM CLI fallback, and the sandbox.
 import { spawn } from 'node:child_process';
 
 /** Our environment without the API keys: no helper program needs them. */

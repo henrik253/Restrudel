@@ -397,6 +397,18 @@ test('written once more from the notes: in another way it is the same piece, on 
   assert.notEqual(p.state.piece, piece);
   assert.equal(p.state.piece?.drawn.bpm, 144);
   assert.deepEqual(p.state.piece?.part, PART, 'it is still the same part of the song');
+
+  // The version from before began with the part, this one a quarter of a second later: as it is after a deploy.
+  assert.equal(p.state.piece?.start, 0);
+  let later = p.state.piece;
+  for (const revision of [4, 5]) {
+    p.page.rewrite({ way: 'm2s' });
+    await p.take(revision);
+    await p.answer({ code: `version ${revision}`, tempoBpm: 144, offsetSec: 0.25 }, revision);
+    if (revision === 4) later = p.state.piece;
+  }
+  assert.equal(later?.start, 0.25);
+  assert.equal(p.state.piece, later, 'and now it stays the same piece');
 });
 
 test('what one may choose before the first version goes to the server, and nothing has to be chosen', async () => {

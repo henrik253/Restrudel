@@ -30,10 +30,10 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 }
 
 # ---------------------------------------------------------------- packages ---
-say "system packages (ffmpeg, python, build tools)"
+say "system packages (ffmpeg and what the next steps need)"
 apt-get update -q
-apt-get install -y -q curl git ffmpeg python3-venv python3-pip debian-keyring \
-  debian-archive-keyring apt-transport-https ca-certificates
+apt-get install -y -q curl git ffmpeg debian-keyring debian-archive-keyring \
+  apt-transport-https ca-certificates
 
 if ! command -v node >/dev/null || [[ "$(node -v | cut -c2-3)" -lt $NODE_MAJOR ]]; then
   say "Node.js $NODE_MAJOR (NodeSource)"
@@ -55,19 +55,9 @@ say "app dependencies (as $RUN_USER)"
 sudo -u "$RUN_USER" bash -euo pipefail <<APP
 cd "$APP_DIR"
 
-# Submodule (no-op when the tree came via rsync with the files already present)
-if [[ -d .git ]] && [[ ! -f vendor/MIDI-To-Strudel/Midi-to-Strudel.py ]]; then
-  git submodule update --init vendor/MIDI-To-Strudel
-fi
-
 ( cd app/backend  && npm ci --omit=dev )
 ( cd data_gen     && npm ci )                       # Strudel engine for validation
 ( cd app/frontend && npm ci && npm run build )      # static files for Caddy
-
-# Python for MIDI-To-Strudel (its only dep is mido). The backend finds this
-# via PYTHON_BIN, or the default APP_DIR/.venv/bin/python.
-if [[ ! -x .venv/bin/python ]]; then python3 -m venv .venv; fi
-.venv/bin/pip install -q --upgrade pip mido
 APP
 
 # --------------------------------------------------------------------- .env ---

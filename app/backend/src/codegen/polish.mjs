@@ -27,21 +27,25 @@ how it reads and how it sounds.
 ABSOLUTE RULES. A program compares both codes note for note, and throws yours away if they
 do not play the same:
 - Every note keeps its pitch, its time and its length. Every drum stays the same drum.
-- No note, bar or voice is added or left out. A rest "-" stays a rest.
+- No note, bar or voice is added or left out. A rest ("~" or "-") stays a rest.
 - setcpm(...) stays exactly as it is.
 - One mini-notation string is ONE cycle, and one cycle is one bar. "<[bar 1] [bar 2]>" plays
   one bar after the other: keep it, or write "[bar 1] [bar 2]" with .slow(number of bars).
+- In "<...>", "[bar]!2" is the same bar twice, and "[...]@2" one text for two bars, for a note
+  that sounds over the bar line. "c4@3" is a note of three steps. "a4 [~ b4]" divides a step.
+- .clip(.5) halves the length of every note, .struct("x ~ x") says when the chords play: they
+  belong to the notes, so they stay.
 - Every voice keeps its number of bars, with the empty ones at its end.
 - Only sounds that Strudel has. A name that does not exist is silent.
 
 WHAT TO DO:
 - Give pitched voices a fitting sound: .s("sawtooth")/.s("square")/.s("supersaw")
   with .lpf(...), .release(...), optionally .room()/.delay(). Replace the
-  tool's guessed .sound("...") when a synth fits the material better.
+  guessed .sound("...") when a synth fits the material better.
 - Drums are written as s("...").bank("..."). Keep the names of the drums. You may choose
   another bank if the user asks for it.
-- Wrap the voices in stack(...) only if they are not already using $:.
-  Either form is fine — do not restructure for its own sake.
+- "$:" begins a voice, and stack(a, b) holds the lines of one. Either form is fine — do not
+  restructure for its own sake.
 - Improve readability: sensible line breaks and indentation.
 - Output ONLY one JavaScript code block. No explanation.`;
 
@@ -90,13 +94,14 @@ const ENDINGS = {
  * @param {object} what
  * @param {string} what.code the code from before, good enough to be heard as it is
  * @param {number} what.bars how many bars it has
+ * @param {number} [what.steps] how many steps the bars have, to say where something is wrong
  * @param {object} [what.played] what it plays in two rounds (readNotes). Without it, it is read here
  * @returns {Promise<{code: string, polished: boolean, ending: string, note?: string, reason?: string, llm?: object}>}
  *   `ending` is one word (ENDINGS). When the clean-up was for nothing, `note` says so to the
  *   visitor, and `reason` to the log
  */
 export async function polishCode({
-  code, voices = [], bars = 4, played, userPrompt, config, llm, signal, onProgress, measure,
+  code, voices = [], bars = 4, steps = 16, played, userPrompt, config, llm, signal, onProgress, measure,
 }) {
   const system = SYSTEM + corpusPriors(config.repoRoot);
   const question = buildPolishPrompt({ code, voices, userPrompt });
@@ -136,7 +141,7 @@ export async function polishCode({
       // much to do, and has had time since then.
       before ??= await readNotes(code, { ...check, bars: twoRounds(bars) });
       if (!before.ok) return without('not_valid', `the code before the clean-up could not be read: ${before.error}`);
-      const after = await checkAgainst(before, polished, { ...check, bars });
+      const after = await checkAgainst(before, polished, { ...check, bars, steps });
       if (after.ok && after.difference.same) {
         return { code: polished, polished: true, ending: corrected ? 'repaired' : 'same', llm: model };
       }
@@ -146,7 +151,7 @@ export async function polishCode({
         bad = without('notes_changed', after.events ? `the clean-up changed ${found.what}` : 'polished code plays nothing', found);
       }
       prompt = buildRepairPrompt(question, polished, after.ok
-        ? `It does not play the same (voices, bars and steps are counted from 1, a bar has 16 steps):\n${listed(after.difference.lines)}`
+        ? `It does not play the same (voices, bars and steps are counted from 1, a bar has ${steps} steps):\n${listed(after.difference.lines)}`
         : `It does not run: ${after.error}`);
       corrected = true;
       if (call < CALLS) onProgress?.('correcting the clean-up …');

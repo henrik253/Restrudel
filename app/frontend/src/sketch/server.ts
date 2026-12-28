@@ -254,13 +254,13 @@ export class Server implements Converter {
   /**
    * One object for one conversion. When its code is changed or written again the
    * notes stay what they are, and so do the picture and the music. Only another
-   * tempo puts them on another grid.
+   * tempo, or another beginning, puts them on another grid.
    */
   private pieceOf(result: JobResultMsg | null) {
     if (!result) return (this.piece = null);
-    const { jobId, events, tempoBpm, madeAt } = result;
+    const { jobId, events, tempoBpm, offsetSec = 0, madeAt } = result;
     const id = `${jobId}/${tempoBpm}`;
-    if (this.piece?.id === id) return this.piece;
+    if (this.piece?.id === id && Math.abs((this.piece.start ?? 0) - offsetSec) < 0.01) return this.piece;
     if (madeAt === undefined) this.refused = null; // there is money again
     const end = Math.max(1, ...events.map((e) => e.onset + e.duration));
     const part = this.conversion.partOf(jobId) ?? { start: 0, end };
@@ -268,7 +268,8 @@ export class Server implements Converter {
       id,
       job: jobId,
       part,
-      drawn: drawn(events, tempoBpm),
+      start: offsetSec,
+      drawn: drawn(events, tempoBpm, result),
       heard: played(events, part.end - part.start, tempoBpm),
       written: null,
       ready: madeAt !== undefined,

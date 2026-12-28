@@ -15,9 +15,9 @@ export interface NoteEvent {
 }
 
 /**
- * How note events become Strudel code:
- *   m2s+polish — MIDI-To-Strudel, then an LLM readability/style pass (default)
- *   m2s        — the tool alone: deterministic, no LLM
+ * How note events become Strudel code. The names are older than the program that writes it now:
+ *   m2s+polish — our own program, then an LLM readability/style pass (default)
+ *   m2s        — our own program alone: deterministic, no LLM
  *   llm        — step-grid description straight to the LLM
  */
 export type CodegenMode = 'm2s+polish' | 'm2s' | 'llm';
@@ -96,16 +96,22 @@ export interface JobResultMsg {
   jobId: string;
   revision: number;
   code: string;
-  /** Pre-polish tool output (absent for the pure-LLM path) — debug analytics. */
+  /** The code from before the polish (absent for the pure-LLM path) — debug analytics. */
   rawCode?: string;
   /** The mode that ACTUALLY ran — differs from the request when polish fell back. */
   codegen: CodegenMode;
+  /** The tempo of the code. The notes have a say in it, so it is not always the one that the transcriber heard. */
   tempoBpm: number;
+  /** The second of the part in which the code begins. Before 0 when the part begins between two beats. Not there: 0. */
+  offsetSec?: number;
+  /** How many steps a bar of the code has: 12, 16, 24 or 32. Not there: 16. */
+  stepsPerBar?: number;
   events: NoteEvent[];
   describeText?: string;
   attempts?: number;
   llm?: { model: string; source: 'sdk' | 'cli' | 'fake' | 'stub' };
   meta?: {
+    /** Who wrote the code from the notes: "own" program, "llm", or in answers from before 2027 "m2s". */
     codegen?: string;
     requestedMode?: CodegenMode;
     polished?: boolean;
@@ -116,6 +122,8 @@ export interface JobResultMsg {
     voiceCount?: number;
     drumVoices?: number;
     validated?: boolean;
+    /** What the transcriber or the visitor has `said` about the tempo, and what the notes made of it, in one word. */
+    tempo?: { said: number; fixed: boolean; heard: string; clear: number };
   };
   /** Which transcriber/checkpoint actually processed the snippet. */
   transcriber?: {

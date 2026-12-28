@@ -151,6 +151,7 @@ export function ResultView({
                 type="number"
                 min={40}
                 max={260}
+                step="any"
                 value={bpm}
                 onChange={(e) => setBpm(Number(e.target.value))}
                 disabled={busy}

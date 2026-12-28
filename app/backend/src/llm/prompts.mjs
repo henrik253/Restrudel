@@ -10,7 +10,7 @@ const SYSTEM_BASE = `You convert transcribed MIDI (as a step grid) into Strudel 
 Strudel essentials:
 - stack(a, b, ...) layers voices; one cycle = one bar by default.
 - Mini-notation: note("c2 eb2 g1 ~") for pitched, s("bd ~ hh cp") for drums;
-  "~" is a rest. 16 tokens = 16th-note grid. Prefer coarser grids when steps
+  "~" is a rest. One token per step of the grid. Prefer coarser grids when steps
   are empty: "bd*2" repeats, "[hh hh]" subdivides, "<a b>" alternates per cycle.
 - Pitched synth voices: .s("sawtooth") with .lpf(800) is the idiomatic
   electronic sound; add .release(.1) for short bass notes.
@@ -19,7 +19,7 @@ Strudel essentials:
   matter how many tokens it has — 64 tokens in one string play 4x too fast.
   If bars differ, either alternate bars with <[bar1] [bar2]> or concatenate
   them and append .slow(n_bars).
-- Every bar must keep its exact step count (16 tokens on a 16th grid) unless
+- Every bar must keep its exact step count (16 tokens for 16 steps) unless
   you simplify losslessly (e.g. "hh ~ ~ ~" x4 -> "hh*4" over the bar).
 
 Rules:

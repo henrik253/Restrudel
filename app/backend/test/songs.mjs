@@ -1,15 +1,10 @@
-// songs.mjs — three songs as the transcriber hears them, for the tests that follow a
-// song through the tool and what comes after it. Not a test itself.
-import { generateWithM2S } from '../src/codegen/m2s.mjs';
-import { withDrums } from '../src/codegen/drums.mjs';
-import { findDataGenDir, findM2SDir, findPythonBin, testConfig } from './helpers.mjs';
+// songs.mjs — songs as the transcriber hears them, for the tests that follow a song
+// through our own writer and what comes after it. Not a test itself.
+import { writeSong } from '../src/codegen/write.mjs';
+import { findDataGenDir, testConfig } from './helpers.mjs';
 
-export const missing = findM2SDir() ? (findDataGenDir() ? false : 'data_gen node_modules not installed') : 'MIDI-To-Strudel submodule not initialized';
-export const config = testConfig({
-  dataGenDir: findDataGenDir() ?? '/nonexistent',
-  pythonBin: findPythonBin(),
-  m2s: { dir: findM2SDir() ?? '/nonexistent' },
-});
+export const missing = findDataGenDir() ? false : 'data_gen node_modules not installed';
+export const config = testConfig({ dataGenDir: findDataGenDir() ?? '/nonexistent' });
 
 /** Notes on a grid of sixteenths -> events in seconds. */
 function song(bpm, write) {
@@ -62,8 +57,17 @@ export const longest = song(260, ({ drum, tone }) => {
   }
 });
 
-/** What the tool and our own correction make of it: {code, bars, voices, toolCode}. */
-export async function written({ events, bpm }) {
-  const tool = await generateWithM2S({ events, tempoBpm: bpm, config });
-  return { ...withDrums(tool.code, tool.voices), voices: tool.voices, toolCode: tool.code };
-}
+/** 8 s at 120 bpm, for the signs that the others do not need: stabs, a chord that is held under a tune, a pause. */
+export const club = song(120, ({ drum, tone }) => {
+  for (let bar = 0; bar < 4; bar++) {
+    const at = bar * 16;
+    if (bar < 3) for (const i of [0, 4, 8, 12]) drum(at + i, 36);
+    for (const i of [0, 3, 6, 10, 13]) tone(81)(at + i, 1, ...[57, 60, 64].map((pitch) => pitch + (bar % 2 ? 2 : 0)));
+    for (const i of [0, 4, 6, 8, 14]) tone(0)(at + i, 2, 72 + ((i + bar) % 5));
+  }
+  tone(0)(0, 32, 45, 52);
+  tone(0)(32, 32, 41, 48);
+});
+
+/** What our own program makes of it: {code, bars, voices}. */
+export const written = ({ events, bpm }) => writeSong(events, { bpm, start: 0, steps: 16 });

@@ -106,6 +106,11 @@ describe('runpod adapter — event normalization', () => {
     // A zero-length note keeps a usable duration rather than becoming silent.
     const [e] = normalizeWorkerEvents([{ onset_s: 1, offset_s: 1, pitch: 60, velocity: 90 }]);
     assert.ok(e.duration > 0);
+    const odd = [[200, 999], [-10, 0]].map(([pitch, velocity]) => ({ onset_s: 0, offset_s: 1, pitch, velocity }));
+    assert.deepEqual(normalizeWorkerEvents(odd).map((n) => [n.pitch, n.velocity]), [[127, 127], [0, 1]]);
+    // One note of an hour would be 1,800 bars.
+    const far = [[4, 3600], [3600, 3601]].map(([onset_s, offset_s]) => ({ onset_s, offset_s, pitch: 60 }));
+    assert.deepEqual(normalizeWorkerEvents(far).map((n) => [n.onset, n.duration]), [[4, 56]]);
   });
 
   it('normalizes the classifier block defensively', () => {
@@ -137,7 +142,7 @@ describe('runpod adapter — job lifecycle', () => {
       .then((r) => ({ ...r, seen })));
 
     assert.equal(result.events.length, 2);
-    assert.equal(result.tempoBpm, 117); // rounded
+    assert.equal(result.tempoBpm, 117.19, 'as it was heard: the notes decide what is meant');
     assert.equal(result.meta.adapter, 'runpod');
     assert.equal(result.meta.jobId, 'job-1');
     assert.equal(result.meta.modelVersion, 'v2mix_s42-20260722');

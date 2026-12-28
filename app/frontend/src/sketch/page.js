@@ -9,7 +9,7 @@ import { scribbles, bowl } from './scribble.js';
 import { parts, poem } from './verse.js';
 import { EXAMPLE_SONGS, fetchExample, uploadIdOf } from '../examples.ts';
 import { converter, pen } from './converter.ts';
-import { written as readNotes } from './score.ts';
+import { beatOf, secondOf, written as readNotes } from './score.ts';
 import { createRack } from './rack.js';
 import { createAsk } from './ask.js';
 import { createStrokes } from './strokes.js';
@@ -1627,7 +1627,9 @@ const which = () =>
 // The recording or the code, from now on. The music goes on at the same place; that is counted in beats, because the
 // code may have another tempo by now
 function hears(recording) {
-  const beats = busy() ? Math.max(0, now() % shown.round) / shown.sec : null;
+  const { piece } = mine,
+    at = busy() ? Math.max(0, now() % shown.round) : null,
+    beats = at === null ? null : original ? Math.max(0, beatOf(piece, at)) : at / shown.sec;
   original = recording;
   if (recording) for (const k in mods) mods[k] = false;
   if (beats !== null) {
@@ -1635,7 +1637,7 @@ function hears(recording) {
     ending = last = null;
   }
   bring();
-  if (beats !== null) play(beats * shown.sec);
+  if (beats !== null) play(recording ? secondOf(piece, beats) : beats * shown.sec);
 }
 
 $$('[data-which]').forEach((b) =>
@@ -2930,9 +2932,10 @@ $$('.copy').forEach((b) =>
 function track(t) {
   if (!own) return void follow(shown, t);
   const { text } = mine.piece,
-    lead = follow(text, t % text.round);
+    beats = live ? beatOf(mine.piece, t % shown.round) : null, // of the code, while the recording plays
+    lead = follow(text, beats === null ? t % text.round : beats * text.sec);
   if (!sheet.classList.contains('typed')) return;
-  if (live) pen.light((t % shown.round) / cycle());
+  if (live) pen.light(beats < 0 ? null : beats / 4);
   if (lead && lead !== led) {
     led = lead;
     if (!marked()) pen.reveal(text.spots[2 * Math.min(...lead.spots)], still);
@@ -3245,6 +3248,9 @@ window.sketch = {
   },
   get busy() {
     return busy();
+  },
+  get now() {
+    return now() % shown.round;
   },
   goTo: (s) => scrollTo(0, s ? yOf(s) : 0),
   fix(n) {

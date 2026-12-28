@@ -42,8 +42,9 @@ const nameOf = ({ model, source }: NonNullable<JobResultMsg['llm']>) =>
   source === 'sdk' ? model : `${model}, ${source}`;
 
 /** Who has written the code from the notes. */
-function writer({ codegen, llm, change, attempts, code, rawCode }: JobResultMsg): string {
-  const tool = 'MIDI-To-Strudel, a tool without AI';
+function writer({ codegen, llm, change, attempts, code, rawCode, meta }: JobResultMsg): string {
+  // An answer that was kept may be older than our own program.
+  const tool = meta?.codegen === 'm2s' ? 'MIDI-To-Strudel, a tool without AI' : 'our own program, without AI';
   if (codegen === 'm2s') return tool;
   // After a change in words these are the model and the attempts of the change.
   if (change) return codegen === 'llm' ? 'the AI, from the notes' : `${tool}, then the AI cleaned it up`;

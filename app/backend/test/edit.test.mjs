@@ -13,19 +13,20 @@ import { measurer } from '../src/lib/measure.mjs';
 import { createApp } from '../src/server.mjs';
 import { readSteps } from '../src/store.mjs';
 import {
-  closeAfterEach, encodeJobCreate, fakeM2S, findDataGenDir, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
+  closeAfterEach, encodeJobCreate, findDataGenDir, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
 } from './helpers.mjs';
 
 const dataGenDir = findDataGenDir();
 const needsEngine = dataGenDir ? false : 'data_gen node_modules not installed (run npm install in data_gen/)';
 const closing = closeAfterEach();
 
+const SIXTEENTHS = { bpm: 120, start: 0, steps: 16 };
 const EVENTS = [
   { onset: 0, duration: 0.5, pitch: 36, velocity: 100, channel: 'drums' },
   { onset: 0.5, duration: 0.5, pitch: 45, velocity: 90, channel: 'pitched', program: 38 },
 ];
 
-/** Code as the converter writes it, with traces of a visitor in it: a comment, odd spaces, a line of their own. */
+/** Code as a converter has written it, with traces of a visitor in it: a comment, odd spaces, a line of their own. */
 const CODE = `setcpm(120/4)
 
 $: note(\`<
@@ -61,7 +62,7 @@ function model(...answers) {
 }
 
 const change = (llm, more = {}) => changeCode({
-  code: CODE, wish: 'darker bass', marked: null, events: EVENTS, tempoBpm: 120, config: testConfig({ dataGenDir }), llm, ...more,
+  code: CODE, wish: 'darker bass', marked: null, events: EVENTS, grid: SIXTEENTHS, config: testConfig({ dataGenDir }), llm, ...more,
 });
 
 describe('the lines that an answer names', () => {
@@ -129,7 +130,7 @@ describe('the lines that an answer names', () => {
 });
 
 describe('the question to the language model', () => {
-  const ask = (more = {}) => buildChangePrompt({ code: CODE, wish: ' darker bass\n', marked: null, events: EVENTS, tempoBpm: 120, ...more });
+  const ask = (more = {}) => buildChangePrompt({ code: CODE, wish: ' darker bass\n', marked: null, events: EVENTS, grid: SIXTEENTHS, ...more });
 
   it('has the code with the numbers of its lines, the notes that were heard, and the wish', () => {
     const question = ask();
@@ -137,6 +138,11 @@ describe('the question to the language model', () => {
     assert.match(question, /<heard>\nTempo: 120 bpm; 1 bar[\s\S]*bar 1: bd ~ ~ ~/);
     assert.match(question, /<wish>\ndarker bass\n<\/wish>$/);
     assert.ok(!question.includes('<marked>'));
+  });
+
+  it('has them on the grid of the code', () => {
+    const late = EVENTS.map((e) => ({ ...e, onset: e.onset + 0.2 }));
+    assert.match(ask({ events: late, grid: { bpm: 120, start: 0.2, steps: 12 } }), /, 12 steps per bar\.[^]*bar 1: bd ~ ~ ~[^]*bar 1: ~ ~ ~ a2 ~ ~/);
   });
 
   it('names the lines of the marked piece, however it was marked', () => {
@@ -311,10 +317,10 @@ describe('when the language model does not answer', () => {
 
 // ------------------------------------------------------------ over the wire ---
 
-/** A server whose converter always writes the same line, and whose language model gives these answers. */
+/** A server that always hears the same notes, and whose language model gives these answers. */
 async function startApp(llm, overrides = {}) {
   const app = closing(createApp(testConfig({
-    transcriber: 'mock', defaultCodegen: 'm2s', dataGenDir: '/nonexistent', logLevel: 'error', ...fakeM2S(), ...overrides,
+    transcriber: 'mock', defaultCodegen: 'm2s', dataGenDir: '/nonexistent', logLevel: 'error', ...overrides,
   })));
   app.jobManager.llm = llm;
   const lines = [];
@@ -358,7 +364,7 @@ describe('job.regenerate with code', () => {
     assert.equal(result.revision, 2);
     assert.deepEqual(result.llm, { model: 'stub', source: 'stub' });
     // How the code was written from the notes is still true.
-    for (const same of ['events', 'tempoBpm', 'codegen', 'rawCode', 'meta', 'transcriber']) assert.deepEqual(result[same], first[same], same);
+    for (const same of ['events', 'tempoBpm', 'offsetSec', 'stepsPerBar', 'codegen', 'rawCode', 'meta', 'transcriber']) assert.deepEqual(result[same], first[same], same);
     const stages = tab.inbox.all.filter((m) => m.type === 'job.status' && m.revision === 2);
     assert.deepEqual([...new Set(stages.map((m) => m.status))], ['generating', 'done']);
     assert.equal(stages[0].message, 'changing the code …');
@@ -367,6 +373,29 @@ describe('job.regenerate with code', () => {
     const reloaded = closing(await openTab(port));
     reloaded.ws.send(JSON.stringify({ type: 'job.subscribe', jobId: first.jobId }));
     assert.deepEqual(await reloaded.inbox.next((m) => m.type === 'job.result'), result);
+  });
+
+  it('tells the model where the notes stand in the code, also when it does not begin with its clip', async () => {
+    const llm = model(LOUDER);
+    const { app, port } = await startApp(llm);
+    // Three notes to a beat, 100 of them a minute, and the clip begins 0.15 s before the first.
+    const thirds = Array.from({ length: 24 }, (_, i) => ({ onset: 0.15 + i * 0.2, duration: 0.05, pitch: i % 3 ? 42 : 36, velocity: 90, channel: 'drums' }));
+    app.jobManager.transcriber = { transcribe: async () => ({ events: thirds, tempoBpm: 101.3 }) };
+    const { first, rewrite } = await visitor(port);
+    assert.deepEqual([first.tempoBpm, first.stepsPerBar], [100, 12]);
+    assert.ok(Math.abs(first.offsetSec - 0.15) < 0.005, `${first.offsetSec}`);
+    assert.equal(first.code, 'setcpm(100/4)\n\n$: stack(\n  s("bd*4"),\n  s("[~ hh hh]*4")\n).bank("RolandTR909")');
+    const heard = /Tempo: 100 bpm; 2 bar\(s\) of 4\/4, 12 steps per bar\.[^]*bar 1: bd hh hh bd hh hh bd hh hh bd hh hh\n/;
+    await rewrite({ code: TYPED, prompt: 'louder' });
+    assert.match(llm.asked[0].prompt, heard);
+    // The next change stands on the same grid, and a result from before knows nothing of one.
+    await rewrite({ code: TYPED, prompt: 'louder' });
+    assert.match(llm.asked[1].prompt, heard);
+    const { result } = app.jobManager.get(first.jobId);
+    delete result.offsetSec;
+    delete result.stepsPerBar;
+    await rewrite({ code: TYPED, prompt: 'louder' });
+    assert.match(llm.asked[2].prompt, /Tempo: 100 bpm; 3 bar\(s\) of 4\/4, 16 steps per bar\./);
   });
 
   it('of an example says no more when the example was converted', async () => {
@@ -382,10 +411,11 @@ describe('job.regenerate with code', () => {
     const job = app.jobManager.get(first.jobId);
     await rewrite({ code: TYPED, prompt: 'louder', bpmOverride: 200, codegen: 'llm' });
     assert.deepEqual([job.prompt, job.codegen, job.tempoBpm], ['grittier', 'm2s', first.tempoBpm]);
-    const again = await rewrite({ bpmOverride: 90 });
-    assert.equal(again.code, first.code);
-    assert.equal(again.tempoBpm, 90);
-    assert.equal(again.change, undefined);
+    const again = await rewrite({});
+    assert.deepEqual([again.code, again.tempoBpm, again.change], [first.code, first.tempoBpm, undefined]);
+    const slower = await rewrite({ bpmOverride: 90 });
+    assert.match(slower.code, /^setcpm\(90\/4\)\n/);
+    assert.deepEqual([slower.tempoBpm, slower.meta.tempo.heard], [90, 'typed']);
     assert.equal(job.edit, null, 'the code of the visitor is not kept for longer than it is needed');
   });
 

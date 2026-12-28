@@ -17,7 +17,8 @@ The pipeline per conversion:
 browser: pick a song → it is uploaded once → select 3–10 s
 backend: cut the selection with ffmpeg (16 kHz mono WAV, loudest sample at −1 dBFS)
          → transcribe (mock | local | runpod) → note events
-         → MIDI-To-Strudel writes code from them, and a program corrects its drums
+         → a program finds their beat, and writes code on it: every note where it was
+           heard and as long as it was heard
          → an LLM cleans it up (+ corpus priors + your guidance prompt)
          → both versions are read by the real engine and compared, note for note
 browser: code in an embedded <strudel-editor> — play, edit, copy, regenerate
@@ -119,17 +120,29 @@ progress UI.
   (deterministic events), `local` (subprocess
   `scripts/yourmt3_transcribe.py`), `runpod` (the GPU worker in
   `gpu-worker/`; the contract is documented in the file).
+- **Beat** ([src/score/grid.mjs](backend/src/score/grid.mjs)): a tempo that is wrong by
+  one percent puts the last notes of a clip on another step. So the notes themselves say
+  how fast the song is and where it begins, and what the GPU worker has measured is only
+  the first guess. A bar gets 16 steps, 12 when the song stands on thirds, and 32 or 24
+  when a slow song needs finer ones. A tempo that a visitor types in stays as it is.
+  `node test/right_place.mjs` counts how many notes stand in the right place, for eight
+  kinds of music, by the tempo that was said and by the notes themselves.
+- **Writer** ([src/codegen/write.mjs](backend/src/codegen/write.mjs)): from the notes to
+  code, the same every time. One voice per instrument, a line per drum, every length as
+  it was heard. It asks the page's own writer for the shortest text
+  ([frontend/src/sketch/write.js](frontend/src/sketch/write.js)), so what a visitor gets
+  from a recording looks like the pieces in the library. `node test/whole_way.mjs`
+  measures beat and writer together: songs of the training data's generator are heard as
+  a model hears them, and what the code plays is compared with the song.
 - **Clean-up** ([src/codegen/polish.mjs](backend/src/codegen/polish.mjs)), the usual
-  way: MIDI-To-Strudel writes the code, and the language model makes it nicer to read
+  way: our own program writes the code, and the language model makes it nicer to read
   and to hear. It may not change the song. So
   [src/score/notes.mjs](backend/src/score/notes.mjs) compares what both codes play in
   two rounds of the song: every pitch, time and length, every drum, the tempo, and whether a note is heard at all (has it a volume, does the page have its
   sound: `src/score/sounds.json`). With a difference the model gets the list of them and
   one more try. After that the visitor gets the code from before, with a sentence that
-  says why. That code is good on its own:
-  [src/codegen/drums.mjs](backend/src/codegen/drums.mjs) turns the tool's notes into
-  drums and gives all voices the same number of bars. A change in words may change notes;
-  the same comparison tells the visitor how many.
+  says why. A change in words may change notes; the same comparison tells the visitor
+  how many.
 - **Code from the notes alone** (`llm`, one of the other ways,
   [src/llm/](backend/src/llm/)): port of
   `scripts/midi_to_strudel.py` — per-voice 16th-note grid text, system prompt

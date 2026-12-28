@@ -116,7 +116,7 @@ and everything else works.
 | `scribble.js` | the sketched lines |
 | `forms.js` | the shapes of the waiting animation |
 | `verse.js` | a finished code as the page shows it, note by note, and what "Faster", "Backwards" and "Synth" change in it |
-| `write.js`, `write.d.ts` | notes become Strudel code, with the place of every note in it. Loaded with the library |
+| `write.js`, `write.d.ts` | notes become Strudel code, with the place of every note in it. Loaded with the library. The server writes with it, too |
 | `lead.ts` | which tones are the melody |
 | `score.ts` | the converter's result as a song this page can draw and follow |
 | `library.ts` | finds one of the free scores in `../../public/library/`, opens it, and says what is like it |

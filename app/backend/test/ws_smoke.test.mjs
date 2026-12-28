@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { once } from 'node:events';
 import WebSocket from 'ws';
 import { createApp } from '../src/server.mjs';
-import { encodeJobCreate, findDataGenDir, findM2SDir, findPythonBin, makeTestWav, testConfig } from './helpers.mjs';
+import { encodeJobCreate, findDataGenDir, makeTestWav, testConfig } from './helpers.mjs';
 
 const dataGenDir = findDataGenDir();
 const skip = dataGenDir ? false : 'data_gen node_modules not installed (run npm install in data_gen/)';
@@ -56,10 +56,7 @@ async function startApp(overrides = {}) {
     transcriber: 'mock',
     dataGenDir,
     llm: { provider: 'fake' },
-    // Pinned to the LLM path so this stays hermetic: the default m2s path
-    // shells out to python + the vendored tool. The m2s path over the wire is
-    // covered separately below.
-    defaultCodegen: 'llm',
+    defaultCodegen: 'llm', // the default path is covered separately below
     ...overrides,
   });
   const app = createApp(config);
@@ -146,21 +143,15 @@ test('oversized and out-of-range snippets are rejected', { skip }, async () => {
 });
 
 // The default path (m2s+polish) over the wire, including switching codegen
-// mode on regenerate without re-transcribing. Needs the vendored tool.
-test('codegen mode is selectable per job and per regenerate', {
-  skip: skip || (findM2SDir() ? false : 'MIDI-To-Strudel submodule not initialized'),
-}, async () => {
-  const { app, port } = await startApp({
-    defaultCodegen: 'm2s+polish',
-    pythonBin: findPythonBin(),
-    m2s: { dir: findM2SDir() },
-  });
+// mode on regenerate without re-transcribing.
+test('codegen mode is selectable per job and per regenerate', { skip }, async () => {
+  const { app, port } = await startApp({ defaultCodegen: 'm2s+polish' });
   const { ws, inbox } = await openSocket(port);
 
   try {
     await inbox.next((m) => m.type === 'hello');
 
-    // Explicitly ask for the deterministic tool, no LLM.
+    // Explicitly ask for our own program alone, no LLM.
     ws.send(encodeJobCreate({ requestId: 'm1', codegen: 'm2s' }, makeTestWav(4)));
     const accepted = await inbox.next((m) => m.type === 'job.accepted');
     const result = await inbox.next((m) => m.type === 'job.result' || m.type === 'job.error');

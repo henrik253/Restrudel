@@ -34,7 +34,7 @@ async function startApp(overrides = {}) {
     transcriber: 'mock',
     dataGenDir,
     llm: { provider: 'fake' },
-    defaultCodegen: 'llm', // hermetic: no python/submodule needed
+    defaultCodegen: 'llm',
     ...overrides,
   });
   const app = createApp(config);

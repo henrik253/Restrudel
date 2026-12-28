@@ -24,7 +24,7 @@ test('the usual way: every step, who listened and why, who wrote', () => {
       ['Notes', '3, in 2 voices'],
       ['Time', '0.3 s to cut, 12.4 s to listen, 3.1 s to write'],
       ['Heard by', 'the fine-tuned model (v2mix), picked by the genre test, which heard acoustic band (92 %)'],
-      ['Written by', 'MIDI-To-Strudel, a tool without AI, then the AI (claude-x) cleaned it up'],
+      ['Written by', 'our own program, without AI, then the AI (claude-x) cleaned it up'],
     ],
     grid: null,
     before: 'raw',
@@ -48,11 +48,13 @@ test('who listened: chosen by hand, without the test, with a broken test, or not
 });
 
 test('who wrote it, in each of the three ways', () => {
-  assert.equal(fact({ codegen: 'm2s', llm: undefined }, 'Written by'), 'MIDI-To-Strudel, a tool without AI');
+  assert.equal(fact({ codegen: 'm2s', llm: undefined }, 'Written by'), 'our own program, without AI');
   assert.equal(fact({ codegen: 'llm', attempts: 2, rawCode: undefined }, 'Written by'), 'the AI (claude-x), from the notes, at attempt 2');
   assert.equal(fact({ code: 'raw' }, 'Written by'),
-    'MIDI-To-Strudel, a tool without AI, then the AI (claude-x) looked at it and changed nothing');
+    'our own program, without AI, then the AI (claude-x) looked at it and changed nothing');
   assert.match(fact({ llm: { model: 'claude-x', source: 'cli' } }, 'Written by')!, /the AI \(claude-x, cli\)/);
+  assert.equal(fact({ codegen: 'm2s', llm: undefined, meta: { codegen: 'm2s' } }, 'Written by'), 'MIDI-To-Strudel, a tool without AI',
+    'a kept answer may be older than our own program');
 });
 
 test('the clean-up that was left out is said, and there is no code "before the AI" then', () => {
@@ -68,7 +70,7 @@ test('after a change in words: the times of the first version stay, the change h
   const changed = { change: { wish: 'darker' }, attempts: 2, timings: { transcribeMs: 5000, generateMs: 2150 } };
   assert.equal(fact(changed, 'Time'), '5.0 s to listen');
   assert.equal(fact(changed, 'Last change'), 'the AI (claude-x), 2.1 s');
-  assert.equal(fact(changed, 'Written by'), 'MIDI-To-Strudel, a tool without AI, then the AI cleaned it up');
+  assert.equal(fact(changed, 'Written by'), 'our own program, without AI, then the AI cleaned it up');
   assert.equal(detailsOf({ ...RESULT, ...changed }).notes, null, 'nobody could say what it has done to the notes');
   const heard = { ...changed, change: { wish: 'darker', notes: 'The notes are the same.' } };
   assert.equal(detailsOf({ ...RESULT, ...heard }).notes, 'The notes are the same.');

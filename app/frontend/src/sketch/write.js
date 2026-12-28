@@ -14,6 +14,9 @@
 //
 // Every bar is written in many ways, and the one that costs the reader least wins: every name, rest, pair of
 // brackets, @ and * is a sign to think about.
+//
+// The server writes the songs of the visitors with it, too (app/backend/src/codegen/write.mjs): it decides about voices
+// and lengths itself and borrows write(), call() and speller(). So after a change here run the tests of both.
 import { digits } from './verse.js';
 
 const WIDE = 44; // no line is longer than this, if possible
@@ -48,7 +51,7 @@ const MAJOR = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29,
 const SHARP = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'],
   FLAT = ['c', 'db', 'd', 'eb', 'e', 'f', 'gb', 'g', 'ab', 'a', 'bb', 'b'];
 
-function speller(notes, fifths) {
+export function speller(notes, fifths) {
   const heard = Array(12).fill(0),
     printed = Number.isInteger(fifths);
   for (const [, long, p] of notes) if (p >= 0) heard[p % 12] += long;
@@ -430,7 +433,7 @@ function lines(notes, name, slack, printed) {
 
 // The best way to write one line: as it is; with .clip(.5) when the notes are short; or chords and their rhythm
 // apart, with .struct("x ~ x").
-function write(strokes, bar, count) {
+export function write(strokes, bar, count) {
   const drum = strokes[0].slack === Infinity,
     short =
       strokes.filter((s, i) => s.long <= 0.8 * ((strokes[i + 1]?.from ?? count * bar) - s.from)).length /
@@ -601,7 +604,7 @@ function rows(node, room, bar) {
 
 // name("...") in one line, or name(`<...>`) in several. pad: spaces before it. after: how many signs follow in the
 // same line, end: how many of them can not go to the next line.
-function call(name, { cells, size, bar }, pad, after, end) {
+export function call(name, { cells, size, bar }, pad, after, end) {
   // a very short bar that stands twice: a4 a4 and not a4!2
   const list = cells.flatMap((c) =>
       c.run === 2 && c.text.length < 3 ? c.each.map((x) => ({ ...c, run: 1, each: [x] })) : [c],

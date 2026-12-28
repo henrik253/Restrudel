@@ -18,7 +18,7 @@ import { createApp } from '../src/server.mjs';
 import { spending } from '../src/stats.mjs';
 import { openStore, readSteps } from '../src/store.mjs';
 import {
-  closeAfterEach, encodeJobCreate, fakeM2S, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
+  closeAfterEach, encodeJobCreate, makeTestWav, noSqlite, openTab, tempDir, testConfig, until,
 } from './helpers.mjs';
 
 const MINUTE = 60_000;
@@ -376,7 +376,6 @@ async function startApp({ limits, examples = listOf(SONG), ...overrides } = {}) 
     examples,
     dataDir: null,
     transcriber: 'mock',
-    ...fakeM2S(),
     dataGenDir: '/nonexistent', // no engine to check the code with: nothing here is about the code
     logLevel: 'error',
     limits: { usdPerVisitor: 9, ...limits },
@@ -651,7 +650,7 @@ describe('a server with a limit in dollars', () => {
 
   it('stand-ins cost nothing, so development does not end after 25 conversions', async () => {
     const app = createApp(testConfig({
-      dataDir: null, transcriber: 'mock', llm: { provider: 'fake' }, ...fakeM2S(), dataGenDir: '/nonexistent', logLevel: 'error',
+      dataDir: null, transcriber: 'mock', llm: { provider: 'fake' }, dataGenDir: '/nonexistent', logLevel: 'error',
     }));
     closing(app);
     for (const mode of ['m2s+polish', 'llm']) {
