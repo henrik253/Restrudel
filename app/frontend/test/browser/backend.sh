@@ -19,6 +19,8 @@ mkdir -p "$OUT"
 
 export TRANSCRIBER=runpod RUNPOD_BASE_URL=http://127.0.0.1:9099 RUNPOD_ENDPOINT_ID=fake RUNPOD_API_KEY=fake
 export LLM_PROVIDER=auto ANTHROPIC_BASE_URL=http://127.0.0.1:9099 ANTHROPIC_API_KEY=fake
+# Reading a code takes a second, but not next to a browser that draws without a graphics card.
+export CHANGE_CHECK_TIMEOUT_MS=30000
 export DATA_DIR=${DATA_DIR-$OUT/data}
 export FFMPEG_BIN=$DIR/ffmpeg-slow.sh FFMPEG_REAL=${FFMPEG_REAL:-$(command -v ffmpeg)} CUT_SLEEP=${CUT_SLEEP:-8}
 

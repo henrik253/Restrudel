@@ -28,7 +28,9 @@ What is behind it:
 - **Code by a language model is never trusted.** It runs first in a sandbox: a
   JavaScript engine compiled to WebAssembly, without files, network or environment,
   in a child process without permissions ([app/backend/src/sandbox](app/backend/src/sandbox)).
-  If it does not play, you get the converter's own version.
+  Then a program compares it with the converter's own version, note for note
+  ([notes.mjs](app/backend/src/score/notes.mjs)). With one wrong, missing or silent note
+  the language model has to correct it, and if that fails, you get the converter's version.
 - **Nothing gets lost.** A conversion survives a reload, a locked phone and a restart
   of the server. The graphics card is asked for the job it already has, not for a new
   one ([store.mjs](app/backend/src/store.mjs)).

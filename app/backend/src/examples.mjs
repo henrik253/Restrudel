@@ -23,7 +23,7 @@ import { ANSWER, DEFAULT_MODEL_CHOICE } from './protocol.mjs';
 import { NO_STORE } from './store.mjs';
 
 /** Raise it when the same settings write better code than before: `npm run examples` then renews every answer. */
-const CONVERTER = 1;
+const CONVERTER = 2;
 
 /** What both pages ask for when nobody changes anything. Only this is kept, so there is one answer per example. */
 export const USUAL = { codegen: DEFAULT_CODEGEN, model: DEFAULT_MODEL_CHOICE, peakDb: DEFAULT_PEAK_DB };
@@ -33,7 +33,7 @@ const same = (a, b) => Math.abs(a - b) < 0.01;
 
 /** What makes the same recording come out differently. */
 const converterOf = ({ runpod, llm, m2s }) => JSON.stringify([
-  CONVERTER, runpod.modelVersion ?? null, runpod.baseModelVersion, runpod.classifierEnabled, llm.model,
+  CONVERTER, runpod.modelVersion ?? null, runpod.baseModelVersion, runpod.classifierEnabled, llm.model, llm.effort,
   m2s.notesPerBar, m2s.tabSize, m2s.guessInstrument,
 ]);
 

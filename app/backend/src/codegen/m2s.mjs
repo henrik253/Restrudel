@@ -10,6 +10,9 @@
 //     `result.txt` it writes instead of parsing stdout;
 //   * `result.txt` and its `log.log` are written to the PROCESS CWD, so every
 //     job runs in its own scratch directory (also keeps concurrent jobs apart).
+//
+// What it writes is not yet good enough to be heard: it knows no drums, and its voices
+// have different lengths. drums.mjs corrects that.
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,7 +21,9 @@ import { join } from 'node:path';
 import { eventsToMidi } from '../midi/index.mjs';
 import { unmeasured } from '../lib/measure.mjs';
 import { runCommand } from '../lib/subprocess.mjs';
-import { validateStrudel } from '../llm/validate.mjs';
+import { readNotes } from '../llm/validate.mjs';
+import { twoRounds } from '../score/notes.mjs';
+import { BANK, withDrums } from './drums.mjs';
 
 const SCRIPT = 'Midi-to-Strudel.py';
 
@@ -43,10 +48,20 @@ export function resolveM2SScript(config) {
   return script;
 }
 
+/** In which bar the last note begins, on the tool's grid. */
+function barsOf(events, bpm, notesPerBar) {
+  const last = Math.max(...events.map((e) => e.onset));
+  return Math.floor(Math.round((last * bpm * notesPerBar) / 240) / notesPerBar) + 1;
+}
+
 /**
  * events -> Strudel code, deterministically.
  *
- * @returns {Promise<{code, voices, tempoBpm, meta, validation}>}
+ * `code` is what the tool has written, `playable` the same with drums as drums and with
+ * `bars` bars in every voice: that is the one for people. `validation` says what it plays
+ * (readNotes).
+ *
+ * @returns {Promise<{code, playable, bars, voices, tempoBpm, meta, validation}>}
  * @throws {{code: 'codegen_unavailable'|'codegen_failed'|'cancelled'}}
  */
 export async function generateWithM2S({
@@ -86,13 +101,18 @@ export async function generateWithM2S({
       throw Object.assign(new Error('MIDI-To-Strudel produced empty output'), { code: 'codegen_failed' });
     }
 
-    // Same engine gate the LLM path uses. No density check: this output is
-    // derived from the events by construction, so density cannot drift — the
-    // question is only whether the emitted code evaluates.
-    const validation = await validateStrudel(code, { config, signal, measure });
+    const corrected = withDrums(code, voices);
+    const playable = corrected?.code ?? code;
+    const bars = corrected?.bars ?? barsOf(events, bpm, config.m2s.notesPerBar);
+    // No density check: this output is derived from the events by construction, so
+    // density cannot drift. The question is only whether the code evaluates, and what
+    // it plays: the clean-up is measured against two rounds of that.
+    const validation = await readNotes(playable, { bars: twoRounds(bars), config, signal, measure });
 
     return {
       code,
+      playable,
+      bars,
       voices,
       tempoBpm: bpm,
       validation,
@@ -102,6 +122,10 @@ export async function generateWithM2S({
         guessInstrument: config.m2s.guessInstrument,
         voiceCount: voices.length,
         drumVoices: voices.filter((v) => v.isDrums).length,
+        bars,
+        // False: the tool writes in another way than we know, and its code was left alone.
+        corrected: !!corrected,
+        ...(corrected && voices.some((v) => v.isDrums) ? { drumBank: BANK } : {}),
       },
     };
   } catch (e) {

@@ -28,7 +28,8 @@ test('the usual way: every step, who listened and why, who wrote', () => {
     ],
     grid: null,
     before: 'raw',
-    leftOut: false,
+    leftOut: null,
+    notes: null,
     way: 'm2s+polish',
   });
 });
@@ -57,9 +58,9 @@ test('who wrote it, in each of the three ways', () => {
 test('the clean-up that was left out is said, and there is no code "before the AI" then', () => {
   const { leftOut, before, way } = detailsOf({
     ...RESULT, codegen: 'm2s', llm: undefined,
-    meta: { ...RESULT.meta, requestedMode: 'm2s+polish', polished: false, polishSkipped: 'LLM unavailable' },
+    meta: { ...RESULT.meta, requestedMode: 'm2s+polish', polished: false, polishSkipped: 'The AI could not be reached.' },
   });
-  assert.deepEqual([leftOut, before], [true, null]);
+  assert.deepEqual([leftOut, before], ['The AI could not be reached.', null]);
   assert.equal(way, 'm2s+polish', 'what was asked for, so "write it again" tries the same once more');
 });
 
@@ -68,6 +69,10 @@ test('after a change in words: the times of the first version stay, the change h
   assert.equal(fact(changed, 'Time'), '5.0 s to listen');
   assert.equal(fact(changed, 'Last change'), 'the AI (claude-x), 2.1 s');
   assert.equal(fact(changed, 'Written by'), 'MIDI-To-Strudel, a tool without AI, then the AI cleaned it up');
+  assert.equal(detailsOf({ ...RESULT, ...changed }).notes, null, 'nobody could say what it has done to the notes');
+  const heard = { ...changed, change: { wish: 'darker', notes: 'The notes are the same.' } };
+  assert.equal(detailsOf({ ...RESULT, ...heard }).notes, 'The notes are the same.');
+  assert.equal(fact(heard, 'Last change'), 'the AI (claude-x), 2.1 s. The notes are the same.');
 });
 
 test('an example that is there already has no times of its own', () => {

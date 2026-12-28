@@ -20,12 +20,16 @@ let scopeReady = null;
 /**
  * Evaluate Strudel code. Returns { pattern, cps, cpsSource, voices }. Ask the pattern
  * with `queryArc(from, to, { _cps: cps })`: loopAt, fit and splice need the tempo.
+ * `context.voice` of an event is the number of its voice, from 1 on.
  *
  * `samples` is for songs that people wrote for strudel.cc: the function that gets what
  * a song says in samples(...). With it a song may also draw, and use what else the site
  * adds to Strudel. Generated code gets none of this: it has to run in our own page.
+ *
+ * `places: false` is for whoever only wants the events: they come without their places
+ * in the code, and a long song is read about three times as fast.
  */
-export async function evalStrudel(code, { defaultCps = 0.5, samples } = {}) {
+export async function evalStrudel(code, { defaultCps = 0.5, samples, places = true } = {}) {
   scopeReady ??= evalScope(import('@strudel/core'), import('@strudel/mini'), import('@strudel/tonal'));
   await scopeReady;
 
@@ -63,10 +67,12 @@ export async function evalStrudel(code, { defaultCps = 0.5, samples } = {}) {
 
   try {
     const { evaluate } = await import('@strudel/transpiler');
-    let { pattern } = await evaluate(code);
+    let { pattern } = await (places ? evaluate : evaluateWithoutPlaces)(code);
     const names = Object.keys(voices);
     const alone = names.filter((name) => name.length > 1 && name.startsWith('S'));
-    const played = (alone.length ? alone : names).map((name) => voices[name]);
+    const played = (alone.length ? alone : names).map((name, i) =>
+      voices[name].withContext((context) => ({ ...context, voice: i + 1 })),
+    );
     if (played.length) pattern = stack(...(changeEach ? played.map((voice) => changeEach(voice)) : played));
     else if (changeEach) pattern = changeEach(pattern);
     for (const change of changeAll) pattern = change(pattern);
@@ -79,6 +85,31 @@ export async function evalStrudel(code, { defaultCps = 0.5, samples } = {}) {
   } finally {
     if (origP) Pattern.prototype.p = origP; else delete Pattern.prototype.p;
     if (origQ) Pattern.prototype.q = origQ; else delete Pattern.prototype.q;
+  }
+}
+
+/**
+ * Strudel keeps for every note where it stands in the code, to light it up while it
+ * plays. To find that place it goes through the whole text again, once for each note.
+ * Here every mini-notation text is read once, and a mistake in it is still reported
+ * with its line in the song.
+ */
+async function evaluateWithoutPlaces(code) {
+  const { evaluate, registerLanguage } = await import('@strudel/transpiler');
+  const { m, mini2ast, patternifyAST } = await import('@strudel/mini');
+  const trees = new Map(); // text -> its syntax tree
+  const read = (text, start) => {
+    if (!trees.has(text)) trees.set(text, mini2ast(`"${text}"`, start, code));
+    return trees.get(text);
+  };
+  // The transpiler asks this for the places in every text, and calls m() where the text was.
+  registerLanguage('minilang', { name: 'm', getLocations: (text, start) => (read(text.slice(1, -1), start), []) });
+  globalThis.m = (text, start) => patternifyAST(read(text, start), `"${text}"`, undefined, -1); // -1: no places
+  try {
+    return await evaluate(code);
+  } finally {
+    registerLanguage('minilang', undefined);
+    globalThis.m = m;
   }
 }
 

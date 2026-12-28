@@ -2189,7 +2189,7 @@ let asked = null,
   halted = false,
   hurry = null;
 const atWork = (c) => c.working && !halted,
-  told = { problem: null, piece: null, step: null, since: 0 },
+  told = { problem: null, piece: null, step: null, since: 0, changing: false },
   folding = (at) => mode === 'fold' && wait.at === at;
 // Is this the marked part of an example? Then its code is there in a moment, and whatever is heavy comes after it
 const quick = () => {
@@ -2702,7 +2702,9 @@ function keepUp(c) {
   const { piece } = mine;
   if (c.piece.job !== piece.job) return; // another part is ready, and waits until somebody goes there
   if (c.piece !== piece) anew(c.piece);
-  else if (c.code !== piece.code) lay(c.code);
+  // What a wish has done to the notes is said once. A step back and forth says only which lines are different
+  else if (c.code !== piece.code) lay(c.code, told.changing ? c.details?.notes : null);
+  told.changing = c.changing;
   for (const id of ['slower', 'faster']) $(`#${id}`).disabled = c.changing;
   pen?.hold(c.changing);
   pre.classList.toggle('held', c.changing);
@@ -2710,8 +2712,8 @@ function keepUp(c) {
 }
 
 // Another text lies on the sheet. What is different in it gets a stroke of the highlighter, and is heard a moment
-// later; the music goes on
-async function lay(code) {
+// later; the music goes on. notes: what the server says about them, a sentence
+async function lay(code, notes) {
   const { piece } = mine,
     what = changesIn(piece.code, code);
   piece.code = code;
@@ -2720,7 +2722,7 @@ async function lay(code) {
   if (penned === piece) pen.swap(code);
   if (!pen) piece.written = retimed(piece.written, code);
   bring();
-  ask.say(inWords(what));
+  ask.say([inWords(what), notes].filter(Boolean).join(' '));
   point(what);
   await sound(piece);
 }

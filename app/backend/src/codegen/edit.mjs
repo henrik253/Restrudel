@@ -9,9 +9,11 @@
 // The code and the wish belong to the visitor. They go into the question to the
 // model and into the answer for the page, but never into an error message,
 // because those are logged.
+import { failedAtOnce, pause } from '../llm/client.mjs';
 import { describeGrids, toStepGrid } from '../llm/describe.mjs';
-import { validateStrudel } from '../llm/validate.mjs';
+import { readNotes } from '../llm/validate.mjs';
 import { ERR } from '../protocol.mjs';
+import { compareNotes, twoRounds } from '../score/notes.mjs';
 
 /** The second one is told what was wrong with the first. */
 const ATTEMPTS = 2;
@@ -155,6 +157,19 @@ export function applyAnswer(answer, code, free) {
   return { problem: leftOut ? `only ${place(free)} may change.` : 'nothing in it is different from the code that is there.' };
 }
 
+/**
+ * What a change has done to the song, for the visitor. The notes may change here, but nobody
+ * should have to guess whether they have. They are counted as long as the recording is:
+ * after that a song begins again, and so does every difference.
+ */
+function whatChanged(before, after, bars) {
+  const inSong = compareNotes(before, after, { bars });
+  // Only later ones: the visitor has written more than there was in the recording.
+  const { count, tempo, what } = inSong.loop ? compareNotes(before, after) : inSong;
+  if (!count) return `The notes are the same${tempo ? ', the tempo is different' : ''}.`;
+  return `${what} ${count === 1 && !tempo ? 'is' : 'are'} different.`;
+}
+
 /** The same trouble, only in another place of the text. */
 const alike = (a, b) => a.ok === b.ok && a.error?.replace(/\d+/g, '#') === b.error?.replace(/\d+/g, '#');
 
@@ -164,31 +179,46 @@ const alike = (a, b) => a.ok === b.ok && a.error?.replace(/\d+/g, '#') === b.err
  * @param {string} what.wish what is to be different, in the visitor's words
  * @param {{from: number, to: number} | null} what.marked a piece of `code`, as
  *   places in the text. Only the lines it touches may change
- * @returns {Promise<{code: string, attempts: number, llm: {model, source}, change: {wish: string}}>}
+ * @returns {Promise<{code: string, attempts: number, llm: {model, source}, change: {wish: string, notes?: string}}>}
+ *   `notes` says whether the code still plays the same. Not there when one of the two does not run
  * @throws {{code: 'llm_failed'|'change_failed'|'cancelled'}} and the code stays what it was
  */
-export async function changeCode({ code, wish, marked, events, tempoBpm, config, llm, signal, onProgress, measure }) {
+export async function changeCode(what) {
+  const over = new AbortController();
+  try {
+    return await change(what, over.signal);
+  } finally {
+    over.abort(); // without a change that is good for anything, nobody needs to read the code before it
+  }
+}
+
+async function change({ code, wish, marked, events, tempoBpm, config, llm, signal, onProgress, measure }, over) {
   const free = marked ? linesOf(code, marked) : { from: 1, to: code.split('\n').length };
   const question = buildChangePrompt({ code, wish, marked, events, tempoBpm });
   const timeoutMs = Math.min(config.changeCheckTimeoutMs, config.validateTimeoutMs);
+  // Nobody knows how long the visitor's own song is. Two rounds of the recording are heard,
+  // or a little more of a very short one.
+  const { nBars } = toStepGrid(events, tempoBpm);
+  const bars = Math.max(4, twoRounds(nBars));
 
-  async function check(text) {
-    const { ok, events, error } = await validateStrudel(text, { config, signal, measure, timeoutMs });
-    if (ok && events > 0) return { ok };
-    return { ok: false, error: ok ? 'the code plays nothing any more.' : `the code does not run with it: ${error}` };
+  async function check(text, until = signal) {
+    const played = await readNotes(text, { config, signal: until, measure, timeoutMs, bars });
+    if (played.ok && played.events > 0) return played;
+    return { ok: false, error: played.ok ? 'the code plays nothing any more.' : `the code does not run with it: ${played.error}` };
   }
 
-  let before; // how the code from before the change does; only checked when somebody has to know
+  // The code before the change is read once, while the model writes: so nobody waits for it.
+  const checkOfBefore = check(code, signal ? AbortSignal.any([signal, over]) : over);
+  checkOfBefore.catch(() => {}); // what goes wrong with it is told where its result is needed
 
-  /** Why nobody can use this code, in words for the model, or null. */
-  async function troubleWith(changed) {
-    const after = await check(changed);
-    if (after.ok) return null;
+  /** What the change has done (`notes`), or why nobody can use this code, in words for the model (`trouble`). */
+  async function resultOf(changed) {
+    const [after, before] = await Promise.all([check(changed), checkOfBefore]);
+    if (after.ok && before.ok) return { notes: whatChanged(before, after, nBars) };
     // The visitor may have typed something that only runs in a browser (samples
     // from the web), or that does not run yet. It was like that before the change,
     // so the change is not to blame, and must not be refused for it.
-    before ??= await check(code);
-    return alike(after, before) ? null : after.error;
+    return after.ok || alike(after, before) ? {} : { trouble: after.error };
   }
 
   let prompt = question;
@@ -196,10 +226,15 @@ export async function changeCode({ code, wish, marked, events, tempoBpm, config,
   for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {
     onProgress?.(attempt === 1 ? 'changing the code …' : 'trying it once more …', { attempt });
     let answer;
+    const startedAt = Date.now();
     try {
       answer = await llm.complete(SYSTEM, prompt, { signal, maxTokens: roomFor(code) });
     } catch (e) {
       if (e.code === 'cancelled' || signal?.aborted) throw Object.assign(e, { code: ERR.CANCELLED });
+      if (attempt < ATTEMPTS && failedAtOnce(e, startedAt)) {
+        await pause(config.llm.pauseMs, signal);
+        continue;
+      }
       // Codes only: the message of an error can quote what was sent.
       const why = [e.status, e.error?.error?.type, e.code].filter(Boolean).join(' ') || 'no answer';
       throw Object.assign(new Error(`The language model could not be asked for the change (${why}).`), { code: ERR.LLM_FAILED });
@@ -208,8 +243,10 @@ export async function changeCode({ code, wish, marked, events, tempoBpm, config,
     const { code: changed, problem, leftOut } = stopReason === 'max_tokens'
       ? { problem: BREAKS_OFF }
       : applyAnswer(text, code, free);
-    const trouble = problem ?? await troubleWith(changed);
-    if (!trouble) return { code: changed, attempts: attempt, llm: { model, source }, change: { wish: wish.trim() } };
+    const { trouble, notes } = problem ? { trouble: problem } : await resultOf(changed);
+    if (!trouble) {
+      return { code: changed, attempts: attempt, llm: { model, source }, change: { wish: wish.trim(), ...(notes ? { notes } : {}) } };
+    }
 
     kind = problem ? 'the last answer was not one we could use' : 'the code did not run with the last answer';
     prompt = `${question}\n\nYour answer was:\n${text}\n\nIt was rejected: ${trouble}`

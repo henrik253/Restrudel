@@ -17,8 +17,9 @@ The pipeline per conversion:
 browser: pick a song → it is uploaded once → select 3–10 s
 backend: cut the selection with ffmpeg (16 kHz mono WAV, loudest sample at −1 dBFS)
          → transcribe (mock | local | runpod) → note events
-         → 16th-grid text description (+ corpus priors + your guidance prompt)
-         → LLM writes Strudel code → validated in the real engine (retry ≤3)
+         → MIDI-To-Strudel writes code from them, and a program corrects its drums
+         → an LLM cleans it up (+ corpus priors + your guidance prompt)
+         → both versions are read by the real engine and compared, note for note
 browser: code in an embedded <strudel-editor> — play, edit, copy, regenerate
 ```
 
@@ -41,7 +42,8 @@ stage re-runs, so it is fast and costs no GPU/transcription time.
 - For `TRANSCRIBER=local`: the repo `.venv` and `models/` (YourMT3) checkouts
   (see `scripts/fetch_yourmt3.py`).
 - For real code generation: `ANTHROPIC_API_KEY` in `app/backend/.env`, or a
-  logged-in `claude` CLI (headless fallback). `LLM_PROVIDER=fake` needs neither.
+  logged-in `claude` CLI (headless fallback). `LLM_PROVIDER=fake` needs neither;
+  with `LLM_FAKE_DAMAGE=1` or `2` its clean-up changes a note, once or twice.
 
 ## Development
 
@@ -117,7 +119,19 @@ progress UI.
   (deterministic events), `local` (subprocess
   `scripts/yourmt3_transcribe.py`), `runpod` (the GPU worker in
   `gpu-worker/`; the contract is documented in the file).
-- **LLM stage** ([src/llm/](backend/src/llm/)): port of
+- **Clean-up** ([src/codegen/polish.mjs](backend/src/codegen/polish.mjs)), the usual
+  way: MIDI-To-Strudel writes the code, and the language model makes it nicer to read
+  and to hear. It may not change the song. So
+  [src/score/notes.mjs](backend/src/score/notes.mjs) compares what both codes play in
+  two rounds of the song: every pitch, time and length, every drum, the tempo, and whether a note is heard at all (has it a volume, does the page have its
+  sound: `src/score/sounds.json`). With a difference the model gets the list of them and
+  one more try. After that the visitor gets the code from before, with a sentence that
+  says why. That code is good on its own:
+  [src/codegen/drums.mjs](backend/src/codegen/drums.mjs) turns the tool's notes into
+  drums and gives all voices the same number of bars. A change in words may change notes;
+  the same comparison tells the visitor how many.
+- **Code from the notes alone** (`llm`, one of the other ways,
+  [src/llm/](backend/src/llm/)): port of
   `scripts/midi_to_strudel.py` — per-voice 16th-note grid text, system prompt
   with measured corpus priors (`analysis/results/`), the user's guidance
   spliced in as a style-only block, engine validation + event-density gate
@@ -153,7 +167,9 @@ progress UI.
 - Tests: `npm test` (needs `data_gen/node_modules`; in a git worktree the
   tests fall back to the main checkout's `data_gen` automatically). A suite
   without its dependency skips itself, so a green `npm test` can mean nothing
-  ran: check the `skipped` line.
+  ran: check the `skipped` line. `node test/many_songs.mjs 200` is for the comparison of
+  notes: songs of the training data's generator go through the converter, each is written
+  in other words once and damaged once.
 
 ## Frontend
 

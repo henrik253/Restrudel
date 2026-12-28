@@ -123,6 +123,7 @@ export function createSlips(converter, { song, code, heard }) {
       }),
     );
     $('leftout').hidden = !details.leftOut;
+    $('leftout').textContent = details.leftOut ?? '';
     for (const [id, text] of [
       ['prior', details.before],
       ['grid', details.grid],

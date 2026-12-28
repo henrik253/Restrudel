@@ -1,0 +1,12 @@
+[
+ {"inject":"paper.js","size":[390,664,2],"mobile":true,"url":"http://localhost:5173/?piece=5300478","wait":3000},
+ {"until":"paper.step()==='play' && paper.can('#bench .phone[data-strudel]')","timeout":60000,"label":"a piece is open"},
+ {"tap":"#bench [data-play]"},
+ {"until":"sketch.busy","timeout":60000,"label":"it plays"},
+ {"tap":"#bench [data-play]"},
+ {"until":"!sketch.busy","label":"and stops"},
+ {"tap":"#bench .phone[data-strudel]"},
+ {"until":"!!document.querySelector('#rack[open] .cm-content') && !!window.soundMap","timeout":180000,"label":"its code in Strudel's editor"},
+ {"until":"(()=>{const n=Object.keys(soundMap.get()).length;if(n!==window.had){window.had=n;window.since=Date.now()}return n>1000&&Date.now()-window.since>8000})()","timeout":120000,"label":"its sounds are there, and no more come"},
+ {"run":"(()=>{const kinds={};for(const [name,{data}] of Object.entries(soundMap.get()))(kinds[data?.type??'other']??=[]).push(name);return kinds})()"}
+]

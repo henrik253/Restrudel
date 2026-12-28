@@ -41,7 +41,9 @@
 //                                         out of time ("TIMED_OUT"; null: it works)
 //   {llm:{answer:"...", wait:3000}}       from now on the fake language model answers
 //                                         a wish with this, after so many ms;
-//                                         {breaks:400}: with this HTTP error instead
+//                                         {breaks:400}: with this HTTP error instead.
+//                                         {damage:1}: its next clean-up changes a note
+//                                         and has to be corrected; 2: the second one, too
 //   {asked:"text"}                        the last question to the language model must
 //                                         say this (its line in <out>/gpu.log)
 //   {reload:true}                         Page.reload, like the visitor's reload

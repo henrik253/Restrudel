@@ -485,7 +485,7 @@ describe('npm run examples', { skip: noEngine }, () => {
     const song = app.examples.songs[0];
     const half = await prepare(url, song, 'current');
     assert.equal(half.ok, false);
-    assert.match(half.text, /converted in .* not kept: LLM unavailable: no key/);
+    assert.match(half.text, /converted in .* not kept: The AI could not be reached, .*\. The server's log says more\.$/);
     assert.match((await prepare(url, { ...song, id: 'example:new' }, 'current')).text, /upload_not_found/);
     await stop();
     assert.match((await prepare(url, song, 'current')).text, /no connection/);

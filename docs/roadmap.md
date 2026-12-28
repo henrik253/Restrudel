@@ -1105,6 +1105,45 @@ Work packages, in dependency order:
         known, so that both can be scored the same way. That needs a graphics card.
   - [ ] Not tested here: a real phone with a real microphone, Safari, and the sound. When
         a song is "too quiet" is a guess until then.
+- [x] **A24 — Same notes** (architecture step 5, built 2026-12-28, branch `same-notes`;
+      active on the server after the next deploy):
+  - [x] **The AI's clean-up may not change the song.** It makes the converter's code nicer
+        to read and to hear, and until now nobody looked whether it still played the same.
+        Now a program reads both codes with the real engine and compares them note for
+        note, in two rounds of the song (`app/backend/src/score/notes.mjs`): pitch, time,
+        length, drums, tempo, and whether a note is heard at all. One without volume, or
+        with a sound that the page does not have, counts as missing (`sounds.json`, read
+        out of Strudel's editor in a real browser by `test/browser/sounds.mjs`).
+  - [x] **One correction, then the code from before.** With a difference the model gets the
+        list ("voice 2, bar 3, step 5: e4 became f4") and one more try, never a third. After
+        that the visitor gets the code without the clean-up and a sentence that says why:
+        "The AI's clean-up changed 3 notes, so this is the code without it."
+  - [x] **The code from before is good on its own** (`src/codegen/drums.mjs`). The converter
+        writes drums as notes of an instrument and ends every voice with its own last note,
+        so that a shorter one begins again too early. Now drums are drums that the machine
+        has, and all voices are equally long. Both used to be the AI's work, and were
+        missing whenever it failed.
+  - [x] **"Change it" says what has become of the notes:** "2 lines are different. The notes
+        are the same." The code from before is read while the AI writes.
+  - [x] **Claude Haiku 5.5** with little effort to think, at a tenth of the price for a
+        token (`LLM_MODEL`, `LLM_EFFORT`). An answer that is cut off, refused or slower than
+        a minute has a name of its own. A call that fails at once is made once more.
+  - [x] **To look at it:** `npm run stats` counts how the clean-ups have ended, in one word
+        each: `same`, `repaired`, `notes_changed`, `not_valid`, `cut_off`, `refused`,
+        `unavailable`.
+  - [x] Reading two rounds and giving back every note takes as long as counting the notes
+        of four bars did: 1.2 s instead of 1.3 s for a usual clip (5 bars), 3.9 s instead of
+        3.5 s for the longest one (11 bars), on a small machine. The places of the notes in
+        the text are left out now, because only an editor needs them.
+  - [x] Proof: 300 songs from the generator with 12,379 notes (`test/many_songs.mjs`).
+        Written in other words there was no false alarm, and one changed thing was found in
+        all 300. 388 server tests (70 new) and 333 page tests, none skipped. 95 faults were
+        put into the new code on purpose, one at a time, and a test fails for each. New runs
+        in a real browser: `paper-notes` and `notes`, with an AI that changes a note.
+  - [ ] Not tried here: the real model. How often it changes a note, and how often the
+        correction helps, `npm run stats` says after the deploy.
+  - [ ] Not judged: what a filter or an envelope does to the volume. A bass behind a very low
+        filter counts as heard.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while

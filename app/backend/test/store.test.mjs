@@ -452,6 +452,7 @@ describe('the uploaded songs', { skip: noSqlite }, () => {
     const app = await startApp(dir);
     let fail;
     const full = new Promise((_, reject) => { fail = reject; });
+    full.catch(() => {}); // on a busy machine it fails before the song has asked for its next part
     const body = Object.assign((async function* bytes() { yield Buffer.alloc(1000); await full; })(), { length: 2000 });
     const saving = app.uploads.save(body, { filename: 'song.mp3' });
     await until('the first bytes', () => readdirSync(folder).length === 1);

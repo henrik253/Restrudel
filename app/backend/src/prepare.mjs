@@ -51,7 +51,7 @@ export async function prepare(url, { id, part }, answer, { patienceMs = PATIENCE
       const took = `converted in ${((Date.now() - began) / 1000).toFixed(1)} s`;
       return msg.codegen === USUAL.codegen
         ? { ok: true, text: took }
-        : { ok: false, text: `${took}, but not kept: ${msg.meta?.polishSkipped ?? 'only half of it worked'}` };
+        : { ok: false, text: `${took}, but not kept: ${msg.meta?.polishSkipped ?? 'Only half of it worked.'} The server's log says more.` };
     }
     return { ok: false, text: Date.now() - began < patienceMs ? 'the server closed the connection' : 'no answer, given up' };
   } catch (e) {

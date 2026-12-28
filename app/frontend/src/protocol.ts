@@ -109,8 +109,10 @@ export interface JobResultMsg {
     codegen?: string;
     requestedMode?: CodegenMode;
     polished?: boolean;
-    /** Why polish was skipped, when it was. Worth surfacing: the user asked for it. */
+    /** The AI was to clean the code up, and this is the code without that: why, in a sentence for the visitor. */
     polishSkipped?: string;
+    /** How the clean-up ended, in one word: "same", "repaired", "notes_changed" … */
+    cleanUp?: string;
     voiceCount?: number;
     drumVoices?: number;
     validated?: boolean;
@@ -124,8 +126,11 @@ export interface JobResultMsg {
     classifier?: ClassifierDecision;
   };
   timings: { cutMs?: number; transcribeMs?: number; generateMs?: number };
-  /** The code before was changed in words, and with these. Not there when it was written from the notes. */
-  change?: { wish: string };
+  /**
+   * The code before was changed in words, and with these. Not there when it was written from the notes.
+   * `notes`: whether it still plays the same ones, in a sentence. Not there when nobody can say that.
+   */
+  change?: { wish: string; notes?: string };
   /** An example that somebody else has converted before: when that was (ms). */
   madeAt?: number;
 }

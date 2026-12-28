@@ -153,9 +153,21 @@ describe('a change', { skip: needsEngine }, () => {
     const llm = model(DARKER);
     const result = await change(llm);
     assert.deepEqual(result, {
-      code: withLines({ 6: '  .sound("sawtooth").lpf(300)' }), attempts: 1, llm: { model: 'stub', source: 'stub' }, change: { wish: 'darker bass' },
+      code: withLines({ 6: '  .sound("sawtooth").lpf(300)' }), attempts: 1, llm: { model: 'stub', source: 'stub' },
+      change: { wish: 'darker bass', notes: 'The notes are the same.' },
     });
     assert.equal(llm.asked.length, 1);
+  });
+
+  it('says whether the song is still the same', async () => {
+    const notes = async (answer) => (await change(model(answer))).change.notes;
+    // The recording is one bar long, so that is what it counts in, although it listens to four.
+    assert.equal(await notes(block(8, '$: s("bd hh cp hh").bank("RolandTR909")')), '1 note is different.');
+    // The visitor has written more than there was in the recording: this one is in bar 4.
+    assert.equal(await notes(block(5, '    [e2  -  g2 -] [a1 - c2 -] [e2 - a2 -]>`)')), '1 note is different.');
+    assert.equal(await notes(block(1, 'setcpm(140/4)')), 'The notes are the same, the tempo is different.');
+    assert.equal(await notes(block('1-4', 'setcpm(90/4)\n\n$: note(`<\n    [a1 - d2 -]')), '1 note and the tempo are different.');
+    assert.equal(await notes(block(9, '$: s("cp*2").gain(0)')), '2 notes are different.', 'what nobody hears is gone');
   });
 
   it('may be about the notes when the wish is', async () => {
@@ -243,6 +255,24 @@ describe('a change', { skip: needsEngine }, () => {
     for (const ms of took) assert.ok(ms < 10_000, `${ms} ms`);
   });
 
+  it('does not let the visitor wait for the code before it: that is read while the model writes', async () => {
+    const checks = [];
+    const measure = measurer((row) => checks.push(row.error ?? 'read'));
+    const llm = model(DARKER);
+    const slow = {
+      async complete(...question) {
+        await until('the code before the change is read', () => checks.length === 1, 60_000);
+        return llm.complete(...question);
+      },
+    };
+    assert.equal((await change(slow, { measure })).change.notes, 'The notes are the same.');
+    assert.deepEqual(checks, ['read', 'read']);
+    // And nobody goes on reading it when there is no answer to compare it with.
+    await assert.rejects(change(model(new Error('no answer')), { measure }), { code: 'llm_failed' });
+    await until('nobody reads any more', () => checks.length === 3);
+    assert.equal(checks[2], 'cancelled');
+  });
+
   it('takes no more room for an answer than the code can need', async () => {
     const llm = model(DARKER);
     await change(llm);
@@ -260,6 +290,16 @@ describe('when the language model does not answer', () => {
       code: 'llm_failed', message: 'The language model could not be asked for the change (400 invalid_request_error).',
     });
     await assert.rejects(change(model(new Error(CODE))), { code: 'llm_failed', message: /\(no answer\)/ });
+  });
+
+  it('it is asked once more when that came at once, and not a third time', async () => {
+    const busy = Object.assign(new Error('busy'), { status: 529 });
+    const llm = model(busy, DARKER);
+    assert.equal((await change(llm)).code, CODE.replace('lpf(800)', 'lpf(300)'));
+    assert.equal(llm.asked[1].prompt, llm.asked[0].prompt, 'the same question');
+    const never = model(busy);
+    await assert.rejects(change(never), { code: 'llm_failed', message: /\(529\)/ });
+    assert.equal(never.asked.length, 2);
   });
 
   it('because it was stopped, it is stopped', async () => {
@@ -427,9 +467,9 @@ describe('job.regenerate with code', () => {
     await rewrite({ code: TYPED, prompt: 'louder' });
     const rows = readSteps(dir, 0).filter((row) => row.revision > 1);
     assert.deepEqual(rows.map((row) => [row.revision, row.step, row.error]), [
-      // Two checks, because there is no engine here: the code before and after have the same trouble.
-      [2, 'llm', null], [2, 'check', 'not_valid'], [2, 'check', 'not_valid'], [2, 'change', null],
-      [3, 'llm', null], [3, 'llm', null], [3, 'change', 'change_failed'],
+      // There is no engine here: the code before and the one after it have the same trouble.
+      [2, 'check', 'not_valid'], [2, 'llm', null], [2, 'check', 'not_valid'], [2, 'change', null],
+      [3, 'check', 'not_valid'], [3, 'llm', null], [3, 'llm', null], [3, 'change', 'change_failed'],
     ]);
     assert.ok(!/louder|remark/.test(JSON.stringify(rows)));
   });

@@ -1,9 +1,11 @@
 // codegen/index.mjs — pick how note events become Strudel code (roadmap A7d).
 //
 //   m2s+polish  (default) deterministic MIDI-To-Strudel, then an LLM pass for
-//                readability + the user's guidance. Falls back to the raw tool
-//                output if the LLM is unavailable or its result won't evaluate.
-//   m2s          the tool alone — no LLM, fully deterministic, always available.
+//                readability + the user's guidance. Falls back to the code from
+//                before it, if the LLM is unavailable or its code does not play
+//                the same notes.
+//   m2s          the tool, corrected by drums.mjs — no LLM, fully deterministic,
+//                always available.
 //   llm          the original A2 path: step-grid description -> LLM -> validate.
 //
 // All three return the same shape, so the job orchestrator and the frontend do
@@ -20,7 +22,8 @@ export function normalizeMode(mode) {
 }
 
 /**
- * @returns {Promise<{code, mode, tempoBpm, meta, describeText?, attempts?, llm?}>}
+ * @returns {Promise<{code, mode, tempoBpm, meta, describeText?, attempts?, llm?, skipped?}>}
+ *   `skipped` is why there was no clean-up, for the log. For the visitor it is in `meta`
  */
 export async function generateCode({
   mode, events, tempoBpm, userPrompt, config, llm, signal, onProgress, measure,
@@ -46,8 +49,8 @@ export async function generateCode({
 
   if (chosen === 'm2s') {
     return {
-      code: tool.code,
-      rawCode: tool.code,
+      code: tool.playable,
+      rawCode: tool.playable,
       mode: 'm2s',
       tempoBpm: tool.tempoBpm,
       meta: { ...tool.meta, polished: false, validated: tool.validation.ok },
@@ -55,9 +58,10 @@ export async function generateCode({
   }
 
   const polish = await polishCode({
-    code: tool.code,
+    code: tool.playable,
+    bars: tool.bars,
+    played: tool.validation,
     voices: tool.voices,
-    events,
     userPrompt,
     config,
     llm,
@@ -68,19 +72,21 @@ export async function generateCode({
 
   return {
     code: polish.code,
-    // The pre-polish tool output — the debug analytics panel shows it next to
-    // the final code so the LLM's contribution is inspectable.
-    rawCode: tool.code,
+    // The code from before the clean-up — the debug analytics panel shows it next
+    // to the final code so the LLM's contribution is inspectable.
+    rawCode: tool.playable,
     // Report what actually happened, not what was asked for: a fallback to the
-    // raw tool output must be visible rather than silently labelled "polished".
+    // code from before must be visible rather than silently labelled "polished".
     mode: polish.polished ? 'm2s+polish' : 'm2s',
     tempoBpm: tool.tempoBpm,
     llm: polish.llm,
+    skipped: polish.reason,
     meta: {
       ...tool.meta,
       requestedMode: 'm2s+polish',
       polished: polish.polished,
-      ...(polish.reason ? { polishSkipped: polish.reason } : {}),
+      cleanUp: polish.ending,
+      ...(polish.note ? { polishSkipped: polish.note } : {}),
       validated: tool.validation.ok,
     },
   };

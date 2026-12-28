@@ -334,7 +334,8 @@ test('while the code is changed it stays on the sheet: the page is not back at t
     await step();
   }
   assert.equal(p.state.changing, true, 'the server says "done" before it sends the code');
-  await p.answer({ code: 'darker', change: { wish: 'darker bass' } });
+  await p.answer({ code: 'darker', change: { wish: 'darker bass', notes: 'The notes are the same.' } });
+  assert.equal(p.state.details?.notes, 'The notes are the same.');
   const { changing, code, undo, redo, wish, problem } = p.state;
   assert.deepEqual([changing, code, undo, redo, wish, problem], [false, 'darker', 'darker bass', null, null, null]);
   assert.equal(p.state.piece, piece, 'the notes are the same, so the picture stays');

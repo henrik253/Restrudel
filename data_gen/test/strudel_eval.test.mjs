@@ -13,8 +13,8 @@ const played = (pattern, cps) =>
     .filter((hap) => hap.hasOnset())
     .map((hap) => [hap.whole.begin.valueOf(), hap.duration.valueOf(), hap.value]);
 
-async function here(code) {
-  const { pattern, cps } = await evalStrudel(code);
+async function here(code, options) {
+  const { pattern, cps } = await evalStrudel(code, options);
   return { cps, notes: played(pattern, cps) };
 }
 
@@ -37,13 +37,45 @@ const SONGS = {
   'a change without any voice': 'each(x => x.fast(2))\nall(x => x.gain(.5))\ns("bd sd")',
   'the voices before hush() are gone': '$: s("bd*4")\nall(x => x.fast(2))\neach(x => x.gain(.5))\nhush()\n$: s("cp")',
   'loops that fill the bar': 'setcps(0.6)\n$: s("breaks").loopAt(2)\n$: s("breaks").fit()\n$: s("breaks").splice(4, "0 2")',
+  'all of the mini-notation, and the same text twice':
+    '$: note(`<[c3 e3@3 ~ g3!2] [c3,e3,g3](3,8,<0 2>) {c4 d4 e4}%4 c3 .. e3>`).s("saw")\n$: s("bd? [hh|cp]*4 _ sd:2/2").every("<2 3>", x => x.fast("2"))\n$: s("bd? [hh|cp]*4 _ sd:2/2")',
 };
 for (const [name, code] of Object.entries(SONGS))
   test(name, async () => {
     const ours = await here(code);
     assert.ok(ours.notes.length > 0);
     assert.deepEqual(ours, await inTheRepl(code));
+    assert.deepEqual(await here(code, { places: false }), ours, 'without the places in the code');
   });
+
+test('without the places in the code, a mistake is still found, in the same line', async () => {
+  const wrong = [
+    'setcpm(30)\n$: s("bd")\n$: note(`<c3\n  [e3 g3>`)',
+    '$: s("bd [sd")\n$: s("hh]")',
+    'setcpm(30)\nconst unused = () => note("c3 [")\ns("bd")', // the page would stumble over it, too
+    '$: s("bd").nothing()\n$: s("bd [sd")',
+    's("bd"',
+  ];
+  const mistake = (code, options) => here(code, options).then(() => 'none', (e) => e.message);
+  for (const code of wrong) {
+    const message = await mistake(code);
+    assert.notEqual(message, 'none');
+    assert.equal(await mistake(code, { places: false }), message);
+  }
+  assert.match(await mistake(wrong[0], { places: false }), /parse error at line 4/);
+  assert.match(await mistake(wrong[2], { places: false }), /parse error at line 2/);
+});
+
+test('an event knows its voice, and its place in the code unless nobody wants it', async () => {
+  const code = '$: s("bd*2").gain("1 .5")\n_$: s("cp")\nx: note("c3 e3").s("saw").lpf(300)\nall(x => x.room(.2))';
+  for (const places of [true, false]) {
+    const { pattern, voices } = await evalStrudel(code, { places });
+    const events = pattern.queryArc(0, 1).filter((hap) => hap.hasOnset());
+    assert.equal(voices, 2);
+    assert.deepEqual(events.map((hap) => [hap.context.voice, hap.value.s]), [[1, 'bd'], [1, 'bd'], [2, 'saw'], [2, 'saw']]);
+    assert.equal(events.every((hap) => hap.context.locations?.length > 0), places);
+  }
+});
 
 test('generated code gets nothing that only strudel.cc has', async () => {
   await assert.rejects(here("samples('github:a/b'); s('bd')"), /samples is not defined/);

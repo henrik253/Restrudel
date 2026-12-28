@@ -15,6 +15,7 @@ export function engineBundle(dataGenDir) {
     const { outputFiles } = buildSync({
       entryPoints: [GUEST],
       alias: { strudel_eval: join(dataGenDir, 'strudel_eval.mjs') },
+      nodePaths: [join(dataGenDir, 'node_modules')], // where guest.mjs finds the engine
       bundle: true,
       write: false,
       format: 'iife',

@@ -37,6 +37,13 @@ function amount(env, name, fallback) {
   throw new Error(`${name}=${text} cannot be used. It has to be a number from 0 on, like 5 or 0.25, without a unit.`);
 }
 
+/** One of a few words. A wrong one ends the start with a sentence, and not every call later. */
+function oneOf(env, name, words, fallback) {
+  const word = env[name] || fallback;
+  if (words.includes(word)) return word;
+  throw new Error(`${name}=${word} cannot be used. It has to be one of: ${words.join(', ')}.`);
+}
+
 // `npm run dev` serves the page on another port than the backend
 // (app/frontend/src/lib/upload.ts), so the two Vite addresses have to be
 // allowed while developing — and only then.
@@ -83,10 +90,15 @@ export function loadConfig(env = process.env) {
     defaultCodegen: env.CODEGEN ?? 'm2s+polish',
     llm: {
       provider: env.LLM_PROVIDER ?? 'auto', // auto | fake
-      model: env.LLM_MODEL ?? 'claude-haiku-4-5',
+      model: env.LLM_MODEL ?? 'claude-haiku-5-5',
+      // How much it thinks before it answers. Only sent to a model that knows it.
+      effort: oneOf(env, 'LLM_EFFORT', ['low', 'medium', 'high', 'xhigh', 'max'], 'low'),
       apiKey: env.ANTHROPIC_API_KEY,
-      timeoutMs: int(env.LLM_TIMEOUT_MS, 300_000),
+      timeoutMs: int(env.LLM_TIMEOUT_MS, 60_000), // of one call
+      pauseMs: 1000, // before a call that failed at once is made again
       maxAttempts: 3,
+      // So many answers of the fake one change a note (client.mjs).
+      fakeDamage: int(env.LLM_FAKE_DAMAGE, 0),
     },
     runpod: {
       apiKey: env.RUNPOD_API_KEY,
@@ -145,7 +157,8 @@ export function loadConfig(env = process.env) {
     },
     jobTtlMs: int(env.JOB_TTL_MS, 60 * 60 * 1000),
     validateTimeoutMs: int(env.VALIDATE_TIMEOUT_MS, 30_000),
-    changeCheckTimeoutMs: 10_000, // the same for a change in words (codegen/edit.mjs), which checks more often
+    // The same for a change in words (codegen/edit.mjs), which checks more often.
+    changeCheckTimeoutMs: int(env.CHANGE_CHECK_TIMEOUT_MS, 10_000),
     limits: {
       maxPayloadBytes: 1024 * 1024, // ws frame cap; connection dies above this
       maxWavBytes: int(env.MAX_WAV_BYTES, 700_000), // 10 s @ 16 kHz mono PCM16 = ~320 KB
