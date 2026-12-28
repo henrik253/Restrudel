@@ -102,12 +102,7 @@ export function ResultView({
         </p>
       )}
 
-      {result.meta?.polishSkipped && (
-        <p className={styles.notice}>
-          The AI polish step was skipped — you're seeing the direct conversion.{' '}
-          <span className="mono">{result.meta.polishSkipped}</span>
-        </p>
-      )}
+      {result.meta?.polishSkipped && <p className={styles.notice}>{result.meta.polishSkipped}</p>}
 
       <StrudelRepl ref={replRef} code={result.code} version={version} onPlayingChange={setPlaying} />
       <p className={styles.playHint}>Edit the code live — it's yours now.</p>

@@ -97,7 +97,7 @@ describe('a clean-up', { skip: missing }, () => {
 
   it('that changes them twice is for nothing', async () => {
     const outcome = await convert([wrong, wrong]);
-    assertWithout(outcome, 'notes_changed', /^The clean-up changed \d notes, so this is the code without it\.$/);
+    assertWithout(outcome, 'notes_changed', /^The AI’s clean-up changed \d notes, so this is the code without it\.$/);
     assert.equal(steps(outcome.rows), 'convert, check, llm, check: notes_changed, llm, check: notes_changed');
     assert.equal(outcome.usd, 2 * ONE);
     const slower = nicer.replace('120/4', '100/4');

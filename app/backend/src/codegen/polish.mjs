@@ -77,9 +77,9 @@ Correct only these places, and leave the rest of your answer as it is. Output on
 const ENDINGS = {
   same: null,
   repaired: null,
-  notes_changed: ({ what }) => `The clean-up changed ${what}, so this is the code without it.`,
-  not_valid: () => 'After the clean-up the code did not run any more, so this is the code without it.',
-  cut_off: () => 'The clean-up broke off in the middle, so this is the code without it.',
+  notes_changed: ({ what }) => `The AI’s clean-up changed ${what}, so this is the code without it.`,
+  not_valid: () => 'After the AI’s clean-up the code did not run any more, so this is the code without it.',
+  cut_off: () => 'The AI’s clean-up broke off in the middle, so this is the code without it.',
   refused: () => 'The AI did not want to clean up this code, so this is the code without it.',
   unavailable: () => 'The AI could not be reached, so this is the code without its clean-up.',
 };

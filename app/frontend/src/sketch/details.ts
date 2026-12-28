@@ -9,8 +9,10 @@ export interface Details {
   grid: string | null;
   /** The code as it was before the AI. Null: no AI was there, or it wrote the code by itself. */
   before: string | null;
-  /** The AI was to clean the code up and could not. */
-  leftOut: boolean;
+  /** Why this is the code without the AI's clean-up, in a sentence. Null: it was cleaned up, or it was not meant to be. */
+  leftOut: string | null;
+  /** What the change in words has done to the notes, in a sentence. Null: there was none, or nobody knows. */
+  notes: string | null;
   /** How the notes have become code. */
   way: CodegenMode;
 }
@@ -60,6 +62,7 @@ export function detailsOf(result: JobResultMsg): Details {
     ] as const
   ).flatMap(([what, ms]) => (ms === undefined ? [] : [`${seconds(ms)} ${what}`]));
   const heard = listener(result);
+  const notes = change?.notes ?? null;
   const voices = meta?.voiceCount ? `, in ${meta.voiceCount} ${meta.voiceCount === 1 ? 'voice' : 'voices'}` : '';
   return {
     facts: [
@@ -68,15 +71,18 @@ export function detailsOf(result: JobResultMsg): Details {
       ...(heard ? ([['Heard by', heard]] as [string, string][]) : []),
       ['Written by', writer(result)],
       ...(change
-        ? ([['Last change', `${llm ? `the AI (${nameOf(llm)}), ` : ''}${seconds(timings.generateMs ?? 0)}`]] as [
-            string,
-            string,
-          ][])
+        ? ([
+            [
+              'Last change',
+              `${llm ? `the AI (${nameOf(llm)}), ` : ''}${seconds(timings.generateMs ?? 0)}${notes ? `. ${notes}` : ''}`,
+            ],
+          ] as [string, string][])
         : []),
     ],
     grid: describeText ?? null,
     before: result.codegen === 'm2s+polish' ? (rawCode ?? null) : null,
-    leftOut: !!meta?.polishSkipped,
+    leftOut: meta?.polishSkipped ?? null,
+    notes,
     way: meta?.requestedMode ?? result.codegen,
   };
 }
