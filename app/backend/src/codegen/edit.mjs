@@ -13,7 +13,7 @@ import { failedAtOnce, pause } from '../llm/client.mjs';
 import { describeGrids, toStepGrid } from '../llm/describe.mjs';
 import { readNotes } from '../llm/validate.mjs';
 import { ERR } from '../protocol.mjs';
-import { compareNotes } from '../score/notes.mjs';
+import { compareNotes, twoRounds } from '../score/notes.mjs';
 
 /** The second one is told what was wrong with the first. */
 const ATTEMPTS = 2;
@@ -196,10 +196,10 @@ async function change({ code, wish, marked, events, tempoBpm, config, llm, signa
   const free = marked ? linesOf(code, marked) : { from: 1, to: code.split('\n').length };
   const question = buildChangePrompt({ code, wish, marked, events, tempoBpm });
   const timeoutMs = Math.min(config.changeCheckTimeoutMs, config.validateTimeoutMs);
-  // Nobody knows how long the visitor's own song is. It is heard as long as the recording,
-  // or a little longer.
+  // Nobody knows how long the visitor's own song is. Two rounds of the recording are heard,
+  // or a little more of a very short one.
   const { nBars } = toStepGrid(events, tempoBpm);
-  const bars = Math.max(4, nBars);
+  const bars = Math.max(4, twoRounds(nBars));
 
   async function check(text, until = signal) {
     const played = await readNotes(text, { config, signal: until, measure, timeoutMs, bars });

@@ -6,7 +6,7 @@
 
 /** The most of each. guest.mjs keeps to them; an answer with more is a lie. */
 export const MOST = {
-  notes: 10_000, // the longest clip has 12 bars, and a very full bar has 300 notes
+  notes: 10_000, // two rounds of the longest clip have 24 bars, and a very full bar has 300 notes
   controls: 50, // of one note
   text: 100, // characters: a name, a sound, a value
   digits: 15, // of each half of a fraction: more would not fit into a number

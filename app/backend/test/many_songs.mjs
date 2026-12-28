@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 import { generateWithM2S } from '../src/codegen/m2s.mjs';
-import { compareNotes } from '../src/score/notes.mjs';
+import { compareNotes, twoRounds } from '../src/score/notes.mjs';
 import { change, DAMAGE, rewritten } from './damage.mjs';
 import { findDataGenDir, hear } from './helpers.mjs';
 import { config, missing } from './songs.mjs';
@@ -53,6 +53,14 @@ const WHOLE = {
   'a voice is gone': (code, voice) => code.includes('$', code.indexOf('$') + 1) && code.split('\n\n').toSpliced(voice, 1).join('\n\n'),
   'a voice is there twice': (code, voice) => code.split('\n\n').toSpliced(voice, 0, code.split('\n\n')[voice]).join('\n\n'),
   'a voice has a bar more': (code, voice, bar, bars) => bars > 1 && change(code, voice, (song) => song.bars.push([[]])),
+  'a voice plays its first bar once more': (code, voice) => {
+    let matters = false; // not when all of its bars are the same
+    const other = change(code, voice, (song) => {
+      matters = song.bars.some((bar) => String(bar) !== String(song.bars[0]));
+      song.bars.push(song.bars[0]);
+    });
+    return matters && other;
+  },
 };
 
 /** One thing that is wrong, at a place that nobody has chosen: [what, code]. */
@@ -93,7 +101,7 @@ for (let seed = first; sum.songs < count; seed++) {
     wrong.push(`song ${seed}: ${validation.error ?? 'the tool writes in another way than we know'}`);
     break;
   }
-  const against = async (code) => compareNotes(validation, await hear(code, bars + 1), { bars });
+  const against = async (code) => compareNotes(validation, await hear(code, twoRounds(bars)), { bars });
 
   const words = rewritten(playable, random);
   const harmless = await against(words);

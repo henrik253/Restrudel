@@ -5,7 +5,7 @@
 // scripts/midi_to_strudel.py.
 import { unmeasured } from '../lib/measure.mjs';
 import { evaluateInSandbox } from '../sandbox/index.mjs';
-import { compareNotes } from '../score/notes.mjs';
+import { compareNotes, twoRounds } from '../score/notes.mjs';
 
 /**
  * @returns {Promise<{ok: true, events: number} | {ok: false, error: string}>}
@@ -35,15 +35,14 @@ export function readNotes(code, { measure = unmeasured, bars, ...options }) {
 
 /**
  * Does this code run, and does it play the same song of `bars` bars as `before`? That comes
- * from readNotes, with one bar more: there the song begins again, and that has to be the same,
- * too. `difference` is what score/notes.mjs says. A song that has changed is a check that has
- * failed.
+ * from readNotes, two rounds of it. `difference` is what score/notes.mjs says. A song that has
+ * changed is a check that has failed.
  *
  * @returns {Promise<{ok: true, events: number, difference: object} | {ok: false, error: string}>}
  */
 export function checkAgainst(before, code, { measure = unmeasured, bars, ...options }) {
   return measure('check', async (row) => {
-    const after = await evaluated(code, { cycles: bars + 1, ...options });
+    const after = await evaluated(code, { cycles: twoRounds(bars), ...options });
     if (!after.ok) {
       row.error = 'not_valid';
       return after;

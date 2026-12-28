@@ -137,6 +137,13 @@ function moved(left, right) {
   return { found, left: alone, right: [...rest, ...[...there.values()].flat()] };
 }
 
+/**
+ * How many bars to read of a song that has so many. In the second round a voice with a bar
+ * too many, or too few, is out of step. One bar more would not show it: the last bar may be
+ * the same as the first.
+ */
+export const twoRounds = (bars) => 2 * bars;
+
 /** Every difference between two lists of heard notes, as {kind, was, is}. */
 function differences(before, after) {
   const audible = (note) => note.silent === null;
@@ -172,8 +179,8 @@ const time = (difference) => Math.min(difference.was?.at ?? Infinity, difference
  *
  * @param before what the code before plays: {cps, notes} of readNotes
  * @param after  the same of the code after
- * @param {{bars: number}} song how many bars it has. Read one bar more than that: there the
- *   song begins again, and a voice that has become longer or shorter is out of step
+ * @param {{bars: number}} song how many bars it has. Only what is different in them is counted,
+ *   and what comes after them (twoRounds) has to be the same, too
  * @returns {{same: boolean, count: number, missing: number, extra: number, changed: number, moved: number,
  *            length: number, silent: number, tempo: boolean, loop: boolean, what: string|null, lines: string[]}}
  *   `count` is the number of all notes that differ; `what` says it in words ("3 notes and the

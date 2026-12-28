@@ -11,7 +11,7 @@ import { extractCode } from '../llm/generate.mjs';
 import { corpusPriors } from '../llm/prompts.mjs';
 import { checkAgainst, readNotes } from '../llm/validate.mjs';
 import { ERR } from '../protocol.mjs';
-import { listed } from '../score/notes.mjs';
+import { listed, twoRounds } from '../score/notes.mjs';
 
 /** The most that one clean-up may ask: once, and once more to correct it. */
 const CALLS = 2;
@@ -90,7 +90,7 @@ const ENDINGS = {
  * @param {object} what
  * @param {string} what.code the code from before, good enough to be heard as it is
  * @param {number} what.bars how many bars it has
- * @param {object} [what.played] what it plays in one bar more (readNotes). Without it, it is read here
+ * @param {object} [what.played] what it plays in two rounds (readNotes). Without it, it is read here
  * @returns {Promise<{code: string, polished: boolean, ending: string, note?: string, reason?: string, llm?: object}>}
  *   `ending` is one word (ENDINGS). When the clean-up was for nothing, `note` says so to the
  *   visitor, and `reason` to the log
@@ -134,7 +134,7 @@ export async function polishCode({
     else {
       // The code from before always runs. If it could not be read, this computer had too
       // much to do, and has had time since then.
-      before ??= await readNotes(code, { ...check, bars: bars + 1 });
+      before ??= await readNotes(code, { ...check, bars: twoRounds(bars) });
       if (!before.ok) return without('not_valid', `the code before the clean-up could not be read: ${before.error}`);
       const after = await checkAgainst(before, polished, { ...check, bars });
       if (after.ok && after.difference.same) {

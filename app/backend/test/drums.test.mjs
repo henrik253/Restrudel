@@ -120,7 +120,7 @@ describe('what comes out of the tool', { skip: missing }, () => {
       });
       assert.equal(playable, code);
       assert.deepEqual([meta.corrected, meta.drumBank, bars], [false, undefined, 5]);
-      assert.equal(validation.notes.filter((n) => n.voice === 1).length, 18, 'five bars and one more');
+      assert.equal(validation.notes.filter((n) => n.voice === 1).length, 30, 'two rounds of five bars');
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

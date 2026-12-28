@@ -122,9 +122,8 @@ progress UI.
 - **Clean-up** ([src/codegen/polish.mjs](backend/src/codegen/polish.mjs)), the usual
   way: MIDI-To-Strudel writes the code, and the language model makes it nicer to read
   and to hear. It may not change the song. So
-  [src/score/notes.mjs](backend/src/score/notes.mjs) compares what both codes play, all
-  bars and the beginning of the next round: every pitch, time and length, every drum, the
-  tempo, and whether a note is heard at all (has it a volume, does the page have its
+  [src/score/notes.mjs](backend/src/score/notes.mjs) compares what both codes play in
+  two rounds of the song: every pitch, time and length, every drum, the tempo, and whether a note is heard at all (has it a volume, does the page have its
   sound: `src/score/sounds.json`). With a difference the model gets the list of them and
   one more try. After that the visitor gets the code from before, with a sentence that
   says why. That code is good on its own:

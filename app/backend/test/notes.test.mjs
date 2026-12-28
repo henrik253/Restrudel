@@ -4,29 +4,29 @@
 import assert from 'node:assert/strict';
 import { before, describe, it } from 'node:test';
 
-import { compareNotes, listed, pageHas } from '../src/score/notes.mjs';
+import { compareNotes, listed, pageHas, twoRounds } from '../src/score/notes.mjs';
 import { change, DAMAGE } from './damage.mjs';
 import { findDataGenDir, hear } from './helpers.mjs';
 import { band, longest, missing, piano, written } from './songs.mjs';
 
 const at = ({ begin }) => begin.split('/').reduce((above, below) => above / below);
 
-/** Compares two codes over `bars` bars, and the beginning of the next round. */
-const compare = async (one, other, bars = 4) => compareNotes(await hear(one, bars + 1), await hear(other, bars + 1), { bars });
+/** Compares two codes that have `bars` bars. */
+const compare = async (one, other, bars = 4) => compareNotes(await hear(one, twoRounds(bars)), await hear(other, twoRounds(bars)), { bars });
 
 describe('a changed note', { skip: missing }, () => {
   const songs = { 'drums, bass and chords': band, 'a piano alone': piano, 'the longest clip': longest };
   /** What the song plays when only this voice of it has changed: the others are not read again. */
   const withVoice = async ({ code, bars, plays }, voice, damaged) => {
     const parts = damaged.split('\n\n');
-    const { cps, notes } = await hear(`${parts[0]}\n\n${parts[voice]}`, bars + 1);
+    const { cps, notes } = await hear(`${parts[0]}\n\n${parts[voice]}`, twoRounds(bars));
     return { cps, notes: [...plays.notes.filter((n) => n.voice !== voice), ...notes.map((n) => ({ ...n, voice }))] };
   };
   const codes = new Map();
   before(async () => {
     for (const [name, song] of Object.entries(songs)) {
       const { code, bars } = await written(song);
-      codes.set(name, { code, bars, plays: await hear(code, bars + 1) });
+      codes.set(name, { code, bars, plays: await hear(code, twoRounds(bars)) });
     }
   });
 
@@ -65,7 +65,7 @@ describe('a changed note', { skip: missing }, () => {
     it(`and so is a whole voice, and the tempo: ${name}`, async () => {
       const { code, bars, plays } = codes.get(name);
       const parts = code.split('\n\n');
-      const against = async (other) => compareNotes(plays, await hear(other, bars + 1), { bars });
+      const against = async (other) => compareNotes(plays, await hear(other, twoRounds(bars)), { bars });
       const size = plays.notes.filter((n) => n.voice === 1 && at(n) < bars).length;
 
       const twice = await against([...parts, parts[1]].join('\n\n'));
@@ -94,6 +94,11 @@ describe('a changed note', { skip: missing }, () => {
     assert.match(found.lines[0], /every voice needs exactly 5 bars/);
     const shorter = await compare(code, change(code, 1, (song) => song.bars.pop()), bars);
     assert.ok(shorter.extra > 0, 'in its last bar it is at its beginning again');
+    // Nobody counts well: here the voice has a third "a b", but only half of it.
+    const song = (bass) => `setcpm(120/4)\n\n$: s("bd*4")\n$: note("<${bass}>").s("piano")`;
+    const halfAgain = await compare(song('a2 e2 a2 e2'), song('a2 e2 a2 e2 a2'));
+    assert.deepEqual([halfAgain.same, halfAgain.count, halfAgain.loop], [false, 0, true], 'right until the second bar of the next round');
+    assert.equal((await compare(song('a2 e2 a2 e2'), song('a2 e2'))).same, true, 'and this is the same song');
   });
 });
 

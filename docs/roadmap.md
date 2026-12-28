@@ -1110,11 +1110,10 @@ Work packages, in dependency order:
   - [x] **The AI's clean-up may not change the song.** It makes the converter's code nicer
         to read and to hear, and until now nobody looked whether it still played the same.
         Now a program reads both codes with the real engine and compares them note for
-        note, all bars and the first one of the next round
-        (`app/backend/src/score/notes.mjs`): pitch, time, length, drums, tempo, and whether
-        a note is heard at all. One without volume, or with a sound that the page does not
-        have, counts as missing (`sounds.json`, read out of Strudel's editor in a real
-        browser by `test/browser/sounds.mjs`).
+        note, in two rounds of the song (`app/backend/src/score/notes.mjs`): pitch, time,
+        length, drums, tempo, and whether a note is heard at all. One without volume, or
+        with a sound that the page does not have, counts as missing (`sounds.json`, read
+        out of Strudel's editor in a real browser by `test/browser/sounds.mjs`).
   - [x] **One correction, then the code from before.** With a difference the model gets the
         list ("voice 2, bar 3, step 5: e4 became f4") and one more try, never a third. After
         that the visitor gets the code without the clean-up and a sentence that says why:

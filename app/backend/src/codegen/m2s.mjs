@@ -22,6 +22,7 @@ import { eventsToMidi } from '../midi/index.mjs';
 import { unmeasured } from '../lib/measure.mjs';
 import { runCommand } from '../lib/subprocess.mjs';
 import { readNotes } from '../llm/validate.mjs';
+import { twoRounds } from '../score/notes.mjs';
 import { BANK, withDrums } from './drums.mjs';
 
 const SCRIPT = 'Midi-to-Strudel.py';
@@ -105,8 +106,8 @@ export async function generateWithM2S({
     const bars = corrected?.bars ?? barsOf(events, bpm, config.m2s.notesPerBar);
     // No density check: this output is derived from the events by construction, so
     // density cannot drift. The question is only whether the code evaluates, and what
-    // it plays: the clean-up is measured against that, up to where the song begins again.
-    const validation = await readNotes(playable, { bars: bars + 1, config, signal, measure });
+    // it plays: the clean-up is measured against two rounds of that.
+    const validation = await readNotes(playable, { bars: twoRounds(bars), config, signal, measure });
 
     return {
       code,
