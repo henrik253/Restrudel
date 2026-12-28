@@ -93,7 +93,7 @@ const ENDINGS = {
  * @param {object} [what.played] what it plays in one bar more (readNotes). Without it, it is read here
  * @returns {Promise<{code: string, polished: boolean, ending: string, note?: string, reason?: string, llm?: object}>}
  *   `ending` is one word (ENDINGS). When the clean-up was for nothing, `note` says so to the
- *   visitor, and `reason` to the log: it holds nothing of what the visitor typed
+ *   visitor, and `reason` to the log
  */
 export async function polishCode({
   code, voices = [], bars = 4, played, userPrompt, config, llm, signal, onProgress, measure,
