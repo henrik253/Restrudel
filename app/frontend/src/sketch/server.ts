@@ -5,12 +5,12 @@
 import { markedIn } from '../examples.ts';
 import { Conversion, type ConversionState } from '../lib/conversion.ts';
 import { sentenceFor, type Fault } from '../lib/errors.ts';
-import { isWorking } from '../lib/jobstate.ts';
+import { isWorking, placeInLine } from '../lib/jobstate.ts';
 import type { Part } from '../lib/keep.ts';
 import { codeOf, redoes, undoes } from '../lib/versions.ts';
 import { apiUrl } from '../lib/upload.ts';
 import { DEFAULT_PEAK_DB } from '../lib/wav.ts';
-import type { JobResultMsg } from '../protocol.ts';
+import type { JobNotesMsg, JobResultMsg } from '../protocol.ts';
 import type { Choices, Converter, ConverterState, Piece } from './converter.ts';
 import { detailsOf, type Details } from './details.ts';
 import { drawn, played } from './score.ts';
@@ -78,7 +78,7 @@ function awaited({ job, track, repairing, preparing }: ConversionState): string 
   if (preparing) return null;
   if (job.restoring) return 'Looking for your conversion';
   if (job.pendingRequestId) return 'Asking the server';
-  if (job.status === 'queued') return 'Waiting for a free place';
+  if (job.status === 'queued') return `Waiting for a free place${placeInLine(job)}`;
   return null;
 }
 
@@ -98,6 +98,8 @@ export class Server implements Converter {
   private lastFault: Fault | null = null;
   private problem: ConverterState['problem'] = null;
   private piece: Piece | null = null;
+  /** The same before its code is there. */
+  private notes: Piece | null = null;
   private explained: JobResultMsg | null = null;
   private details: Details | null = null;
   private listeners: (() => void)[] = [];
@@ -182,6 +184,11 @@ export class Server implements Converter {
     if (!isWorking(this.conversion.getState().job)) this.conversion.regenerate({ bpmOverride: bpm, codegen: way });
   };
 
+  finish = () => {
+    this.own = null;
+    if (!isWorking(this.conversion.getState().job)) this.conversion.finish();
+  };
+
   forget = async (every = false) => {
     this.own = this.asked = this.starting = null;
     if (every) await this.conversion.forgetEverySong();
@@ -207,7 +214,9 @@ export class Server implements Converter {
       step: working ? step : null,
       said: changing ? (sheet?.wish ? 'Changing the code' : 'Writing the code once more') : said,
       problem: this.problemOf(this.own ?? (repairing ? null : job.error), onSheet(job)),
-      piece: this.pieceOf(job.result),
+      // In this order: the piece that has got its code is the one whose notes were there.
+      piece: (this.piece = this.pieceOf(job.result)),
+      notes: (this.notes = this.pieceOf(job.notes)),
       code: sheet && codeOf(sheet.history),
       undo: sheet && undoes(sheet.history),
       redo: sheet && redoes(sheet.history),
@@ -253,28 +262,30 @@ export class Server implements Converter {
 
   /**
    * One object for one conversion. When its code is changed or written again the
-   * notes stay what they are, and so do the picture and the music. Only another
-   * tempo, or another beginning, puts them on another grid.
+   * notes stay what they are, and so do the picture and the music, and the same is
+   * so when its first code comes to the notes. Only another tempo, or another
+   * beginning, puts them on another grid.
    */
-  private pieceOf(result: JobResultMsg | null) {
-    if (!result) return (this.piece = null);
-    const { jobId, events, tempoBpm, offsetSec = 0, madeAt } = result;
+  private pieceOf(from: JobResultMsg | JobNotesMsg | null): Piece | null {
+    if (!from) return null;
+    const { jobId, events, tempoBpm, offsetSec = 0 } = from;
     const id = `${jobId}/${tempoBpm}`;
-    if (this.piece?.id === id && Math.abs((this.piece.start ?? 0) - offsetSec) < 0.01) return this.piece;
-    if (madeAt === undefined) this.refused = null; // there is money again
+    const known = [this.piece, this.notes].find((p) => p?.id === id && Math.abs((p.start ?? 0) - offsetSec) < 0.01);
+    if (known) return known;
+    const ready = 'madeAt' in from && from.madeAt !== undefined;
+    if (!ready) this.refused = null; // there is money again
     const end = Math.max(1, ...events.map((e) => e.onset + e.duration));
     const part = this.conversion.partOf(jobId) ?? { start: 0, end };
-    this.piece = {
+    return {
       id,
       job: jobId,
       part,
       start: offsetSec,
-      drawn: drawn(events, tempoBpm, result),
+      drawn: drawn(events, tempoBpm, from),
       heard: played(events, part.end - part.start, tempoBpm),
       written: null,
-      ready: madeAt !== undefined,
+      ready,
     };
-    return this.piece;
   }
 
   private detailsOf(result: JobResultMsg | null) {

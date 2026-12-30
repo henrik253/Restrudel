@@ -4,12 +4,14 @@
 // state resent. A page finds its job in the same way after the server was away.
 import { OUR_FAULT } from './jobs.mjs';
 import { fromThisMachine, visitorOf } from './limits.mjs';
-import { MSG, ERR, decodeBinaryJobFrame, parseWavHeader } from './protocol.mjs';
+import { MSG, ERR, PROTOCOL, decodeBinaryJobFrame, parseWavHeader } from './protocol.mjs';
 
 /** @param {{uploads: {get: (id: string) => object|null}}} deps `uploads` knows the example songs as well */
 export function createConnectionHandler({ config, jobManager, uploads, limits, log }) {
   /** @type {Map<string, Set<import('ws').WebSocket>>} jobId -> sockets, never an empty set */
   const subscribers = new Map();
+  /** The pages that are new enough for job.notes. @type {WeakSet<import('ws').WebSocket>} */
+  const knowNotes = new WeakSet();
   /** What was counted for a job that is not over yet: "<job>/<revision>" -> {what, visitor} */
   const counted = new Map();
 
@@ -24,6 +26,18 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
     for (const ws of subs) for (const msg of stateMessages(job, extra)) send(ws, msg);
   });
 
+  jobManager.on('notes', (job) => {
+    for (const ws of subscribers.get(job.id) ?? []) sendNotes(ws, job);
+  });
+
+  /** On the grid of the code, so that nothing in the drawing moves when the code comes. */
+  function sendNotes(ws, { id, revision, events, grid }) {
+    if (!grid || !knowNotes.has(ws)) return;
+    send(ws, {
+      type: MSG.JOB_NOTES, jobId: id, revision, events, tempoBpm: grid.bpm, offsetSec: grid.start, stepsPerBar: grid.steps,
+    });
+  }
+
   /** The messages describing a job's current state (also used for resend-on-subscribe). */
   function stateMessages(job, extra = {}) {
     if (job.status === 'error') {
@@ -37,6 +51,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
       ...(extra.message ?? job.message ? { message: extra.message ?? job.message } : {}),
       ...(extra.progress !== undefined ? { progress: extra.progress } : {}),
       ...(extra.attempt !== undefined ? { attempt: extra.attempt } : {}),
+      ...(job.status === 'queued' && Number.isInteger(job.before) ? { before: job.before } : {}),
     };
     return job.status === 'done' ? [status, resultMessage(job)] : [status];
   }
@@ -139,9 +154,11 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
 
   function handleConnection(ws, req) {
     const state = { activeJobId: null, visitor: visitorOf(req), local: fromThisMachine(req) };
+    if (Number(new URL(req.url, 'http://page').searchParams.get('protocol')) >= 2) knowNotes.add(ws);
     send(ws, {
       type: MSG.HELLO,
       version: config.version,
+      protocol: PROTOCOL,
       transcriber: config.transcriber,
       limits: {
         maxWavBytes: config.limits.maxWavBytes,
@@ -311,6 +328,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
         // While the code is written again, and when that has failed, the code
         // from before is still the visitor's.
         if (job.result && job.status !== 'done') send(ws, resultMessage(job));
+        sendNotes(ws, job);
         for (const m of stateMessages(job)) send(ws, m);
         return;
       }

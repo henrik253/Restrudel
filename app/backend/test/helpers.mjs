@@ -1,6 +1,7 @@
 // helpers.mjs — shared test utilities.
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -64,7 +65,8 @@ export function testConfig(overrides = {}) {
       dir: join(tmpdir(), `restrudel-uploads-${randomUUID()}`),
       ...(overrides.uploads ?? {}),
     },
-    runpod: { ...config.runpod, ...(overrides.runpod ?? {}) },
+    // The settings of the GPU model, also for a test that makes its transcriber itself.
+    runpod: { ...loadConfig({ TRANSCRIBER: 'runpod' }).runpod, ...(overrides.runpod ?? {}) },
   };
 }
 
@@ -147,9 +149,11 @@ function attachInbox(ws) {
   };
 }
 
-/** A browser tab: one socket, with its hello already read. */
-export async function openTab(port) {
-  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+/** A browser tab: one socket, with its hello already read. `protocol`: not there for a page from before December 2026. */
+export async function openTab(port, { protocol, address } = {}) {
+  const ws = new WebSocket(`ws://127.0.0.1:${port}/ws${protocol ? `?protocol=${protocol}` : ''}`, {
+    headers: address ? { 'x-forwarded-for': address } : {},
+  });
   const inbox = attachInbox(ws);
   await once(ws, 'open');
   await inbox.next((m) => m.type === 'hello');
@@ -216,4 +220,36 @@ export function holdAi(app) {
     },
   };
   return open;
+}
+
+/**
+ * An endpoint of RunPod in this process. `runs` are the snippets it was sent, in order; each has the
+ * `endpoint` and the `input` of the request. What it answers about one stands in `status`: a test writes
+ * 'IN_PROGRESS', 'COMPLETED' or an HTTP error like 503 into it. New ones begin with `gpu.begins`.
+ */
+export async function fakeRunpod({ output }) {
+  const gpu = { runs: [], cancelled: [], begins: 'COMPLETED', asked: 0 };
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const [, endpoint, verb, id] = req.url.split('/');
+    const send = (status, body) => {
+      res.writeHead(status, { 'content-type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (verb === 'run') {
+      gpu.runs.push({ endpoint, input: JSON.parse(Buffer.concat(chunks)).input, status: gpu.begins, asked: 0 });
+      return send(200, { id: String(gpu.runs.length - 1), status: 'IN_QUEUE' });
+    }
+    if (verb === 'cancel') return send(200, gpu.cancelled.push(Number(id)));
+    const run = gpu.runs[id];
+    run.asked += 1;
+    if (typeof run.status === 'number') return send(run.status, { error: 'told to be away' });
+    return send(200, { status: run.status, delayTime: 0, executionTime: 1000, ...(run.status === 'COMPLETED' ? { output } : {}) });
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  gpu.url = `http://127.0.0.1:${server.address().port}`;
+  gpu.close = () => server.close();
+  return gpu;
 }

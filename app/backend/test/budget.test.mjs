@@ -665,7 +665,7 @@ describe('a cost that nobody knows', () => {
   /** One conversion through the real adapter, with a GPU that behaves like this. */
   async function convert({ answers, cancelAfterMs, llm = async () => ANSWER, ...runpod }) {
     const server = await startApp({ transcriber: 'runpod' });
-    const { createRunpodTranscriber } = await import('../src/transcribe/runpod.mjs');
+    const { createGpuTranscriber } = await import('../src/transcribe/gpu.mjs');
     let polls = 0;
     const fetchImpl = async (url, { signal } = {}) => {
       const path = url.split('/').at(url.endsWith('/run') ? -1 : -2);
@@ -674,7 +674,7 @@ describe('a cost that nobody knows', () => {
       const { code = 200, ...body } = answer;
       return new Response(JSON.stringify(body), { status: code });
     };
-    server.app.jobManager.transcriber = createRunpodTranscriber({
+    server.app.jobManager.transcriber = createGpuTranscriber({
       logLevel: 'error',
       // An hour of this GPU costs so much that a few milliseconds can be seen.
       runpod: { apiKey: 'k', endpointId: 'e', pollIntervalMs: 5, usdPerHour: 3600, fetchImpl, ...runpod },

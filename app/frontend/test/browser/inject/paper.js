@@ -17,6 +17,10 @@ window.paper = {
     const button = document.querySelector(selector);
     return button?.disabled === false && button.getClientRects().length > 0;
   },
+  /** Which song the sheet has folded itself into. keep() makes a mark on it, and kept(): it was not drawn again since. */
+  folded: () => document.querySelector('#bench').dataset.drawn,
+  keep: () => (document.querySelector('#bench').dataset.drawn += ', kept'),
+  kept: () => !!paper.folded()?.endsWith(', kept'),
   /** Where the code stands: in the big window, in the editor on the sheet, or there as plain text. */
   sheet: () =>
     ['#rack[open] .cm-content', '.sheet.typed .cm-content', '.sheet pre'].map((s) => document.querySelector(s)).find(Boolean),

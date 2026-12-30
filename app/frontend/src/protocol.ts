@@ -1,6 +1,12 @@
 // protocol.ts — the WebSocket wire format. Mirror of app/backend/src/protocol.mjs;
 // keep the two in sync (the backend's ws_smoke test exercises the format).
 
+/**
+ * What this page can hear (see PROTOCOL in protocol.mjs). It says so in the address of its socket, because the
+ * server can be older than the page, or newer: a page stays open after a deploy. An older server overlooks it.
+ */
+export const PROTOCOL = 2;
+
 // 'cutting' only occurs on the A8 upload path (the server slices the snippet).
 export type JobStatus = 'queued' | 'cutting' | 'transcribing' | 'generating' | 'done' | 'error';
 
@@ -62,7 +68,10 @@ export interface ClassifierDecision {
 export interface HelloMsg {
   type: 'hello';
   version: string;
-  transcriber: 'mock' | 'local' | 'runpod';
+  /** What the server can say. Not there: 1, a server from before December 2026. */
+  protocol?: number;
+  /** The name of the model that listens (models.mjs). */
+  transcriber: string;
   limits: {
     maxWavBytes: number;
     minSnippetSec: number;
@@ -89,6 +98,13 @@ export interface JobStatusMsg {
   message?: string;
   progress?: number;
   attempt?: number;
+  /** While it is queued: so many are in line before it, at this moment. */
+  before?: number;
+}
+
+/** The notes are known, and the code is still being written. With the grid that the code will have. Protocol 2. */
+export interface JobNotesMsg extends Pick<JobResultMsg, 'jobId' | 'revision' | 'events' | 'tempoBpm' | 'offsetSec' | 'stepsPerBar'> {
+  type: 'job.notes';
 }
 
 export interface JobResultMsg {
@@ -154,7 +170,7 @@ export interface JobErrorMsg {
   retryAfterSec?: number;
 }
 
-export type ServerMsg = HelloMsg | JobAcceptedMsg | JobStatusMsg | JobResultMsg | JobErrorMsg;
+export type ServerMsg = HelloMsg | JobAcceptedMsg | JobStatusMsg | JobNotesMsg | JobResultMsg | JobErrorMsg;
 
 export interface JobCreateHeader {
   requestId: string;

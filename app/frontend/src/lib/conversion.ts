@@ -226,11 +226,11 @@ export class Conversion {
     // The result on the screen is what gets written again, also when a newer
     // selection has failed in the meantime.
     const { job } = this.state;
-    const jobId = job.result?.jobId ?? job.jobId;
-    if (!jobId) return;
-    const requestId = crypto.randomUUID();
-    this.request({ requestId, jobId }, (socket) => socket.send({ type: 'job.regenerate', jobId, requestId, ...opts }));
+    this.writeAgain(job.result?.jobId ?? job.jobId, opts);
   };
+
+  /** Only the code has failed: once more from the notes, which are still on the screen. */
+  finish = (): void => this.writeAgain(this.state.job.notes?.jobId ?? null, {});
 
   /**
    * Change the code on the sheet as this wish says it, and nothing else in it.
@@ -372,6 +372,12 @@ export class Conversion {
     if (kept?.part) this.parts.set(jobId, kept.part);
     if (!current) this.act({ kind: 'restore', jobId });
     this.socket?.send({ type: 'job.subscribe', jobId });
+  }
+
+  private writeAgain(jobId: string | null, opts: JobRegenerate) {
+    if (!jobId) return;
+    const requestId = crypto.randomUUID();
+    this.request({ requestId, jobId }, (socket) => socket.send({ type: 'job.regenerate', jobId, requestId, ...opts }));
   }
 
   /** Put a request on the wire. From here on only the answer to it counts. */

@@ -1,37 +1,31 @@
-// jobs.mjs — the job orchestrator. Jobs survive socket drops: sockets subscribe
-// and unsubscribe, the pipeline runs regardless. With a store (store.mjs) they
-// survive the server as well: resume() goes on with what was running. The live
-// job is the object in memory; the disk gets a copy whenever it moves on.
-// Transcription runs through a concurrency-1 queue because the local adapter is
-// CPU-heavy; queued jobs honestly report `queued`.
+// jobs.mjs — the jobs, and the one runner that goes through the steps of each (steps.mjs).
+// Jobs survive socket drops: sockets subscribe and unsubscribe, the work goes on regardless.
+// With a store (store.mjs) they survive the server as well: resume() goes on with what was
+// running. The live job is the object in memory; the disk gets a copy whenever it moves on.
 //
-// Lifecycle: queued -> transcribing -> generating -> done | error.
-// regenerate() re-runs ONLY the LLM stage against the cached events (never
-// re-transcribes) and bumps `revision`. With the visitor's own code it changes
-// that instead (codegen/edit.mjs).
+// The model takes a few snippets at a time (models.mjs), the others wait in line (queue.mjs)
+// and report `queued`.
+//
+// Lifecycle: queued -> [cutting -> queued ->] transcribing -> generating -> done | error.
+// regenerate() writes the code again from the cached events (never re-transcribes) and bumps
+// `revision`. With the visitor's own code it changes that instead (codegen/edit.mjs).
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
-import { Budget, HOLD } from './budget.mjs';
-import { changeCode } from './codegen/edit.mjs';
-import { generateCode, normalizeMode } from './codegen/index.mjs';
+import { Budget } from './budget.mjs';
+import { normalizeMode } from './codegen/index.mjs';
 import { NO_EXAMPLES } from './examples.mjs';
-import { cutToWav } from './lib/audio.mjs';
 import { measurer } from './lib/measure.mjs';
 import { SERVER_STOPS } from './lib/stop.mjs';
-import { estimateBpm } from './lib/tempo.mjs';
 import { measuredLlm } from './llm/client.mjs';
-import { CODEGEN, DEFAULT_MODEL_CHOICE, ERR, MODEL_CHOICES } from './protocol.mjs';
-import { fitGrid, gridOf } from './score/grid.mjs';
+import { DEFAULT_MODEL_CHOICE, ERR, MODEL_CHOICES } from './protocol.mjs';
+import { Queue } from './queue.mjs';
+import { kindOf, WORK } from './steps.mjs';
 import { NO_STORE } from './store.mjs';
 
 const normalizeModel = (m) => (MODEL_CHOICES.includes(m) ? m : DEFAULT_MODEL_CHOICE);
 
 const TERMINAL = new Set(['done', 'error']);
-
-/** What a result says of the way its code was written from the notes. A change in words does not change that. */
-const writingOf = ({ codegen: mode, rawCode, tempoBpm, offsetSec, stepsPerBar, describeText, meta } = {}) => (
-  { mode, rawCode, tempoBpm, offsetSec, stepsPerBar, describeText, meta });
 
 /** Where the tempo of a result came from, for the next version of it. A result from before December 2026 does not say. */
 const tempoOf = ({ tempoBpm, meta }) => ({ tempoBpm: meta?.tempo?.said ?? tempoBpm, tempoFixed: meta?.tempo?.fixed ?? false });
@@ -49,15 +43,30 @@ export const OUR_FAULT = new Set([
 const nameOf = ({ id, revision }) => `${id}/${revision}`;
 
 /** What this revision of a job can cost, in US dollars, before any of it is known. */
-function mayCost({ revision, codegen, edit }) {
-  if (edit) return HOLD.change(edit.code);
-  if (revision === 1) return HOLD.conversion;
-  return codegen === CODEGEN.M2S ? 0 : HOLD.rewrite; // without the language model it is our own work
+const mayCost = (job) => WORK[kindOf(job)].mayCost(job);
+
+/** `work` with a clock: when it takes longer, its signal is aborted and the error is `late`, whatever it does then. */
+async function within({ name, limitMs, late }, signal, work) {
+  if (!limitMs) return work(signal);
+  const clock = new AbortController();
+  let timer;
+  const tooLate = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(Object.assign(new Error(`${name} took longer than ${Math.round(limitMs / 1000)} s`), { code: late }));
+      clock.abort();
+    }, limitMs);
+    timer.unref(); // the process does not live for it
+  });
+  try {
+    return await Promise.race([work(AbortSignal.any([signal, clock.signal])), tooLate]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export class JobManager extends EventEmitter {
-  /** Resolves when the transcription before is over. */
-  #queue = Promise.resolve();
+  /** Who may go to the model. */
+  #queue;
   /** Everything that is being worked on, so that close() can wait for it. */
   #atWork = new Set();
   /** Of the last conversions that ended: was it our fault that nothing came of them? */
@@ -76,6 +85,7 @@ export class JobManager extends EventEmitter {
     this.budget = budget;
     this.log = log;
     this.jobs = new Map();
+    this.#queue = new Queue(config.atOnce);
     this.sweeper = setInterval(() => this.sweep(), 60_000);
     this.sweeper.unref?.();
   }
@@ -184,6 +194,8 @@ export class JobManager extends EventEmitter {
       result: null, // the last good one: a rewrite that fails does not take it away
       error: null,
       gpuJob: null, // the GPU's own id, while it is transcribing
+      before: null, // so many are in line before it, while it waits (queue.mjs)
+      grid: null, // the notes are known and the code is not yet: the grid it is written on (score/grid.mjs)
       crashes: 0, // how often the server died during this revision
       parked: false, // the server was stopped, which is no crash
       abort: new AbortController(),
@@ -194,7 +206,7 @@ export class JobManager extends EventEmitter {
       return job;
     }
     this.store.saveJob(job, { clip: wavBuffer });
-    this.#start(job, () => this.#run(job, wavBuffer));
+    this.#start(job, wavBuffer);
     return job;
   }
 
@@ -221,11 +233,11 @@ export class JobManager extends EventEmitter {
    * `queued` fires. Its money is held from now on, until nothing works on it any
    * more: of a job that was cancelled, the snippet can still be on its way.
    */
-  #start(job, work) {
+  #start(job, clip) {
     const name = nameOf(job);
     this.budget.hold(name, job.visitor, mayCost(job));
     const atWork = new Promise((resolve) => { setImmediate(resolve); })
-      .then(work)
+      .then(() => this.#work(job, clip))
       .catch((e) => this.#fail(job, e))
       .finally(() => {
         this.budget.release(name);
@@ -244,7 +256,7 @@ export class JobManager extends EventEmitter {
     const unfinished = [];
     for (const kept of this.store.takeKept('jobs')) {
       if (now - (kept.finishedAt ?? kept.startedAt) > this.config.jobTtlMs) continue; // the sweep below deletes it
-      const job = { ...kept, parked: false, visitor: null, message: null, abort: new AbortController() };
+      const job = { ...kept, parked: false, visitor: null, message: null, before: null, grid: null, abort: new AbortController() };
       this.jobs.set(job.id, job);
       if (TERMINAL.has(job.status)) continue;
       if (!kept.parked) job.crashes += 1;
@@ -255,7 +267,7 @@ export class JobManager extends EventEmitter {
       // Not even started when the count cannot be written: a job that kills the
       // server would do it for ever, and every round can cost GPU time.
       if (job.crashes < MAX_CRASHES && this.store.saveJob(job)) {
-        this.#start(job, () => this.#run(job));
+        this.#start(job);
         continue;
       }
       if (job.gpuJob) this.transcriber.cancel?.(job.gpuJob);
@@ -301,7 +313,7 @@ export class JobManager extends EventEmitter {
     job.message = null;
     job.abort = new AbortController();
     this.store.saveJob(job);
-    this.#start(job, () => this.#generate(job));
+    this.#start(job);
     return job;
   }
 
@@ -312,149 +324,80 @@ export class JobManager extends EventEmitter {
     this.#fail(job, Object.assign(new Error('cancelled'), { code: 'cancelled' }));
   }
 
-  /** From the audio to the code. After a restart: from where the job was. */
-  async #run(job, wavBuffer) {
-    if (!job.events) {
-      try {
-        await this.#transcribe(job, wavBuffer);
-      } catch (e) {
-        if (e?.code !== 'gpu_job_gone') throw e;
-        // The GPU has forgotten the job from before the restart. Once more, then,
-        // from the audio: without an id to ask for it cannot happen twice.
-        this.log?.warn(`job ${job.id} is transcribed again: ${e.message}`);
-        job.gpuJob = null;
-        await this.#transcribe(job, wavBuffer);
-      }
-    }
-    if (TERMINAL.has(job.status)) return; // cancelled while queued/transcribing
-    if (!job.events?.length) {
-      throw Object.assign(
-        new Error('nothing transcribable in this selection — try a clearer or longer snippet'),
-        // Not a failure of the transcriber: it ran and heard nothing. The
-        // message stays a full sentence, so a page that predates the code
-        // still has something to show.
-        { code: ERR.NOTHING_HEARD },
-      );
-    }
-    await this.#generate(job);
-  }
-
-  async #transcribe(job, wavBuffer) {
-    const measure = this.#measure(job);
-    if (!job.gpuJob) { // otherwise the GPU has the audio already
-      wavBuffer ??= this.store.clipOf(job.id) ?? await measure('cut', () => this.#cutSnippet(job));
-    }
-    this.#update(job, 'queued', 'waiting for a free slot …');
-    await this.#enqueue(measure, async () => {
-      if (job.abort.signal.aborted) return;
-      this.#update(job, 'transcribing', 'transcribing the snippet …');
-      const t0 = Date.now();
-      const res = await measure('transcribe', (row) => this.transcriber.transcribe(wavBuffer, {
-        signal: job.abort.signal,
-        model: job.model,
-        onProgress: (message, progress) => this.#update(job, 'transcribing', message, { progress }),
-        gpuJob: job.gpuJob,
-        onSubmitted: (gpuJob) => {
-          job.gpuJob = gpuJob;
-          this.store.saveJob(job);
-        },
-        onNumbers: (numbers) => Object.assign(row, numbers),
-      }));
-      job.timings.transcribeMs = Date.now() - t0;
-      job.events = res.events;
-      job.tempoBpm =
-        res.tempoBpm ?? estimateBpm(res.events ?? []) ?? job.bpmHint ?? 120;
-      job.transcriberMeta = res.meta;
+  /** From the first step that is still to be done to the result. */
+  async #work(job, clip) {
+    const { steps } = WORK[kindOf(job)];
+    try {
+      await this.#run(job, steps, clip);
+    } catch (e) {
+      if (e?.code !== 'gpu_job_gone') throw e;
+      // The GPU has forgotten the job from before the restart. Once more, then,
+      // from the audio: without an id to ask for it cannot happen twice.
+      this.log?.warn(`job ${job.id} is transcribed again: ${e.message}`);
       job.gpuJob = null;
-      const { events, transcriberMeta, timings } = job;
-      this.store.saveJob(job, { notes: { events, transcriberMeta, timings }, clip: null });
-    });
-  }
-
-  async #generate(job) {
-    this.#update(job, 'generating', job.edit ? 'changing the code …' : 'writing Strudel code …');
-    const t0 = Date.now();
-    const measure = this.#measure(job);
-    const work = {
-      events: job.events,
-      config: this.config,
-      llm: measuredLlm(this.llm, measure),
-      signal: job.abort.signal,
-      onProgress: (message, extra) => this.#update(job, 'generating', message, extra),
-      measure,
-    };
-    const { tempoBpm, tempoFixed } = job;
-    const g = job.edit
-      ? {
-          ...writingOf(job.result ?? undefined),
-          ...await changeCode({
-            ...work,
-            // The notes stand where the code has them, also when it came from an older converter.
-            grid: job.result ? gridOf(job.result) : fitGrid(job.events, { said: tempoBpm, fixed: tempoFixed }),
-            ...job.edit,
-          }),
-        }
-      : await generateCode({ ...work, tempoBpm, tempoFixed: tempoFixed === true, mode: job.codegen, userPrompt: job.prompt });
-    job.timings.generateMs = Date.now() - t0;
-    job.result = {
-      revision: job.revision,
-      code: g.code,
-      // Pre-polish tool output (absent for the pure-LLM path) — debug analytics.
-      rawCode: g.rawCode,
-      // What actually ran — may differ from job.codegen when polish fell back.
-      codegen: g.mode,
-      tempoBpm: g.tempoBpm ?? job.tempoBpm,
-      // In which second of the snippet the code begins (before 0: it was cut between two beats), and how many
-      // steps its bars have. Without them: at 0, and 16.
-      offsetSec: g.offsetSec,
-      stepsPerBar: g.stepsPerBar,
-      events: job.events,
-      describeText: g.describeText,
-      attempts: g.attempts,
-      llm: g.llm,
-      meta: g.meta,
-      // {wish}: how the code before became this one. Not there when it was written from the notes.
-      change: g.change,
-      transcriber: job.transcriberMeta
-        ? {
-            adapter: job.transcriberMeta.adapter,
-            modelVersion: job.transcriberMeta.modelVersion ?? null,
-            modelChoice: job.model,
-            // The genre router's verdict (auto mode only) — Details shows it.
-            ...(job.transcriberMeta.classifier ? { classifier: job.transcriberMeta.classifier } : {}),
-          }
-        : { modelChoice: job.model },
-      timings: { ...job.timings },
-    };
+      await this.#run(job, steps, clip);
+    }
+    if (job.abort.signal.aborted) return;
     job.status = 'done';
     job.message = null;
+    job.grid = null; // the result says it
     this.#finish(job, { result: job.result });
-    this.log?.info(job.edit
-      ? `job ${job.id} r${job.revision} changed as the visitor wished (${job.timings.generateMs} ms, ${g.attempts} attempts)`
-      : `job ${job.id} r${job.revision} done via ${g.mode} (${job.timings.generateMs} ms)`
-        + (g.skipped ? ` — polish skipped: ${g.skipped}` : ''));
+    const { codegen, attempts } = job.result;
+    this.log?.info(`job ${job.id} r${job.revision} ${job.edit ? `changed as the visitor wished, ${attempts} attempts` : `done via ${codegen}`}`
+      + ` (${job.timings.generateMs} ms)`);
     this.examples.keep(job);
   }
 
-  /** Cut the selected interval out of an uploaded track (A8). */
-  async #cutSnippet(job) {
-    const { uploadId, startSec, endSec } = job.source ?? {};
-    const upload = this.uploads?.get(uploadId);
-    if (!upload) {
-      throw Object.assign(
-        new Error('that upload has expired — pick the file again'),
-        { code: 'upload_not_found' },
-      );
+  /** One step after the other. Whoever has stopped the job has said so already: then nothing more is done or told. */
+  async #run(job, steps, clip) {
+    const { signal } = job.abort;
+    const measure = this.#measure(job);
+    const work = {
+      clip: clip ?? this.store.clipOf(job.id),
+      config: this.config,
+      uploads: this.uploads,
+      transcriber: this.transcriber,
+      llm: measuredLlm(this.llm, measure),
+      log: this.log,
+      measure,
+      save: () => this.store.saveJob(job),
+      tellNotes: () => this.emit('notes', job),
+    };
+    for (const step of steps) {
+      if (step.needed?.(job, work) === false) continue;
+      const leave = step.waits ? await this.#place(job, measure) : () => {};
+      try {
+        if (step.status) this.#update(job, step.status, step.label);
+        const run = (row) => within(step, signal, (either) => step.run(job, Object.assign(work, {
+          signal: either,
+          onProgress: (message, extra) => this.#update(job, step.status, message, extra),
+          onNumbers: (numbers) => Object.assign(row, numbers),
+          onAway: leave,
+        })));
+        const parts = await (step.parts ? run() : measure(step.name, run));
+        if (signal.aborted) return;
+        if (parts) this.store.saveJob(job, parts);
+      } catch (e) {
+        if (!step.mayFail || signal.aborted) throw e;
+        this.log?.warn(`job ${job.id} goes on without "${step.name}": ${e?.message ?? e}`);
+      } finally {
+        leave();
+      }
     }
-    this.#update(job, 'cutting', 'cutting the selected snippet …');
-    const t0 = Date.now();
-    const wav = await cutToWav(upload.path, startSec, endSec, {
-      ffmpegBin: this.config.uploads.ffmpegBin,
+  }
+
+  /** Wait in line for the model. @returns {Promise<() => void>} gives the place back */
+  async #place(job, measure) {
+    const say = () => this.#update(job, 'queued', 'waiting for a free slot …');
+    job.before = null; // it can be here a second time
+    say();
+    return measure('queue', () => this.#queue.enter(job.visitor, {
       signal: job.abort.signal,
-      targetPeakDb: job.peakDb ?? undefined,
-    });
-    job.timings.cutMs = Date.now() - t0;
-    return wav;
+      onMove: (before) => {
+        job.before = before;
+        say();
+      },
+    }));
   }
 
   #update(job, status, message, extra = {}) {
@@ -479,7 +422,7 @@ export class JobManager extends EventEmitter {
   }
 
   /** Over, well or not: write it down, with one row for the time the visitor has waited. */
-  #finish(job, parts, step = job.revision === 1 ? 'conversion' : job.edit ? 'change' : 'rewrite') {
+  #finish(job, parts, step = kindOf(job)) {
     job.finishedAt = Date.now();
     if (step === 'conversion' && job.error?.code !== ERR.CANCELLED) {
       this.#lastFailed = [...this.#lastFailed, OUR_FAULT.has(job.error?.code)].slice(-3);
@@ -506,19 +449,6 @@ export class JobManager extends EventEmitter {
       this.budget.spend(name, visitor, row);
       this.store.addStep({ job: id, revision, ...row });
     });
-  }
-
-  /** One transcription after the other. */
-  async #enqueue(measure, work) {
-    const before = this.#queue;
-    let next;
-    this.#queue = new Promise((resolve) => { next = resolve; });
-    try {
-      await measure('queue', () => before);
-      await work();
-    } finally {
-      next();
-    }
   }
 
   /** At the start and once a minute: conversions go after their hour, numbers after their time. */

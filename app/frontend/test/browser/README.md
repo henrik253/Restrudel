@@ -84,6 +84,9 @@ own. They ask it with the short names in `inject/paper.js`.
 | `paper-smoke` | the whole way: choose a file → part → code |
 | `paper-example` | the same as `example`, and after a reload the song and its code are still there |
 | `paper-reload` | reload while the model works, and again when the code is there |
+| `paper-drawing` | the song is drawn while its code is still being written, and stays as it is when the code comes; reload in between, and it is drawn again |
+| `paper-crash` | on a wide screen: the server is killed while the code is written. It goes on, and the drawing stays; killed once more it gives up, the page says so, and *Write it once more* brings the code without the GPU |
+| `paper-two` | two visitors and one place: the second reads that it is next, and has its turn when the GPU does not answer about the first any more, who still gets a code when it answers again. Then both at once |
 | `paper-reload-uploading` | reload while the song is still going up |
 | `paper-part` | two more parts of the same song, marked with the keys; "Stop" and "Back" bring back the first code |
 | `paper-second` | a wrong file costs neither the song nor its code; while a second song is being read, nothing can be sent under its name; "Show the code" does not wait for the drawing; "Delete my song" leaves nothing on the device |
@@ -119,9 +122,10 @@ but the server is not told so, and it converts it like the song of any visitor.
 What to look for in `out/NAME.json`: `reads[].job` must be the **same** id
 before and after the interruption, `reads[].stage` must end in `result`, and
 `run.sh` prints how many jobs the backend created: one per run, two in
-`replace-at-once`, `second-selection`, `level`, `paper-second`, `money` and
-`paper-example`, three in `paper-part` and `example`, four in `paper-faults`, and none
-in the runs of the library, which needs no server (`paper-both` also converts a song).
+`replace-at-once`, `second-selection`, `level`, `paper-second`, `money`,
+`paper-example` and `paper-drawing`, three in `paper-part` and `example`, four in
+`paper-faults` and `paper-two`, and none in the runs of the library, which needs no
+server (`paper-both` also converts a song).
 The server writes with every job which song and which part it is. `run.sh` also
 prints how many snippets went to the GPU, which is what costs money. An example
 that opens at once is no created job: the server writes "opened" for it, and no
@@ -133,9 +137,9 @@ lived through it and only its socket had to come back.
 
 ## Steps the driver understands
 
-`{size}` `{url}` `{inject}` `{net}` `{media}` `{hide}` `{show}` `{close}` `{signal}` `{fresh}` `{limits}`
+`{size}` `{url}` `{inject}` `{net}` `{media}` `{hide}` `{show}` `{close}` `{tab}` `{signal}` `{fresh}` `{limits}`
 `{tap}` `{file}` `{microphone}` `{type}` `{key}` `{again}` `{run}` `{until}` `{read}` `{gpu}`
-`{polls}` `{hears}` `{breaks}` `{llm}` `{asked}` `{reload}` `{save}` `{wait}` — the list with its
+`{polls}` `{hears}` `{breaks}` `{away}` `{llm}` `{asked}` `{reload}` `{save}` `{wait}` — the list with its
 arguments is at the top of `drive.mjs`. `signal` ends the backend that
 `backend.sh` has started, `fresh` also empties its data folder, `limits` starts it with
 a setting of its own: the backend of these tests has no limits otherwise. `file` chooses a

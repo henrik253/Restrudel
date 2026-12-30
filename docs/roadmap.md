@@ -520,7 +520,7 @@ Work packages, in dependency order:
         program that exits before reading its input no longer takes the server
         with it (merged in #16).
   - [x] **A short network fault at the GPU no longer ends a conversion.**
-        `transcribe/runpod.mjs` rides out dropped, hanging, 429 and 5xx status
+        `transcribe/gpu.mjs` rides out dropped, hanging, 429 and 5xx status
         requests and keeps asking — the first poll after 1.5 s, then backing off
         3 s → 6 s → 10 s — until the existing 5-minute budget is spent. One
         status request may hang 10 s (`RUNPOD_REQUEST_TIMEOUT_MS`); the submit,
@@ -531,12 +531,8 @@ Work packages, in dependency order:
         retried. A 400 or an unknown job id used to be asked again for the whole
         budget and then reported as `gpu_timeout` — "too slow" — which was not
         what happened.
-  - [ ] **The price of riding a fault out:** transcription runs one job at a
-        time (`src/jobs.mjs`), so while the GPU is unreachable one conversion
-        now holds that single slot for the full five minutes before it fails,
-        and other visitors wait behind it; before this change it failed in
-        seconds. Architecture **step 7** (a queue with a width instead of 1)
-        removes it.
+  - [x] **The price of riding a fault out** is gone since A26: a conversion that waits for
+        a GPU that does not answer used to keep everybody else waiting for up to five minutes.
   - [x] **`/cancel` on every error path**, from one place in the adapter, so no
         path can forget it: a GPU job nobody waits for cannot keep billing. A
         job that is already finished on RunPod's side is left alone.
@@ -1201,6 +1197,41 @@ Work packages, in dependency order:
         a waltz has bars of four beats. A clip that is no whole number of bars has a pause at
         the end of its loop, as before.
   - [ ] Not tried here: the real model, and what it sounds like to somebody.
+
+- [x] **A26 — Steps as a list, models as a table** (architecture step 7, built 2026-12-29,
+      branch `steps-as-a-list`; active on the server after the next deploy):
+  - [x] **A conversion is a list of steps** (`src/steps.mjs`): name, work, how long it may take,
+        whether it may fail. One runner (`src/jobs.mjs`) measures every step, writes down what
+        came out, tells the page and frees the place in line. For a visitor nothing changed;
+        eleven tests of what a conversion did before were written first and pass before and after.
+  - [x] **Every step has a last limit of its own:** 2 minutes to cut, 15 to listen, 8 to write.
+        What a step calls has shorter ones. These are for the day when those do not work.
+  - [x] **The models are a table** (`src/models.mjs`): where each one runs, its licence, what it
+        can do, how many snippets it takes at once, its price. `TRANSCRIBER` names an entry, and
+        a name that is none ends the start with a sentence. A test adds a second model with
+        one entry and runs a whole conversion through it. The `.env` of today means what it meant.
+  - [x] **Two snippets at a time go to the GPU** (`GPU_AT_ONCE`; the model on this machine
+        takes one). First come, first served, but one visitor does not fill all places while
+        others wait, and nobody waits for ever. The page says how many are before one's own,
+        and that is true at that moment: the line is the order in which they will go in.
+  - [x] **A GPU that does not answer keeps nobody else waiting.** After the second question
+        without an answer the conversion gives its place back and goes on asking: the GPU has
+        the snippet already, so asking needs no place. With one place the next visitor had a
+        turn after 5 seconds.
+  - [x] **The song is drawn before its code is there.** The notes go to the page as soon as they
+        are known, on the grid that the code will have, so nothing moves when it comes. With
+        6 seconds of listening and 6 of clean-up (a fake GPU, a fake AI) a visitor sees the
+        song after 9 seconds instead of 17, and has the code after 18 instead of 22. When the
+        code fails, the drawing stays, the page says what happened, and *Write it once more*
+        tries only that.
+  - [x] **A page from before a deploy goes on working, and so does a new page with a server from
+        before.** Both say which protocol they speak (2; who says nothing has 1), and a new kind
+        of message goes only to a page that knows it. Both pairs were tried in a browser.
+  - [ ] **The endpoint has to take two as well:** *max workers* 2 at RunPod. With 1 the second
+        snippet waits there instead of here, and the estimate of its price is too high.
+  - [ ] Left open: a snippet that cannot even be handed over fails at once, as before, instead of
+        waiting for the GPU. It is not sent twice, because nobody knows whether it has arrived.
+  - [ ] Left out: that a visitor chooses between models of the table. There is one real one.
 
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while

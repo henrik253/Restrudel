@@ -22,6 +22,9 @@
 //                                         hears this file of public/examples/;
 //                                         "silence": nothing; "refused": it may not
 //   {close:true}                          close the tab. The next step opens another
+//   {tab:"second"}                        go to the tab of this visitor, who has nothing
+//                                         to do with the others. The first time it is
+//                                         empty and needs {size, url}; "first": back
 //   {inject:"file.js"}                    from the next page load on, run this
 //                                         file (in inject/) before the page's own
 //   {tap:"css selector"}                  a real click
@@ -39,11 +42,15 @@
 //                                         ({events:[]}: none; null: its own four)
 //   {breaks:"FAILED"}                     from now on it breaks off instead, or runs
 //                                         out of time ("TIMED_OUT"; null: it works)
+//   {away:true}                           the fake GPU does not answer any more about the
+//                                         snippets that it has; what comes later it does
+//                                         as always (false: it answers again)
 //   {llm:{answer:"...", wait:3000}}       from now on the fake language model answers
 //                                         a wish with this, after so many ms;
 //                                         {breaks:400}: with this HTTP error instead.
 //                                         {damage:1}: its next clean-up changes a note
-//                                         and has to be corrected; 2: the second one, too
+//                                         and has to be corrected; 2: the second one, too.
+//                                         {writes:9000}: a clean-up takes so many ms
 //   {asked:"text"}                        the last question to the language model must
 //                                         say this (its line in <out>/gpu.log)
 //   {reload:true}                         Page.reload, like the visitor's reload
@@ -141,8 +148,8 @@ const send = (method, params = {}, sessionId) => new Promise((r) => {
 let targetId;
 let sessionId;
 const S = (m, p) => send(m, p, sessionId);
-async function openTab() {
-  ({ result: { targetId } } = await send('Target.createTarget', { url: 'about:blank' }));
+async function openTab(visitor) {
+  ({ result: { targetId } } = await send('Target.createTarget', { url: 'about:blank', ...visitor }));
   ({ result: { sessionId } } = await send('Target.attachToTarget', { targetId, flatten: true }));
   await S('Page.enable');
   await S('Runtime.enable');
@@ -157,6 +164,8 @@ await openTab();
 // away — a hidden tab throttles timers and never decodes its audio.
 const { result: { targetId: otherTab } } = await send('Target.createTarget', { url: 'about:blank' });
 await send('Target.activateTarget', { targetId });
+const tabs = new Map();
+let tab = 'first';
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const evaluate = async (expression) => {
   const r = await S('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
@@ -167,7 +176,7 @@ const evaluate = async (expression) => {
 // What the fake GPU answers, in files that it reads before every answer. A run
 // starts and ends without them, so no run inherits the notes of the last one.
 const gpu = (file, text) => (text === null ? rmSync(join(out, file), { force: true }) : writeFileSync(join(out, file), text));
-const plainGpu = () => ['gpu_notes.json', 'gpu_breaks', 'llm.json', 'limits'].forEach((file) => gpu(file, null));
+const plainGpu = () => ['gpu_notes.json', 'gpu_breaks', 'gpu_away', 'llm.json', 'limits'].forEach((file) => gpu(file, null));
 plainGpu();
 let limited = false;
 /** backend.sh starts it again. */
@@ -231,6 +240,14 @@ try {
       await openTab();
       await send('Target.activateTarget', { targetId });
       report.steps.push('the tab is closed, and there is a new one');
+    }
+    if (step.tab) {
+      tabs.set(tab, { targetId, sessionId });
+      tab = step.tab;
+      if (tabs.has(tab)) ({ targetId, sessionId } = tabs.get(tab));
+      else await openTab((await send('Target.createBrowserContext')).result);
+      await send('Target.activateTarget', { targetId });
+      report.steps.push(`the ${tab} visitor`);
     }
     if (step.inject) {
       await S('Page.addScriptToEvaluateOnNewDocument', { source: readFileSync(join(here, 'inject', step.inject), 'utf8') });
@@ -298,6 +315,10 @@ try {
     if ('breaks' in step) {
       gpu('gpu_breaks', step.breaks);
       report.steps.push(`the GPU ${step.breaks ? `breaks off: ${step.breaks}` : 'works again'}`);
+    }
+    if ('away' in step) {
+      gpu('gpu_away', step.away ? 'away' : null);
+      report.steps.push(`the GPU ${step.away ? 'does not answer about what it has' : 'answers again'}`);
     }
     if ('llm' in step) {
       gpu('llm.json', step.llm && JSON.stringify(step.llm));

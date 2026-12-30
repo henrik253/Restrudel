@@ -233,7 +233,10 @@ network). It lives in memory and is never logged or stored.
   off. Two ceilings do not depend on this program, so set them as well:
   - **Anthropic:** a monthly spend limit in the console.
   - **RunPod:** no automatic payment ("auto-pay"), so that only what is paid in can
-    be spent, and "max workers" 1 at the endpoint. Keep a small balance there: when it
+    be spent, and few "max workers" at the endpoint. With 1, the second of two
+    songs waits at RunPod, and our estimate counts that wait as if it cost money.
+    With 2 both are listened to at the same time, which is what `GPU_AT_ONCE`
+    expects. Keep a small balance there: when it
     stays at zero, RunPod may delete the network volume with the checkpoints.
 
 ### In numbers
