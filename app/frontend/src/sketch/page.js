@@ -2006,13 +2006,14 @@ listen.addEventListener('click', () => (busy() ? stop() : hear()));
 
 // 2. While the machine works: the marked part is drawn as a wave and rolls itself up. Then the sheet looks for the
 // shape of the song: in pencil it folds itself with one formula after another,
-// moved by the tones that can be heard at once, and every bar leaves a ring. That goes on for as long as the work
-// takes. When the notes are known, the sheet folds into the drawing of this song, and only now the colours come.
+// moved by the tones that can be heard at once, and every bar leaves a ring. That goes on until the notes are known:
+// then the sheet folds into the drawing of this song, and only now the colours come. The code may still be written then,
+// and when it is there, the drawing stays as it is.
 const ROLL = 2.9,
   OPENS = 1.5,
   TRY = 3.6,
   FOLDS = 3.2,
-  wait = { at: 0, t: 0, wave: 0, rough: null, tries: [], song: null, from: 0, ends: 0 };
+  wait = { at: 0, t: 0, wave: 0, rough: null, tries: [], song: null, from: 0, ends: 0, notes: null, broke: false };
 
 // a rough song out of the strongest tones, only for the drawing
 function roughly(tones, sec) {
@@ -2229,10 +2230,11 @@ async function fold() {
   own = original = true;
   ownWave();
   hurry = null;
-  $('#halt').textContent = 'Stop';
+  writes();
   const at = performance.now(),
     { piece, problem } = converter.getState();
-  Object.assign(wait, { at, t: 0, wave: 1, song: null, rough: null });
+  Object.assign(wait, { at, t: 0, wave: 1, song: null, rough: null, notes: null, broke: false });
+  delete bench.dataset.drawn;
   Object.assign(told, { piece, problem, step: null });
   mark(0);
   $('#whatcode').textContent = mine.name;
@@ -2245,6 +2247,42 @@ async function fold() {
       console.warn(e);
       wait.rough = null;
     }
+}
+
+// the code is being written, or that has just begun once more
+function writes() {
+  wait.broke = false;
+  $('#finish').hidden = true;
+  $('#halt').textContent = 'Stop';
+}
+
+// the notes are here and the code has failed: the drawing stays, and one may try the rest once more
+function broken({ text }) {
+  wait.broke = true;
+  $('#finish').hidden = false;
+  $('#halt').textContent = 'Back';
+  $('#await').textContent = $('#said').textContent = text;
+  if (seenNow($('#finish'))) quietly($('#finish'));
+}
+$('#finish').addEventListener('click', () => {
+  writes();
+  $('#await').textContent = '';
+  converter.finish();
+});
+
+// The notes are known: the sheet folds into the drawing of this song, as soon as the wave has rolled itself up
+async function sketch(piece) {
+  const { at } = wait;
+  wait.notes = piece;
+  await later(at + ROLL * 1000 - performance.now());
+  if (folding(at)) lay(piece);
+}
+function lay(piece) {
+  if (wait.song) return;
+  dress(piece);
+  wait.song = song(piece.heard, { rounds: lasting(piece.heard) });
+  wait.from = (performance.now() - wait.at) / 1000;
+  bench.dataset.drawn = piece.id;
 }
 
 function mark(i) {
@@ -2279,6 +2317,7 @@ function heed() {
   if (mode !== 'fold' || wait.ends === wait.at) return;
   if (c.problem !== told.problem) {
     told.problem = c.problem;
+    if (c.problem && c.notes) return broken(c.problem);
     if (c.problem) {
       asked = null;
       stop();
@@ -2290,7 +2329,9 @@ function heed() {
     told.piece = c.piece;
     if (c.piece) return void unfold(c.piece);
   }
+  if (c.notes && c.notes !== wait.notes) sketch(c.notes);
   begin();
+  if (wait.broke) return;
   if (!converter.getState().working) {
     // it was stopped, or another song is just being read
     if (!asked && c.file === mine.file) go('pick');
@@ -2322,8 +2363,7 @@ function complain(problem) {
   findRoom();
 }
 
-// The notes are known: the sheet folds into the drawing of this song, and the colours come. Whoever does not want to
-// watch that has the code at once, and so has everybody when the code was there before the question
+// The code is here. Whoever does not want to watch how the sheet folds into the drawing of this song has it at once, and so has everybody when the code was there before the question
 async function unfold(piece) {
   const at = (wait.ends = wait.at),
     skip = new Promise((r) => {
@@ -2351,13 +2391,12 @@ async function unfold(piece) {
       { once: true },
     );
   }
-  await rest(at + (ROLL + TRY) * 1000 - performance.now());
+  if (!wait.song) await rest(at + (ROLL + TRY) * 1000 - performance.now());
   if (!folding(at)) return;
   mark(2);
   $('#await').textContent = '';
-  wait.song = song(piece.heard, { rounds: lasting(piece.heard) });
-  wait.from = (performance.now() - at) / 1000;
-  await rest(still ? 900 : FOLDS * 1000 + 1200);
+  lay(piece);
+  await rest((still ? 900 : FOLDS * 1000 + 1200) - (performance.now() - at - wait.from * 1000));
   if (!folding(at)) return;
   mark(3);
   await Promise.race([reads, rest(900)]);
@@ -2370,9 +2409,7 @@ async function unfold(piece) {
 // what the converter made, in the form this page plays and draws: all its songs share one drawing. Its code is the text
 // on the sheet, with everything that was typed into it
 function prepare(piece) {
-  piece.look ??= Object.assign(look(piece.drawn), { id: piece.id });
-  const all = { id: piece.id, title: mine.name, by: '', look: piece.look };
-  piece.heard = { ...piece.heard, ...all };
+  const all = dress(piece);
   if (piece.written) piece.written = { ...piece.written, ...all };
   const { code } = converter.getState();
   if (piece.code !== code) penned = null; // the editor has another text, if it has one of this song at all
@@ -2381,6 +2418,14 @@ function prepare(piece) {
   mine.piece = piece;
   a = piece.part.start;
   len = piece.part.end - a;
+}
+
+// the same for what needs only the notes: the picture is chosen once, and stays when the code comes
+function dress(piece) {
+  piece.look ??= Object.assign(look(piece.drawn), { id: piece.id });
+  const all = { id: piece.id, title: mine.name, by: '', look: piece.look };
+  piece.heard = { ...piece.heard, ...all };
+  return all;
 }
 
 // about five minutes. After that the second half comes again, see endless()

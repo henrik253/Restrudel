@@ -3,7 +3,7 @@
 // (node --test strips the types).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { initialJobState, isOurs, isWorking, jobReducer, keepEffect, WORKING } from '../src/lib/jobstate.ts';
+import { initialJobState, isOurs, isWorking, jobReducer, keepEffect, placeInLine, WORKING } from '../src/lib/jobstate.ts';
 
 const on = (state, msg) => jobReducer(state, { kind: 'server', msg });
 const accepted = (jobId, requestId, status = 'queued', revision = 1) =>
@@ -314,4 +314,32 @@ test('a refused rewrite does not make a reload forget the song', () => {
   assert.equal(after.error?.code, 'rate_limited');
   assert.equal(after.result?.code, 'SONG ONE');
   assert.equal(isWorking(after), false, 'and the visitor can try again');
+});
+
+const notes = (jobId, revision = 1) => ({ type: 'job.notes', jobId, revision, events: [], tempoBpm: 120, offsetSec: 0, stepsPerBar: 16 });
+
+test('the notes are there until the code is, and stay when it fails', () => {
+  const working = on(on(pending(initialJobState, 'r1'), accepted('job-1', 'r1')), notes('job-1'));
+  assert.equal(working.notes?.jobId, 'job-1');
+  assert.equal(on(working, result('job-1', 'CODE')).notes, null, 'the result has them');
+  const failed = on(working, { type: 'job.error', jobId: 'job-1', revision: 1, code: 'codegen_failed', message: '' });
+  assert.deepEqual([failed.status, failed.notes?.jobId], ['error', 'job-1']);
+  assert.equal(pending(failed, 'r2', 'job-1').notes?.jobId, 'job-1', 'the code is written from them once more');
+  assert.equal(pending(failed, 'r2').notes, null, 'another part');
+  assert.equal(jobReducer(failed, { kind: 'letGo' }).notes, null);
+  const stopped = on(working, { type: 'job.error', jobId: 'job-1', revision: 1, code: 'cancelled', message: '' });
+  assert.equal(stopped.notes, null, 'nobody wants them');
+});
+
+test('the notes of another song are none of ours', () => {
+  const s = on(pending(initialJobState, 'r1'), accepted('job-1', 'r1'));
+  assert.equal(on(s, notes('job-0')).notes, null);
+});
+
+test('the place in line is said for as long as it is true', () => {
+  const s = on(on(pending(initialJobState, 'r1'), accepted('job-1', 'r1')), { ...status('job-1', 'queued'), before: 2 });
+  assert.equal(placeInLine(s), ': 2 songs before yours');
+  assert.equal(placeInLine({ before: 1 }), ': 1 song before yours');
+  assert.equal(placeInLine({ before: 0 }), ': yours is next');
+  assert.equal(placeInLine(on(s, status('job-1', 'transcribing'))), '', 'also with a server that never says it');
 });

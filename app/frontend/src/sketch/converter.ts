@@ -62,6 +62,11 @@ export interface ConverterState {
   said: string | null;
   /** What went wrong last. A new object for every new problem. `library`: that is where to go on now. */
   problem: { text: string; library?: boolean } | null;
+  /**
+   * The notes of the part that becomes code, while that is still being written: enough for the drawing. When the code
+   * comes this very piece is `piece`. When it fails they stay, and `finish` tries it once more from them.
+   */
+  notes?: Piece | null;
   /** The newest result. It stays while the next one is made. */
   piece: Piece | null;
   /** The text on the sheet, with everything the visitor has typed. */
@@ -116,6 +121,8 @@ export interface Converter {
   change?(wish: string, marked?: { from: number; to: number }): void;
   /** Writes the code once more from the notes: on another beat, or in another way. */
   rewrite?(how: { bpm?: number; way?: CodegenMode }): void;
+  /** The code of `notes` has failed: once more, without listening again. */
+  finish?(): void;
   /**
    * The song leaves this page and this device. `every`: also one that another tab
    * has put on this device. Resolves when it is gone.

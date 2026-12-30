@@ -225,7 +225,7 @@ test('close() is final: no pings, no reconnect, no listeners', async () => {
 
 test('the socket URL follows the page', () => {
   (globalThis as Record<string, unknown>).location = { protocol: 'https:', host: 'restrudel.example' };
-  assert.equal(wsUrl(), 'wss://restrudel.example/ws');
+  assert.equal(wsUrl(), 'wss://restrudel.example/ws?protocol=2');
   (globalThis as Record<string, unknown>).location = { protocol: 'http:', host: 'localhost:5173' };
-  assert.equal(wsUrl(), 'ws://localhost:5173/ws');
+  assert.equal(wsUrl(), 'ws://localhost:5173/ws?protocol=2');
 });

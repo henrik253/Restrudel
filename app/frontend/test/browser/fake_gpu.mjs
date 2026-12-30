@@ -12,8 +12,9 @@
 // answer, so one run can be slow (reload during "transcribing") and the next
 // fast. What it "hears" is read from <out>/gpu_notes.json, if there is one: a
 // song of its own. With a word such as FAILED or TIMED_OUT in <out>/gpu_breaks
-// it breaks off instead. The steps {hears} and {breaks} in drive.mjs write
-// these two files.
+// it breaks off instead. While there is <out>/gpu_away, it does not answer about
+// what it had before that; whatever comes later it does as always. The steps
+// {hears}, {breaks} and {away} in drive.mjs write these files.
 // Environment: OUT_DIR (default: ./out next to this file), PORT.
 import { createServer } from 'node:http';
 import { readFileSync, appendFileSync, mkdirSync } from 'node:fs';
@@ -62,7 +63,7 @@ const heard = () => ({ ...FOUR_NOTES, ...JSON.parse(told('gpu_notes.json') || '{
 
 /** What the language model says: [HTTP status, body]. */
 async function write({ model, messages }) {
-  const { answer, wait = 0, breaks, damage = 0 } = JSON.parse(told('llm.json') || '{}');
+  const { answer, wait = 0, writes = 0, breaks, damage = 0 } = JSON.parse(told('llm.json') || '{}');
   const question = messages[0].content;
   const wish = /<wish>\n([\s\S]*?)\n<\/wish>/.exec(question)?.[1];
   const style = /^User guidance.*\n(.*)/m.exec(question)?.[1];
@@ -71,7 +72,7 @@ async function write({ model, messages }) {
       ? `the wish "${wish}"${question.includes('<marked>') ? ', about a marked piece' : ''}`
       : `write code${style ? `, "${style}"` : ''}${question.includes('Your answer was') ? ', corrected' : ''}`
   }`);
-  if (wish) await new Promise((go) => setTimeout(go, wait));
+  await new Promise((go) => setTimeout(go, wish ? wait : writes));
   if (wish && breaks) {
     return [breaks, { type: 'error', error: { type: 'invalid_request_error', message: 'told to break off' } }];
   }
@@ -95,6 +96,7 @@ const levelOf = (body) => {
 };
 
 const jobs = new Map(); // id -> polls so far
+const early = new Set(); // what it had before it went away
 
 const server = createServer(async (req, res) => {
   const chunks = [];
@@ -110,11 +112,16 @@ const server = createServer(async (req, res) => {
   if (req.url.endsWith('/run')) {
     const id = `fake-${jobs.size + 1}`;
     jobs.set(id, 0);
+    if (!told('gpu_away')) early.add(id);
     log(`run -> ${id}, snippet peaks at ${levelOf(Buffer.concat(chunks))} (will report IN_PROGRESS ${pollsWanted()} times)`);
     return send({ id, status: 'IN_QUEUE' });
   }
   if (req.url.includes('/status/')) {
     const id = req.url.split('/status/')[1];
+    if (told('gpu_away') && early.has(id)) {
+      log(`status ${id}: no answer`);
+      return send({ error: 'told to be away' }, 503);
+    }
     const seen = (jobs.get(id) ?? 0) + 1;
     jobs.set(id, seen);
     if (seen <= pollsWanted()) {

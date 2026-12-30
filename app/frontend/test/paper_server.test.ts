@@ -429,3 +429,66 @@ test('a server that cannot change code in words yet: the page knows it', async (
   const p = await withCode({ words: false });
   assert.equal(p.state.words, false);
 });
+
+const notesOf = ({ events, tempoBpm, offsetSec, stepsPerBar }: typeof elise) => ({ events, tempoBpm, offsetSec, stepsPerBar });
+
+test('the notes come before the code, and nothing changes in the drawing when it comes', async () => {
+  const p = await converting();
+  assert.equal(p.page.getState().notes, null);
+  await p.say({ type: 'job.notes', jobId: 'job-1', revision: 1, ...notesOf(elise) });
+  await p.status('job-1', 'generating');
+  assert.deepEqual(p.now, [2, null, true]);
+  const { notes, piece, code } = p.page.getState();
+  assert.deepEqual([piece, code], [null, null], 'there is no code yet');
+  assert.deepEqual([notes!.id, notes!.part, notes!.drawn.notes.length], ['job-1/72', PART, elise.events.length]);
+  await p.result('job-1');
+  assert.equal(p.page.getState().piece, notes, 'the very same piece');
+  assert.equal(p.page.getState().notes, null);
+});
+
+test('a server from before says nothing about notes, and all is as it was', async () => {
+  const p = await converting();
+  await p.status('job-1', 'generating');
+  await p.result('job-1');
+  assert.ok(p.told.every(({ notes }) => notes === null));
+  assert.equal(p.page.getState().code, elise.code);
+});
+
+test('when the code fails the notes stay, and it is written from them once more', async () => {
+  const p = await converting();
+  await p.result('job-1');
+  p.page.convert({ start: 30, end: 38 }, SOUND);
+  await p.accept('job-2');
+  await p.say({ type: 'job.notes', jobId: 'job-2', revision: 1, ...notesOf(elise) });
+  await p.fail('job-2', 'codegen_failed');
+  const { notes, problem, working, piece } = p.page.getState();
+  assert.deepEqual([notes!.job, working, piece!.job], ['job-2', false, 'job-1']);
+  assert.match(problem!.text, /No code that plays/);
+
+  p.page.finish();
+  assert.equal(p.sent('job.regenerate').at(-1).jobId, 'job-2', 'and not the code that lies on the sheet');
+  const { requestId } = p.sent('job.regenerate').at(-1);
+  await p.say({ type: 'job.accepted', requestId, jobId: 'job-2', revision: 2, status: 'generating' });
+  assert.deepEqual([p.now, p.page.getState().problem, p.page.getState().notes], [[2, null, true], null, notes]);
+  await p.say({ type: 'job.result', jobId: 'job-2', revision: 2, codegen: 'm2s', timings: {}, ...elise });
+  assert.equal(p.page.getState().piece, notes);
+});
+
+test('written again from the sheet, it is the code on the sheet, also when a newer part has failed', async () => {
+  const p = await converting();
+  await p.result('job-1');
+  p.page.convert({ start: 30, end: 38 }, SOUND);
+  await p.accept('job-2');
+  await p.say({ type: 'job.notes', jobId: 'job-2', revision: 1, ...notesOf(elise) });
+  await p.fail('job-2', 'codegen_failed');
+  p.page.rewrite({ bpm: 90 });
+  assert.equal(p.sent('job.regenerate').at(-1).jobId, 'job-1');
+});
+
+test('who waits reads how many are before them', async () => {
+  const p = await converting();
+  await p.say({ type: 'job.status', jobId: 'job-1', revision: 1, status: 'queued', before: 2 });
+  assert.deepEqual(p.now, [null, 'Waiting for a free place: 2 songs before yours', true]);
+  await p.say({ type: 'job.status', jobId: 'job-1', revision: 1, status: 'queued', before: 0 });
+  assert.deepEqual(p.now, [null, 'Waiting for a free place: yours is next', true]);
+});

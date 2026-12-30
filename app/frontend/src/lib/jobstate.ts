@@ -11,7 +11,7 @@
 //   * an answer from an older revision of the same job is dropped;
 //   * from the tap to the server's answer the page is already working, so a
 //     double tap finds no second button to press.
-import type { HelloMsg, JobAcceptedMsg, JobErrorMsg, JobResultMsg, JobStatus, ServerMsg } from '../protocol';
+import type { HelloMsg, JobAcceptedMsg, JobErrorMsg, JobNotesMsg, JobResultMsg, JobStatus, ServerMsg } from '../protocol';
 import type { Fault } from './errors';
 
 export interface JobState {
@@ -27,6 +27,10 @@ export interface JobState {
   message: string | null;
   progress: number | null;
   attempt: number | null;
+  /** So many are in line before this one, when the server has said so. */
+  before: number | null;
+  /** The notes of the job on the screen, for as long as it has no code. They stay when the code fails. */
+  notes: JobNotesMsg | null;
   result: JobResultMsg | null;
   error: Fault | null;
 }
@@ -44,6 +48,8 @@ export const initialJobState: JobState = {
   message: null,
   progress: null,
   attempt: null,
+  before: null,
+  notes: null,
   result: null,
   error: null,
 };
@@ -76,6 +82,10 @@ export const WORKING: ReadonlySet<string> = new Set(['queued', 'cutting', 'trans
 export function isWorking(state: Pick<JobState, 'status' | 'restoring' | 'pendingRequestId'>): boolean {
   return state.restoring || state.pendingRequestId !== null || WORKING.has(state.status);
 }
+
+/** Where somebody is who waits for the model, as far as the server says it. */
+export const placeInLine = ({ before }: Pick<JobState, 'before'>): string =>
+  before === null ? '' : before === 0 ? ': yours is next' : `: ${before} ${before === 1 ? 'song' : 'songs'} before yours`;
 
 /**
  * Is this job.accepted ours? While a request is on the wire: only the answer to
@@ -167,6 +177,8 @@ export function jobReducer(state: JobState, action: Action): JobState {
         message: null,
         progress: null,
         attempt: null,
+        before: null,
+        notes: null,
         result: null,
         error: null,
       };
@@ -181,6 +193,9 @@ export function jobReducer(state: JobState, action: Action): JobState {
         message: null,
         progress: null,
         attempt: null,
+        before: null,
+        // They are still the ones when the code is written from them once more.
+        notes: action.jobId && action.jobId === state.notes?.jobId ? state.notes : null,
         error: null,
       };
     case 'letGo':
@@ -194,6 +209,8 @@ export function jobReducer(state: JobState, action: Action): JobState {
         message: null,
         progress: null,
         attempt: null,
+        before: null,
+        notes: null,
         error: null,
       };
     case 'restore':
@@ -231,7 +248,10 @@ export function jobReducer(state: JobState, action: Action): JobState {
             message: msg.message ?? (msg.status !== state.status ? null : state.message),
             progress: msg.progress ?? null,
             attempt: msg.attempt ?? state.attempt,
+            before: msg.before ?? null,
           };
+        case 'job.notes':
+          return msg.jobId !== state.jobId || msg.revision < state.revision ? state : { ...state, notes: msg };
         case 'job.result':
           if (msg.jobId !== state.jobId) return state;
           if (msg.revision < state.revision) return state;
@@ -241,6 +261,8 @@ export function jobReducer(state: JobState, action: Action): JobState {
             revision: msg.revision,
             status: 'done',
             result: msg,
+            before: null,
+            notes: null,
             message: null,
             progress: null,
             attempt: null,
@@ -264,6 +286,8 @@ export function jobReducer(state: JobState, action: Action): JobState {
             error: { code: msg.code, message: msg.message, ...(msg.retryAfterSec && { retryAfterSec: msg.retryAfterSec }) },
             message: null,
             progress: null,
+            before: null,
+            notes: msg.code === 'cancelled' ? null : state.notes,
           };
         }
         default:

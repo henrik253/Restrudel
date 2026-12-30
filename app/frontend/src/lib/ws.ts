@@ -14,7 +14,7 @@
 // All four are tested twice over: in Node against a fake socket
 // (test/ws.test.ts) and in a real browser that is frozen and woken again
 // (test/browser/, steps/locked-phone.json).
-import type { ServerMsg } from '../protocol';
+import { PROTOCOL, type ServerMsg } from '../protocol.ts';
 import type { ConnectionState } from './jobstate';
 
 export type { ConnectionState } from './jobstate';
@@ -259,5 +259,5 @@ export class ReconnectingSocket {
 
 export function wsUrl(): string {
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  return `${proto}://${location.host}/ws`;
+  return `${proto}://${location.host}/ws?protocol=${PROTOCOL}`;
 }

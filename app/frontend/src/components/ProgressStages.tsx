@@ -1,6 +1,6 @@
 // ProgressStages — honest staged progress. Slow paths (CPU transcription,
 // LLM retries) must look intentional, so each stage narrates what it is doing.
-import type { JobState } from '../lib/jobstate';
+import { placeInLine, type JobState } from '../lib/jobstate';
 import styles from './ProgressStages.module.css';
 
 const STAGES = [
@@ -16,7 +16,7 @@ function waitingFor(job: JobState, resending: number | null): string | null {
   if (resending !== null) return `Sending your song again … ${Math.round(resending * 100)}%`;
   if (job.restoring) return 'Looking for your conversion …';
   if (job.pendingRequestId) return 'Sending your selection …';
-  if (job.status === 'queued') return 'Waiting for a free slot …';
+  if (job.status === 'queued') return `Waiting for a free slot${placeInLine(job) || ' …'}`;
   return null;
 }
 
