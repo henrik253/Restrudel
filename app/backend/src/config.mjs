@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { HOLD } from './budget.mjs';
 import { parseAllowedOrigins } from './lib/origin.mjs';
-import { MODELS, whereIs } from './models.mjs';
+import { MODELS } from './models.mjs';
 
 const BACKEND_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -115,7 +115,7 @@ export function loadConfig(env = process.env) {
     },
     runpod: {
       apiKey: env.RUNPOD_API_KEY,
-      ...whereIs(transcriber, env),
+      ...model.where?.(env),
       baseUrl: env.RUNPOD_BASE_URL ?? 'https://api.runpod.ai/v2',
       pollIntervalMs: int(env.RUNPOD_POLL_INTERVAL_MS, 1500),
       // Generous: a cold start pulls the image and loads a 759 MB checkpoint.

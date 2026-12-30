@@ -89,6 +89,25 @@ describe('a step', () => {
   });
 });
 
+describe('a conversion that was stopped', () => {
+  it('goes no step further, also when the model does not listen to that', async () => {
+    const { app, visitor } = await start();
+    let finish;
+    let told = 0;
+    app.jobManager.on('notes', () => { told += 1; });
+    app.jobManager.transcriber = { transcribe: () => new Promise((resolve) => { finish = resolve; }) };
+    const tab = await visitor();
+    const { jobId } = await tab.convert();
+    await until('the model to listen', () => finish);
+    tab.send({ type: 'job.cancel', jobId });
+    assert.equal((await tab.end()).code, 'cancelled');
+    finish({ events: [{ onset: 0, duration: 1, pitch: 60, velocity: 90, program: 0, isDrum: false }], tempoBpm: 120 });
+    await new Promise((r) => { setTimeout(r, 50); });
+    assert.equal(tab.kinds().at(-1), 'error');
+    assert.equal(told, 0, 'nobody has the notes drawn any more');
+  });
+});
+
 describe('two places at the GPU', () => {
   it('two are listened to at the same time, and the third one reads how many are before it', async () => {
     const { gpu, visitor } = await start({ begins: 'IN_PROGRESS' });
@@ -110,6 +129,29 @@ describe('two places at the GPU', () => {
     gpu.begins = 'COMPLETED';
     for (const run of gpu.runs) run.status = 'COMPLETED';
     for (const tab of tabs) assert.equal((await tab.end()).type, 'job.result');
+  });
+
+  it('who has to go to the model a second time does not read the number of the first', async () => {
+    const { app, gpu, visitor } = await start({ atOnce: 1, begins: 'IN_PROGRESS' });
+    const [first, second] = [await visitor(), await visitor()];
+    await first.convert();
+    await until('the first to be there', () => gpu.runs.length === 1);
+    const { transcriber } = app.jobManager;
+    let times = 0;
+    app.jobManager.transcriber = {
+      transcribe: (...args) => {
+        times += 1;
+        if (times === 1) throw Object.assign(new Error('forgotten'), { code: 'gpu_job_gone' });
+        return transcriber.transcribe(...args);
+      },
+    };
+    await second.convert();
+    await until('the second to wait', () => second.last().before === 0);
+    gpu.begins = 'COMPLETED';
+    gpu.runs[0].status = 'COMPLETED';
+    assert.equal((await second.end()).type, 'job.result');
+    const queued = second.inbox.all.filter((m) => m.status === 'queued');
+    assert.deepEqual(queued.map((m) => m.before), [undefined, undefined, 0, undefined]);
   });
 
   it('one visitor does not fill both while another one waits', async () => {

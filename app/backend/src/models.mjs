@@ -66,7 +66,4 @@ export const MODELS = {
   },
 };
 
-/** Where a server without a GPU model would look for one: the settings are there, whoever uses them. */
-export const whereIs = (name, env) => (MODELS[name].where ?? ourEndpoint)(env);
-
 export const createTranscriber = (config) => MODELS[config.transcriber].run(config);

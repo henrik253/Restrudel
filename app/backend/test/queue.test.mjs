@@ -11,9 +11,8 @@ function lineOf(width) {
   const told = {};
   const leave = {};
   const stop = {};
-  const come = (name, visitor = name) => {
-    stop[name] = new AbortController();
-    return queue.enter(visitor, { signal: stop[name].signal, onMove: (before) => { told[name] = before; } }).then(
+  const come = (name, visitor = name, signal = (stop[name] = new AbortController()).signal) => {
+    return queue.enter(visitor, { signal, onMove: (before) => { told[name] = before; } }).then(
       (out) => { went.push(name); delete told[name]; leave[name] = out; },
       () => { delete told[name]; },
     );
@@ -124,5 +123,13 @@ describe('the line in front of the model', () => {
     await line.stop('b');
     await line.leave('a');
     assert.deepEqual(line.went, ['a', 'c']);
+  });
+
+  it('and neither does who had stopped before', async () => {
+    const line = lineOf(1);
+    const came = line.come('a', 'a', AbortSignal.abort());
+    line.come('b');
+    await came;
+    assert.deepEqual(line.went, ['b']);
   });
 });

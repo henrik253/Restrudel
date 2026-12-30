@@ -335,7 +335,7 @@ export class JobManager extends EventEmitter {
       // from the audio: without an id to ask for it cannot happen twice.
       this.log?.warn(`job ${job.id} is transcribed again: ${e.message}`);
       job.gpuJob = null;
-      await this.#run(job, steps);
+      await this.#run(job, steps, clip);
     }
     if (job.abort.signal.aborted) return;
     job.status = 'done';
@@ -389,16 +389,15 @@ export class JobManager extends EventEmitter {
   /** Wait in line for the model. @returns {Promise<() => void>} gives the place back */
   async #place(job, measure) {
     const say = () => this.#update(job, 'queued', 'waiting for a free slot …');
+    job.before = null; // it can be here a second time
     say();
-    const leave = await measure('queue', () => this.#queue.enter(job.visitor, {
+    return measure('queue', () => this.#queue.enter(job.visitor, {
       signal: job.abort.signal,
       onMove: (before) => {
         job.before = before;
         say();
       },
     }));
-    job.before = null;
-    return leave;
   }
 
   #update(job, status, message, extra = {}) {
