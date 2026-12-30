@@ -13,9 +13,9 @@ import { createLlmClient } from './llm/client.mjs';
 import { validateStrudel } from './llm/validate.mjs';
 import { createLogger } from './lib/log.mjs';
 import { originAllowed } from './lib/origin.mjs';
+import { createTranscriber } from './models.mjs';
 import { ERR } from './protocol.mjs';
 import { openStore } from './store.mjs';
-import { createTranscriber } from './transcribe/index.mjs';
 import { UploadStore } from './uploads.mjs';
 
 /**
@@ -142,7 +142,7 @@ export function createApp(config) {
       return json(200, {
         ok: true,
         version: config.version,
-        transcriber: transcriber.name,
+        transcriber: config.transcriber,
         activeJobs: jobManager.activeCount,
         uploads: uploads.count,
         examples: examples.count,

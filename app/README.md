@@ -79,9 +79,21 @@ progress UI.
   `revision` and never re-transcribes: it writes the code from the notes again,
   or, when it carries `code`, changes that text ("Change this code" below);
   `job.subscribe` reattaches after a reconnect and gets the current state resent.
+  `job.notes` brings the notes before the code is written. Page and server can be of
+  different age, because a page stays open after a deploy: the page says in the address
+  of its socket what it knows (`/ws?protocol=2`), the server in its `hello`, and a new
+  kind of message only goes to a page that knows it.
 - **Jobs** ([src/jobs.mjs](backend/src/jobs.mjs)): TTL-swept (60 min), survive
-  socket drops and a restart (next point); transcription runs through a
-  concurrency-1 queue (the local adapter is CPU-heavy).
+  socket drops and a restart (next point). A conversion is a list of steps
+  ([src/steps.mjs](backend/src/steps.mjs)): cut, listen, tell the page the notes,
+  write. One runner measures each, writes down what came out, tells the page, and
+  knows what happens when it fails or takes too long.
+- **The line in front of the model** ([src/queue.mjs](backend/src/queue.mjs)): two
+  snippets at a time go to a GPU (`GPU_AT_ONCE`), one to the model on this machine.
+  First come, first served, but one visitor does not fill all places while others
+  wait. `job.status` says in `before` how many are in line before this one. A
+  conversion whose GPU does not answer twice in a row gives its place to the next
+  and goes on asking for its result: the GPU has its snippet already.
 - **Store** ([src/store.mjs](backend/src/store.mjs)): jobs, uploads and numbers
   in one SQLite file, through `node:sqlite`, so without a new dependency. The
   folder is `DATA_DIR`, or the one systemd makes for the service. After a start,
@@ -116,10 +128,13 @@ progress UI.
   cost, and nothing of the song. `npm run stats` prints the last days as tables,
   and the limits in dollars count the same rows. A cost that nobody knows is
   `null`, never 0.
-- **Transcribers** ([src/transcribe/](backend/src/transcribe/)): `mock`
-  (deterministic events), `local` (subprocess
-  `scripts/yourmt3_transcribe.py`), `runpod` (the GPU worker in
-  `gpu-worker/`; the contract is documented in the file).
+- **Models** ([src/models.mjs](backend/src/models.mjs)): a table, and `TRANSCRIBER`
+  names the entry that listens: `mock` (deterministic events), `local` (subprocess
+  `scripts/yourmt3_transcribe.py`), `runpod` (the GPU worker in `gpu-worker/`). An
+  entry says where the model runs, its checkpoints, its licence, what it can hear, how
+  many snippets it takes at once and what its GPU costs. **A new model on a GPU is one
+  new entry**, when its worker keeps the contract at the top of
+  [src/transcribe/gpu.mjs](backend/src/transcribe/gpu.mjs).
 - **Beat** ([src/score/grid.mjs](backend/src/score/grid.mjs)): a tempo that is wrong by
   one percent puts the last notes of a clip on another step. So the notes themselves say
   how fast the song is and where it begins, and what the GPU worker has measured is only

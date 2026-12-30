@@ -4,6 +4,16 @@
 // Text frames: JSON `{type, ...}`. Exactly one binary frame type (job.create):
 //   [uint32 BE header length][UTF-8 JSON header][WAV bytes]
 
+/**
+ * What a page and a server can say to each other. Both can be older than the other: a page stays
+ * open after a deploy. The page names its number in the address (`/ws?protocol=2`), the server in
+ * its hello; whoever names none has 1. A new field in a message needs no new number, because
+ * nobody minds a field they do not know. A new kind of message does, and is only sent to a page
+ * that knows it.
+ *   2 (December 2026): job.notes
+ */
+export const PROTOCOL = 2;
+
 export const MSG = {
   // client -> server
   // Two forms: a binary frame carrying a client-cut WAV, or a text message
@@ -25,7 +35,10 @@ export const MSG = {
   PONG: 'pong',
   HELLO: 'hello',
   JOB_ACCEPTED: 'job.accepted',
-  JOB_STATUS: 'job.status',
+  JOB_STATUS: 'job.status', // `before`: so many are in line before this one, at this moment
+  // The notes are known, and the code is still being written: {events, tempoBpm, offsetSec, stepsPerBar}, as
+  // the first result will have them. Protocol 2.
+  JOB_NOTES: 'job.notes',
   JOB_RESULT: 'job.result',
   JOB_ERROR: 'job.error',
 };

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 import { HOLD } from './budget.mjs';
 import { parseAllowedOrigins } from './lib/origin.mjs';
+import { MODELS, whereIs } from './models.mjs';
 
 const BACKEND_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -44,6 +45,13 @@ function oneOf(env, name, words, fallback) {
   throw new Error(`${name}=${word} cannot be used. It has to be one of: ${words.join(', ')}.`);
 }
 
+/** How many at the same time. With 0 nobody would ever have a turn. */
+function places(env, name, fallback) {
+  const value = amount(env, name, fallback);
+  if (Number.isInteger(value) && value >= 1) return value;
+  throw new Error(`${name}=${value} cannot be used. It has to be a whole number from 1 on.`);
+}
+
 // `npm run dev` serves the page on another port than the backend
 // (app/frontend/src/lib/upload.ts), so the two Vite addresses have to be
 // allowed while developing — and only then.
@@ -62,6 +70,9 @@ export function loadConfig(env = process.env) {
   if (env === process.env) loadDotEnv(join(BACKEND_ROOT, '.env'));
   const repoRoot = env.REPO_ROOT ?? resolve(BACKEND_ROOT, '..', '..');
   const usdPerDay = amount(env, 'LIMIT_USD_PER_DAY', 1);
+  // Which model listens: the name of an entry in models.mjs. What it is and can do stands there.
+  const transcriber = oneOf(env, 'TRANSCRIBER', Object.keys(MODELS), 'mock');
+  const model = MODELS[transcriber];
   return {
     version: '0.9.0-beta',
     // Only this machine: visitors come through Caddy, which passes on their address
@@ -84,7 +95,9 @@ export function loadConfig(env = process.env) {
     // How long the numbers of `npm run stats` stay. They hold nothing of a visitor.
     // The limit for a month counts them after a restart, so 31 days are the least.
     numbersTtlMs: Math.max(31, amount(env, 'KEEP_NUMBERS_DAYS', 90)) * 24 * 60 * 60 * 1000,
-    transcriber: env.TRANSCRIBER ?? 'mock',
+    transcriber,
+    // So many snippets it takes at the same time.
+    atOnce: model.where ? places(env, 'GPU_AT_ONCE', model.atOnce) : model.atOnce,
     mockDelayMs: int(env.MOCK_DELAY_MS, 0),
     // m2s+polish | m2s | llm — per-job overridable from the client.
     defaultCodegen: env.CODEGEN ?? 'm2s+polish',
@@ -102,19 +115,7 @@ export function loadConfig(env = process.env) {
     },
     runpod: {
       apiKey: env.RUNPOD_API_KEY,
-      endpointId: env.RUNPOD_ENDPOINT_ID,
-      // Which checkpoint the GPU worker loads. A directory name on the RunPod
-      // network volume — swapping models is this env var, not a code change.
-      // Unset lets the worker use its own default.
-      modelVersion: env.RUNPOD_MODEL_VERSION,
-      // The released base YourMT3+ checkpoint, for the debug model override
-      // (model: 'base') and the genre classifier's classical/acoustic route.
-      // Must exist as a directory on the network volume.
-      baseModelVersion: env.RUNPOD_BASE_MODEL_VERSION ?? 'base-2024',
-      // 'auto' engages the worker's genre classifier (A10). Set 0 only while
-      // the deployed worker image predates the router — 'auto' then means the
-      // fine-tuned default, as before.
-      classifierEnabled: (env.RUNPOD_CLASSIFIER ?? '1') !== '0',
+      ...whereIs(transcriber, env),
       baseUrl: env.RUNPOD_BASE_URL ?? 'https://api.runpod.ai/v2',
       pollIntervalMs: int(env.RUNPOD_POLL_INTERVAL_MS, 1500),
       // Generous: a cold start pulls the image and loads a 759 MB checkpoint.
@@ -126,7 +127,7 @@ export function loadConfig(env = process.env) {
       // The submit carries the audio, so it gets its own limit.
       submitTimeoutMs: int(env.RUNPOD_SUBMIT_TIMEOUT_MS, 60_000),
       // What an hour of the endpoint's GPU costs, for the estimate in the numbers.
-      usdPerHour: amount(env, 'GPU_USD_PER_HOUR', 0.75),
+      usdPerHour: amount(env, 'GPU_USD_PER_HOUR', model.usdPerHour ?? 0.75),
     },
     repoRoot,
     examples: {
@@ -154,7 +155,7 @@ export function loadConfig(env = process.env) {
       maxPayloadBytes: 1024 * 1024, // ws frame cap; connection dies above this
       maxWavBytes: int(env.MAX_WAV_BYTES, 700_000), // 10 s @ 16 kHz mono PCM16 = ~320 KB
       minSnippetSec: 3,
-      maxSnippetSec: 10,
+      maxSnippetSec: Math.min(10, model.can.longestSec),
       snippetToleranceSec: 0.05,
       maxPromptChars: 2000,
       maxCodeChars: 20_000, // code that a visitor wants changed; the converter writes about 1000
@@ -172,7 +173,7 @@ export function loadConfig(env = process.env) {
       // One visitor, in a day: a quarter of it, but never less than one conversion needs.
       usdPerVisitor: amount(env, 'LIMIT_USD_PER_VISITOR', Math.max(usdPerDay / 4, HOLD.conversion)),
       runningJobsPerVisitor: 3,
-      runningJobs: 8, // transcribed one after the other: more would only wait
+      runningJobs: 8, // more would only wait in line for the model
       openedExamples: 1000, // of all visitors, at the same time
       parallelUploads: 4, // each is held in memory until it is complete
       storedUploadBytes: 2 * 1024 ** 3,

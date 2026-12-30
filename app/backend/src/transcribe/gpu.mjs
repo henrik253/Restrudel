@@ -1,6 +1,7 @@
-// runpod.mjs — RunPod Serverless GPU worker adapter (roadmap A1c).
+// gpu.mjs — the way to every model on a GPU at RunPod Serverless (roadmap A1c). Which endpoint
+// and which checkpoints say config.runpod, and that comes from the model's entry in models.mjs.
 //
-// Contract (docs/application_architecture.md, app/gpu-worker/README.md):
+// Contract of the worker there (docs/application_architecture.md, app/gpu-worker/README.md):
 //   run input:  { audio_b64: "<16 kHz mono WAV>", model_version: "v2mix_s42-20260722" }
 //   run output: { events: [{onset_s, offset_s, pitch, velocity, program, is_drum}],
 //                 tempo_bpm, beats_s, downbeats_s, model_version, timings }
@@ -97,7 +98,7 @@ function numbersOf({ delayTime, executionTime, output }, usdPerHour) {
   };
 }
 
-export function createRunpodTranscriber(config) {
+export function createGpuTranscriber(config) {
   const {
     apiKey,
     endpointId,
@@ -195,7 +196,7 @@ export function createRunpodTranscriber(config) {
     cancel: cancelQuietly,
     close: () => Promise.all(onTheirWay),
 
-    async transcribe(wavBuffer, { onProgress, signal, model, gpuJob, onSubmitted, onNumbers } = {}) {
+    async transcribe(wavBuffer, { onProgress, signal, model, gpuJob, onSubmitted, onNumbers, onAway } = {}) {
       onNumbers?.({ usd: 0 }); // no GPU has worked for it yet
       if (!apiKey || !endpointId) {
         throw unavailable('RunPod transcriber is not configured (RUNPOD_API_KEY / RUNPOD_ENDPOINT_ID)');
@@ -287,6 +288,9 @@ export function createRunpodTranscriber(config) {
             if (gpuJob && !isTransient(e) && !signal?.aborted) throw gone(e.message);
             if (!isTransient(e)) throw e;
             failures += 1;
+            // One lost answer is nothing. After two in a row nobody knows how long it takes, and the
+            // others need not wait for that: the GPU has this snippet, we only ask for its result.
+            if (failures === 2) onAway?.();
             retries += 1;
             lastFailure = e;
             // Back off, but never past one request per `requestTimeoutMs`: a
@@ -318,6 +322,7 @@ export function createRunpodTranscriber(config) {
             signal,
             model,
             onSubmitted,
+            onAway,
             // The run that found no router is on the bill as well.
             onNumbers: (second) => onNumbers?.({
               ...second, usd: second.usd === null || numbers.usd === null ? null : numbers.usd + second.usd,

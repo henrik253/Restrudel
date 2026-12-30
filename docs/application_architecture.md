@@ -30,7 +30,7 @@ loop).
    ▼  HTTPS
  Personal server (Node.js backend + Caddy, both under systemd)
    │  1. cut interval → 16 kHz mono WAV (ffmpeg)
-   │  2. job queue + status (SQLite)
+   │  2. line in front of the GPU, two at a time + status (SQLite)
    │  3. call GPU endpoint, await note events
    │  4. MIDI/events → Strudel code (codegen, pure JS)
    │  5. optional: round-trip render + similarity score (data_gen renderer)
@@ -70,6 +70,7 @@ user-facing).
 { "id": "…", "status": "queued|cutting|inferring|generating|done|error",
   "result": { "strudel_code": "…", "similarity": 0.71, "events": [...] } }
 ```
+This was the first plan. What is really sent: `app/backend/src/protocol.mjs`.
 
 ## Component notes
 

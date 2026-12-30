@@ -8,7 +8,7 @@ import { describe, it } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 
 import { SERVER_STOPS } from '../src/lib/stop.mjs';
-import { createRunpodTranscriber, normalizeClassifier, normalizeWorkerEvents } from '../src/transcribe/runpod.mjs';
+import { createGpuTranscriber, normalizeClassifier, normalizeWorkerEvents } from '../src/transcribe/gpu.mjs';
 import { makeTestWav, testConfig, until } from './helpers.mjs';
 
 const WAV = makeTestWav(4);
@@ -64,7 +64,7 @@ async function cancelArrives(seen, id) {
 }
 
 const transcriberFor = (baseUrl, extra = {}) =>
-  createRunpodTranscriber(testConfig({
+  createGpuTranscriber(testConfig({
     runpod: {
       apiKey: 'test-key',
       endpointId: 'ep123',
@@ -126,7 +126,7 @@ describe('runpod adapter — event normalization', () => {
 
 describe('runpod adapter — job lifecycle', () => {
   it('reports unavailable when unconfigured', async () => {
-    const t = createRunpodTranscriber(testConfig({ runpod: { apiKey: '', endpointId: '' } }));
+    const t = createGpuTranscriber(testConfig({ runpod: { apiKey: '', endpointId: '' } }));
     await assert.rejects(() => t.transcribe(WAV), (err) => err.code === 'transcriber_unavailable');
   });
 
