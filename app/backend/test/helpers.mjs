@@ -65,7 +65,8 @@ export function testConfig(overrides = {}) {
       dir: join(tmpdir(), `restrudel-uploads-${randomUUID()}`),
       ...(overrides.uploads ?? {}),
     },
-    runpod: { ...config.runpod, ...(overrides.runpod ?? {}) },
+    // The settings of the GPU model, also for a test that makes its transcriber itself.
+    runpod: { ...loadConfig({ TRANSCRIBER: 'runpod' }).runpod, ...(overrides.runpod ?? {}) },
   };
 }
 
