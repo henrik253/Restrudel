@@ -110,6 +110,7 @@ exec ffmpeg "$@"
           RUNPOD_ENDPOINT_ID: 'endpoint',
           RUNPOD_API_KEY: 'test',
           RUNPOD_POLL_INTERVAL_MS: '20',
+          GPU_AT_ONCE: '1', // so that one can be seen waiting
           ANTHROPIC_API_KEY: 'test',
           ANTHROPIC_BASE_URL: gpu.url,
           DATA_GEN_DIR: '/nonexistent', // no engine to check the code: that is not what takes time here
