@@ -2230,7 +2230,7 @@ async function fold() {
   own = original = true;
   ownWave();
   hurry = null;
-  writes();
+  onTheCode();
   const at = performance.now(),
     { piece, problem } = converter.getState();
   Object.assign(wait, { at, t: 0, wave: 1, song: null, rough: null, notes: null, broke: false });
@@ -2250,7 +2250,7 @@ async function fold() {
 }
 
 // the code is being written, or that has just begun once more
-function writes() {
+function onTheCode() {
   wait.broke = false;
   $('#finish').hidden = true;
   $('#halt').textContent = 'Stop';
@@ -2265,7 +2265,7 @@ function broken({ text }) {
   if (seenNow($('#finish'))) quietly($('#finish'));
 }
 $('#finish').addEventListener('click', () => {
-  writes();
+  onTheCode();
   $('#await').textContent = '';
   converter.finish();
 });
@@ -2275,9 +2275,9 @@ async function sketch(piece) {
   const { at } = wait;
   wait.notes = piece;
   await later(at + ROLL * 1000 - performance.now());
-  if (folding(at)) lay(piece);
+  if (folding(at)) foldInto(piece);
 }
-function lay(piece) {
+function foldInto(piece) {
   if (wait.song) return;
   dress(piece);
   wait.song = song(piece.heard, { rounds: lasting(piece.heard) });
@@ -2395,7 +2395,7 @@ async function unfold(piece) {
   if (!folding(at)) return;
   mark(2);
   $('#await').textContent = '';
-  lay(piece);
+  foldInto(piece);
   await rest((still ? 900 : FOLDS * 1000 + 1200) - (performance.now() - at - wait.from * 1000));
   if (!folding(at)) return;
   mark(3);

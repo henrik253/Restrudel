@@ -37,7 +37,8 @@ is sent or stored. A song of one's own that is still kept stays where it is mean
 
 A song of your own is a file, or what the page hears. It goes through four steps:
 `home` (choose it), `pick` (mark a part), `fold` (the converter works, and the sheet
-folds) and `play` (the code
+folds; as soon as the notes are known it folds into the drawing of this song, also when
+the code is still being written) and `play` (the code
 stands on the sheet, in Strudel's own editor when there is room for it). The
 drawing follows the recording, or the code as it stands there: after every change
 the page asks Strudel which notes the code plays now.
