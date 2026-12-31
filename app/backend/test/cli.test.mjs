@@ -723,19 +723,12 @@ describe('two runs next to each other', () => {
     const text = compare(a, b);
     assert.match(text, /What is different: version: v1 → v2\./);
     assert.match(text, /^4 songs in both\.$/m);
-    assert.deepEqual(lineOf(text, 'x'), [
-      'x',
-      'other',
-      '120',
-      '50',
-      '48 → 50',
-      '300 → 280',
-      '9',
-      '1',
-      '0.01 → 0.002',
-      'none',
-    ]);
-    assert.deepEqual(lineOf(text, 'z'), ['z', 'same', '120', '50', '48', '300', '9', '1', '0.01', 'none']);
+    assert.deepEqual(lineOf(text, 'x'), ['x', 'other', '48 → 50', '300 → 280', '0.01 → 0.002', 'none']);
+    assert.deepEqual(
+      lineOf(text, 'z'),
+      ['z', 'same', '48', '300', '0.01', 'none'],
+      'no column for what nobody has changed',
+    );
     assert.deepEqual(lineOf(text, 'w').slice(-1), ['none → failed: codegen_failed']);
     assert.deepEqual(
       lineOf(text, 'notes written'),

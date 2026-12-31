@@ -121,6 +121,10 @@ export function compare(a, b) {
   const heard = worked.filter(({ id }) => !isDeepStrictEqual(a.notes(id)?.events, b.notes(id)?.events));
   const change = (x, y) => (x === y ? x : `${x} → ${y}`);
 
+  // One column for each number that is another one somewhere: what is the same everywhere stands in the sums.
+  const cells = ({ a: x, b: y }, [, of, digits]) => [shown(of(x), digits), shown(of(y), digits)];
+  const columns = NUMBERS.filter((number) => both.some((pair) => new Set(cells(pair, number)).size > 1));
+
   const sums = NUMBERS.map(([head, of, digits]) => {
     const pairs = worked
       .map((pair) => [of(pair.a), of(pair.b)])
@@ -146,11 +150,11 @@ export function compare(a, b) {
     ...(both.length
       ? [
           table([
-            ['song', 'code', ...NUMBERS.map(([head]) => head), 'clean-up'],
+            ['song', 'code', ...columns.map(([head]) => head), 'clean-up'],
             ...both.map((pair) => [
               pair.id,
               pair.a.error || pair.b.error ? NONE : code(pair),
-              ...NUMBERS.map(([, of, digits]) => change(shown(of(pair.a), digits), shown(of(pair.b), digits))),
+              ...columns.map((number) => change(...cells(pair, number))),
               change(ending(pair.a), ending(pair.b)),
             ]),
           ]),

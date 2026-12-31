@@ -128,6 +128,8 @@ progress UI.
   cost, and nothing of the song. `npm run stats` prints the last days as tables,
   and the limits in dollars count the same rows. A cost that nobody knows is
   `null`, never 0.
+- **Many songs at once** ([src/run.mjs](backend/src/run.mjs)): `npm run convert`, the same
+  steps for a list of songs, without a server. [How to use it](#many-songs-at-once).
 - **Models** ([src/models.mjs](backend/src/models.mjs)): a table, and `TRANSCRIBER`
   names the entry that listens: `mock` (deterministic events), `local` (subprocess
   `scripts/yourmt3_transcribe.py`), `runpod` (the GPU worker in `gpu-worker/`). An
@@ -198,6 +200,56 @@ progress UI.
   ran: check the `skipped` line. `node test/many_songs.mjs 200` is for the comparison of
   notes: songs of the training data's generator go through the converter, each is written
   in other words once and damaged once.
+
+## Many songs at once
+
+`npm run convert` in `app/backend` turns a list of songs into code, with the steps of the
+website and without its server. It is the test bench: change one thing, run the same songs
+again, and see song by song what is different.
+
+```sh
+npm run convert -- ~/songs/list.json --out ~/runs/today         # a list
+npm run convert -- song.mp3 --start 30 --length 8 --out ~/runs/one   # one song
+npm run convert -- --notes ~/runs/today --out ~/runs/new-writer # the notes of a run, written again
+npm run convert -- --compare ~/runs/today ~/runs/new-writer     # what has changed
+npm run convert                                                 # all options
+```
+
+**The list** is JSON, one song per line
+([songs.example.json](backend/songs.example.json) has the two recordings of the start page):
+
+```json
+[
+  { "id": "my-song", "file": "my-song.mp3", "start": 30, "length": 10 },
+  { "id": "another", "file": "another.wav", "start": 0, "length": 8, "tempo": 128, "prompt": "darker bass" },
+  { "id": "for-the-end", "file": "third.mp3", "start": 12, "length": 10, "locked": true }
+]
+```
+
+`file` is seen from the list. `tempo` and `prompt` are what a visitor would type. A `locked`
+song never runs by accident: only `--locked` runs the locked ones, and only them, and the
+report says so. Keep the list, the songs and the runs outside of this repository.
+
+**A run is a folder:** `report.txt` (one line per song), `rows.json` (the same and more, for
+programs), `run.json` (version of the program, models, settings, songs; no keys and no
+addresses), and in `songs/<id>/` what the model has heard (`notes.json`, `notes.mid`) and the
+`code.js`. It is written after every song. After Ctrl-C or a crash **the same command goes
+on**: a song that is done is never paid again, and a snippet that is at the GPU is asked for
+and not sent twice. Songs that failed by our fault get another try, after the others. With
+another version, other settings or another list the folder is refused.
+
+**Money:** before the start it says for how many songs it can cost how much. `--limit 2` is
+the most that this run may cost, in dollars, all its beginnings together; without it the
+limit is 1. The run ends cleanly there, and a higher limit goes on. With
+`TRANSCRIBER=mock LLM_PROVIDER=fake` nothing costs money. With `--notes` nobody listens, so
+only the clean-up by the language model is paid, and with `--codegen m2s` not even that.
+
+**Next to a server** it takes the same `.env`, and nothing else: no port, not its folder, not
+its limits. It is at the GPU with one song at a time. The bill of the GPU is the same one, so
+the limits of the website do not know what a run has cost.
+
+The comparison has no opinion about the music. A grade for a song has its place in
+[src/report.mjs](backend/src/report.mjs) (`NUMBERS`).
 
 ## Frontend
 

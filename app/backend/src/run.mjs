@@ -344,9 +344,10 @@ export function openRun({ config: given, out, asked: today, paths = new Map(), s
       look();
     });
 
-  async function close() {
-    stopping = true;
+  async function close({ early = false } = {}) {
+    stopping = early;
     await manager.close();
+    if (early) save(); // what the song has cost that is not over
     await transcriber.close?.();
     store.close();
     lock.close();
@@ -401,6 +402,6 @@ export function openRun({ config: given, out, asked: today, paths = new Map(), s
     },
 
     /** Ctrl-C: the song that is going on stays at the model, and the next beginning asks for it. */
-    stop: close,
+    stop: () => close({ early: true }),
   };
 }
