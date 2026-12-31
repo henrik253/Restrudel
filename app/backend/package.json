@@ -9,6 +9,7 @@
     "start": "node src/server.mjs",
     "stats": "node src/stats.mjs",
     "examples": "node src/prepare.mjs",
+    "convert": "node src/cli.mjs",
     "test": "node --test test/*.test.mjs"
   },
   "dependencies": {

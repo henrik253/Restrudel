@@ -1233,6 +1233,24 @@ Work packages, in dependency order:
         waiting for the GPU. It is not sent twice, because nobody knows whether it has arrived.
   - [ ] Left out: that a visitor chooses between models of the table. There is one real one.
 
+- [x] **A27 — The same conversion from the command line** (architecture step 8, built 2026-12-31,
+      branch `command-line`). The test bench for a set of songs:
+      [how to use it](../app/README.md#many-songs-at-once).
+  - [x] **`npm run convert` turns a list of songs into code** (`src/run.mjs`), with the steps, the
+        limits and the retries of the website: a run is a job manager of its own with a store
+        of its own. A test converts the same song over the web socket and from the command
+        line, in four ways, and gets the same code, the same notes and the same question to the GPU.
+  - [x] **A run is a folder** with what was asked, one row per song, the notes, the MIDI and the
+        code. After a crash or Ctrl-C the same command goes on, and nothing is paid twice.
+  - [x] **Two runs next to each other,** song by song: notes, length of the code, seconds,
+        dollars, errors. No grade for the music; its place is there.
+  - [x] **A limit in dollars for each run** (1 without a word), said before the start. The limits
+        and the database of the website are not touched.
+  - [x] **The notes of an earlier run can be written again** without the GPU, so a change of the
+        writer costs nothing and takes a second per song.
+  - [x] **Locked songs** run only with `--locked`, and the report says that they did.
+  - [ ] Not yet: the songs, and a grade for each.
+
 > **Decision gate (after A1):** if real-mp3 transcription quality is unusable
 > (domain gap), the app pivots to "Strudel-ish input first" demo scope while
 > Track B closes the gap — the architecture doesn't change either way.

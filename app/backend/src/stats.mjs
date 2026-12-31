@@ -9,6 +9,7 @@ import { parseArgs } from 'node:util';
 
 import { Budget, inDollars } from './budget.mjs';
 import { configOrExit } from './config.mjs';
+import { table } from './lib/table.mjs';
 import { readCosts, readSteps } from './store.mjs';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -38,14 +39,6 @@ const cost = (rows) => {
   const usd = rows.reduce((sum, r) => sum + (r.usd_estimate ?? 0), 0);
   return usd ? `$${usd.toFixed(4)}` : '';
 };
-
-/** Columns under each other: the first one starts on the left, the others end on the right. */
-function table(rows) {
-  const widths = rows[0].map((_, i) => Math.max(...rows.map((row) => String(row[i]).length)));
-  return rows.map((row) => row.map((cell, i) => (i === 0
-    ? String(cell).padEnd(widths[i])
-    : String(cell).padStart(widths[i]))).join('  ').trimEnd()).join('\n');
-}
 
 /** How a clean-up can end (codegen/polish.mjs), the best first. */
 const ENDINGS = ['same', 'repaired', 'notes_changed', 'not_valid', 'cut_off', 'refused', 'unavailable'];

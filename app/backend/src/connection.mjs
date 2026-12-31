@@ -4,7 +4,7 @@
 // state resent. A page finds its job in the same way after the server was away.
 import { OUR_FAULT } from './jobs.mjs';
 import { fromThisMachine, visitorOf } from './limits.mjs';
-import { MSG, ERR, PROTOCOL, decodeBinaryJobFrame, parseWavHeader } from './protocol.mjs';
+import { MSG, ERR, PROTOCOL, decodeBinaryJobFrame, parseWavHeader, wrongPart } from './protocol.mjs';
 
 /** @param {{uploads: {get: (id: string) => object|null}}} deps `uploads` knows the example songs as well */
 export function createConnectionHandler({ config, jobManager, uploads, limits, log }) {
@@ -68,25 +68,6 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
     for (const [jobId, sockets] of subscribers) {
       if (sockets.delete(ws) && !sockets.size) subscribers.delete(jobId);
     }
-  }
-
-  /** Selection sanity — the same limits the client-cut path enforces on the WAV. */
-  function validateRange(startSec, endSec, sourceDurationSec) {
-    const { minSnippetSec, maxSnippetSec, snippetToleranceSec } = config.limits;
-    if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || startSec < 0 || endSec <= startSec) {
-      return { code: ERR.BAD_MESSAGE, message: 'snippet needs a valid selStartSec/selEndSec' };
-    }
-    if (endSec > sourceDurationSec + snippetToleranceSec) {
-      return { code: ERR.SNIPPET_OUT_OF_RANGE, message: 'selection runs past the end of the track' };
-    }
-    const length = endSec - startSec;
-    if (length < minSnippetSec - snippetToleranceSec || length > maxSnippetSec + snippetToleranceSec) {
-      return {
-        code: ERR.SNIPPET_OUT_OF_RANGE,
-        message: `selection must be between ${minSnippetSec} and ${maxSnippetSec} seconds`,
-      };
-    }
-    return null;
   }
 
   function validateWav(wav) {
@@ -246,7 +227,7 @@ export function createConnectionHandler({ config, jobManager, uploads, limits, l
 
         const startSec = Number(msg.snippet?.selStartSec);
         const endSec = Number(msg.snippet?.selEndSec);
-        const rangeProblem = validateRange(startSec, endSec, upload.durationSec);
+        const rangeProblem = wrongPart(startSec, endSec, upload.durationSec, config.limits);
         if (rangeProblem) return send(ws, { type: MSG.JOB_ERROR, requestId, ...rangeProblem });
 
         const active = state.activeJobId && jobManager.get(state.activeJobId);
