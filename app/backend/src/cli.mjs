@@ -1,5 +1,5 @@
 // cli.mjs — `npm run convert`: songs to code on the command line, with the steps of the website (run.mjs).
-import { constants, setPriority } from 'node:os';
+import { constants, getPriority, setPriority } from 'node:os';
 import { basename, dirname, extname, relative, resolve } from 'node:path';
 import { readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -170,7 +170,8 @@ export async function main(argv, { env = process.env, say = console.log, onStop 
 
 const isMain = process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop());
 if (isMain) {
-  setPriority(constants.priority.PRIORITY_BELOW_NORMAL); // next to a server, its visitors go first
+  // Next to a server, its visitors go first. Nobody may move forward, so whoever is further behind stays there.
+  setPriority(Math.max(getPriority(), constants.priority.PRIORITY_BELOW_NORMAL));
   const onStop = (stop) => {
     let since = null;
     const asked = () => {

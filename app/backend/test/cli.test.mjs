@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { getPriority } from 'node:os';
+import { constants, getPriority } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { after, beforeEach, describe, it } from 'node:test';
@@ -713,12 +713,17 @@ describe('next to a server', { skip }, () => {
     for (let i = 0; i < 3; i += 1) {
       await until(`song ${i + 1} at the GPU`, () => gpu.runs[i]?.asked > 5);
       assert.equal(gpu.runs.length, i + 1);
-      if (!i) assert.ok(getPriority(child.pid) > getPriority());
+      if (!i) assert.equal(getPriority(child.pid), Math.max(getPriority(), constants.priority.PRIORITY_BELOW_NORMAL));
       gpu.runs[i].status = 'COMPLETED';
     }
     assert.equal(await child.ended, 0, child.said);
     assert.equal(asked, 0);
     assert.ok(existsSync(at('a', 'report.txt')));
+  });
+
+  it('a run that somebody has put behind everything else begins, too', async () => {
+    const { stdout } = await runCommand('nice', ['-n', '19', process.execPath, CLI, '--help']);
+    assert.match(stdout, /^Songs to Strudel code/);
   });
 
   it('the list that comes with the program runs as it is', { skip: skipEngine }, async () => {
