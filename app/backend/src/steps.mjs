@@ -67,7 +67,7 @@ const listen = {
     });
     job.timings.transcribeMs = Date.now() - t0;
     job.events = heard.events;
-    job.tempoBpm = heard.tempoBpm ?? estimateBpm(heard.events ?? []) ?? job.bpmHint ?? 120;
+    if (!job.tempoFixed) job.tempoBpm = heard.tempoBpm ?? estimateBpm(heard.events ?? []) ?? job.bpmHint ?? 120;
     job.transcriberMeta = heard.meta;
     job.gpuJob = null;
     const { events, transcriberMeta, timings } = job;

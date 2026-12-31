@@ -104,6 +104,27 @@ export const ERR = {
   INTERNAL: 'internal',
 };
 
+/**
+ * Can this part of a recording be converted? The same limits that hold for a snippet the browser has cut.
+ * @returns {null | {code: string, message: string}} the refusal
+ */
+export function wrongPart(startSec, endSec, sourceDurationSec, { minSnippetSec, maxSnippetSec, snippetToleranceSec }) {
+  if (!Number.isFinite(startSec) || !Number.isFinite(endSec) || startSec < 0 || endSec <= startSec) {
+    return { code: ERR.BAD_MESSAGE, message: 'snippet needs a valid selStartSec/selEndSec' };
+  }
+  if (endSec > sourceDurationSec + snippetToleranceSec) {
+    return { code: ERR.SNIPPET_OUT_OF_RANGE, message: 'selection runs past the end of the track' };
+  }
+  const length = endSec - startSec;
+  if (length < minSnippetSec - snippetToleranceSec || length > maxSnippetSec + snippetToleranceSec) {
+    return {
+      code: ERR.SNIPPET_OUT_OF_RANGE,
+      message: `selection must be between ${minSnippetSec} and ${maxSnippetSec} seconds`,
+    };
+  }
+  return null;
+}
+
 /** Decode a binary job.create frame -> {header, wav}. Throws on malformed frames. */
 export function decodeBinaryJobFrame(buf) {
   if (!Buffer.isBuffer(buf) || buf.length < 4) throw new Error('binary frame too short');

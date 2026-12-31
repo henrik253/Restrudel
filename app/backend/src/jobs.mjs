@@ -30,6 +30,11 @@ const TERMINAL = new Set(['done', 'error']);
 /** Where the tempo of a result came from, for the next version of it. A result from before December 2026 does not say. */
 const tempoOf = ({ tempoBpm, meta }) => ({ tempoBpm: meta?.tempo?.said ?? tempoBpm, tempoFixed: meta?.tempo?.fixed ?? false });
 
+/** A tempo that somebody has typed: from then on it stays. {} when it is none that a song can have. */
+export const typedTempo = (bpm) => (Number.isFinite(bpm) && bpm >= 40 && bpm <= 260
+  ? { tempoBpm: Math.round(10 * bpm) / 10, tempoFixed: true }
+  : {});
+
 /** A job that was running every time the server died may well be the reason. */
 const MAX_CRASHES = 2;
 
@@ -170,8 +175,12 @@ export class JobManager extends EventEmitter {
    * ({uploadId, startSec, endSec}) — with a source, the snippet is cut here
    * (A8), so re-selecting the same track costs no upload. With an `answer`
    * (keptAnswer()) nothing is left to do: the job is done at once.
+   *
+   * Two things only the command line knows before it begins (run.mjs): the tempo that
+   * somebody types for this song, and `heard` ({events, transcriberMeta, tempoBpm}), the
+   * notes of an earlier run. With them nobody listens again.
    */
-  createJob({ wavBuffer, visitor, answer = null, ...request }) {
+  createJob({ wavBuffer, visitor, answer = null, tempo, heard = null, ...request }) {
     const wishes = this.#wishes(request);
     const job = {
       id: randomUUID(),
@@ -199,13 +208,16 @@ export class JobManager extends EventEmitter {
       crashes: 0, // how often the server died during this revision
       parked: false, // the server was stopped, which is no crash
       abort: new AbortController(),
+      ...heard,
+      ...typedTempo(tempo),
     };
     this.jobs.set(job.id, job);
     if (answer) {
       this.#open(job, answer);
       return job;
     }
-    this.store.saveJob(job, { clip: wavBuffer });
+    const { events, transcriberMeta, timings } = job;
+    this.store.saveJob(job, { clip: wavBuffer, ...(heard ? { notes: { events, transcriberMeta, timings } } : {}) });
     this.#start(job, wavBuffer);
     return job;
   }
@@ -299,9 +311,7 @@ export class JobManager extends EventEmitter {
       // Switching codegen mode re-runs only this stage against cached events —
       // comparing the three paths costs no GPU time.
       if (codegen !== undefined) job.codegen = normalizeMode(codegen);
-      if (Number.isFinite(bpmOverride) && bpmOverride >= 40 && bpmOverride <= 260) {
-        Object.assign(job, { tempoBpm: Math.round(10 * bpmOverride) / 10, tempoFixed: true });
-      }
+      Object.assign(job, typedTempo(bpmOverride));
     }
     job.error = null;
     job.startedAt = Date.now();

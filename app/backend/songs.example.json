@@ -1,0 +1,5 @@
+[
+  { "id": "open-window", "file": "../frontend/public/examples/open-window.mp3", "start": 0, "length": 7.87 },
+  { "id": "fur-elise", "file": "../frontend/public/examples/fur-elise-piano.mp3", "start": 0, "length": 10, "tempo": 70, "prompt": "warm and soft" },
+  { "id": "fur-elise-later", "file": "../frontend/public/examples/fur-elise-piano.mp3", "start": 12, "length": 8, "locked": true }
+]

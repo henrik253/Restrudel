@@ -86,6 +86,8 @@ export async function generateCode({
     voiceCount: own.voices.length,
     drumVoices: own.voices.filter((v) => v.isDrums).length,
     bars: own.bars,
+    // How many notes the code plays in one round. null: it could not be read.
+    notes: own.played.ok ? own.played.events / 2 : null,
     ...(own.voices.some((v) => v.isDrums) ? { drumBank: BANK } : {}),
     ...about,
   };
