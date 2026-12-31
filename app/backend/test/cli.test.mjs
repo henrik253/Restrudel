@@ -3,17 +3,20 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { getPriority } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, it } from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import { after, beforeEach, describe, it } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import toneMidi from '@tonejs/midi';
 
 import { main } from '../src/cli.mjs';
 import { HOLD } from '../src/budget.mjs';
 import { runCommand } from '../src/lib/subprocess.mjs';
+import { fakeAnswer } from '../src/llm/client.mjs';
 import { compare, report } from '../src/report.mjs';
 import { readRun } from '../src/run.mjs';
 import { createApp } from '../src/server.mjs';
@@ -41,6 +44,42 @@ const skip = noSqlite || (hasFfmpeg ? false : 'ffmpeg not installed');
 const skipEngine = skip || (dataGenDir ? false : 'data_gen has no node_modules');
 
 const closing = closeAfterEach();
+// The client takes this address from the environment of the process. A test that needs an AI starts one, and no
+// mistake here may ever ask the real one.
+beforeEach(() => {
+  process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:9';
+});
+after(() => {
+  delete process.env.ANTHROPIC_BASE_URL;
+});
+
+/** An AI in this process that cleans up like the stand-in, and keeps every question in `asked`. */
+async function fakeAi() {
+  const ai = { asked: [], close: () => server.close() };
+  const server = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const question = JSON.parse(Buffer.concat(chunks));
+    ai.asked.push(question);
+    const text = `\`\`\`js\n${fakeAnswer(question.messages[0].content)}\n\`\`\``;
+    const usage = { input_tokens: 1000, output_tokens: 300 };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(
+      JSON.stringify({
+        type: 'message',
+        role: 'assistant',
+        model: question.model,
+        stop_reason: 'end_turn',
+        content: [{ type: 'text', text }],
+        usage,
+      }),
+    );
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${server.address().port}`;
+  return ai;
+}
 const note = (onset_s, pitch, program, is_drum = false) => ({
   onset_s,
   offset_s: onset_s + 0.4,
@@ -142,7 +181,7 @@ describe('the same song on the website and from the command line', { skip: skipE
         testConfig({
           transcriber: 'runpod',
           runpod: { apiKey: 'k', endpointId: 'e', modelVersion: 'strudel-7', baseUrl: gpu.url, pollIntervalMs: 10 },
-          llm: { provider: 'fake' },
+          llm: { apiKey: KEY },
           dataGenDir,
           logLevel: 'error',
         }),
@@ -185,8 +224,13 @@ describe('the same song on the website and from the command line', { skip: skipE
     ['written by the AI alone', { start: 3, length: 7, prompt: 'darker' }, { codegen: 'llm', model: 'finetuned' }],
   ]) {
     it(`has the same code ${what}`, async () => {
-      const { gpu, list, convert, run } = await world({ env: { DATA_GEN_DIR: dataGenDir } });
+      const ai = closing(await fakeAi());
+      const { gpu, list, convert, run } = await world({
+        env: { DATA_GEN_DIR: dataGenDir, LLM_PROVIDER: 'auto', ANTHROPIC_API_KEY: KEY },
+      });
       const page = await onTheWebsite(gpu, { ...song, ...settings });
+      const question = ai.asked.at(-1);
+      const before = ai.asked.length;
       const songs = list([{ id: 'elise', file: FUR_ELISE, ...song }]);
       const { code, said } = await convert(
         songs,
@@ -207,6 +251,7 @@ describe('the same song on the website and from the command line', { skip: skipE
       assert.deepEqual([a.rows[0].codegen, a.rows[0].cleanUp], [page.codegen, page.meta.cleanUp ?? null]);
       const [there, here] = gpu.runs.map((one) => JSON.stringify(one.input));
       assert.ok(there === here && gpu.runs.length === 2, 'the GPU got the same sound and the same question');
+      assert.deepEqual(ai.asked.slice(before), settings.codegen === 'm2s' ? [] : [question], 'and so did the AI');
     });
   }
 
@@ -321,7 +366,11 @@ describe('a list of songs', { skip }, () => {
       ['--model', 'v2'],
       ['--tmpo', '90'],
     ]) {
-      assert.equal((await convert('two.wav', ...wrong, '--out', 'b')).code, 'refused', wrong.join(' '));
+      assert.equal(
+        (await convert('two.wav', '--length', '3', ...wrong, '--out', 'b')).code,
+        'refused',
+        wrong.join(' '),
+      );
     }
   });
 });
@@ -387,13 +436,14 @@ describe('the folder of a run', { skip }, () => {
     }
   });
 
-  it('is not one with other things in it, and not one in the repository', async () => {
+  it('is not one with other things in it, and not one in the repository', async (t) => {
     const { gpu, at, convert } = await world();
     mkdirSync(at('data'));
     writeFileSync(at('data', 'restrudel.db'), 'the database of a server');
     assert.match((await convert('songs.json', '--out', 'data')).said, /other things/);
     assert.deepEqual(readdirSync(at('data')), ['restrudel.db']);
     const inside = resolve(EXAMPLES, '..', 'a-run');
+    t.after(() => rmSync(inside, { recursive: true, force: true }));
     assert.match((await convert('songs.json', '--out', inside)).said, /outside of the repository/);
     assert.ok(!existsSync(inside) && gpu.runs.length === 0);
   });
@@ -435,10 +485,17 @@ describe('a run that was stopped', { skip }, () => {
   it('by Ctrl-C, which arrives twice, leaves the GPU at work and asks for its result later', async () => {
     const { gpu, begin, run } = await world();
     gpu.begins = 'IN_PROGRESS';
+    let letGo;
+    gpu.taking = new Promise((r) => {
+      letGo = r;
+    });
     const first = begin('songs.json', '--out', 'a');
-    await until('the GPU at work', () => gpu.runs[0]?.asked > 1);
+    await until('the snippet to be on its way', () => gpu.runs.length === 1);
     first.kill('SIGINT');
+    await delay(300);
     first.kill('SIGINT');
+    await delay(300);
+    letGo(); // only now it can know what to ask for the next time
     assert.equal(await first.ended, 1, first.said);
     assert.match(first.said, /Stopped\. The same command goes on\./);
     assert.deepEqual([gpu.runs.length, gpu.cancelled], [1, []]);
@@ -513,13 +570,30 @@ describe('a run that was stopped', { skip }, () => {
     assert.equal(gpu.runs.length, 3);
   });
 
+  it('stops when nothing can be written down any more, and goes on when that works again', async () => {
+    const { gpu, at, convert, run } = await world();
+    gpu.begins = 'IN_PROGRESS';
+    const going = convert('songs.json', '--out', 'a');
+    await until('the GPU at work', () => gpu.runs[0]?.asked > 1);
+    const other = closing(new DatabaseSync(at('a', 'state', 'restrudel.db')));
+    other.exec('BEGIN IMMEDIATE'); // the disk is as good as full
+    gpu.begins = 'COMPLETED';
+    gpu.runs[0].status = 'COMPLETED';
+    const { code, said } = await going;
+    assert.deepEqual([code, gpu.runs.length], [1, 1]);
+    assert.match(said, /the folder cannot be written any more/);
+    other.exec('ROLLBACK');
+    assert.equal((await convert('songs.json', '--out', 'a')).code, 0);
+    assert.deepEqual([gpu.runs.length, run('a').rows.length], [3, 3], 'the first one was not sent again');
+  });
+
   it('is not run by two programs at the same time', async () => {
     const { gpu, begin } = await world();
     gpu.begins = 'IN_PROGRESS';
     const first = begin('songs.json', '--out', 'a');
     await until('the GPU at work', () => gpu.runs.length === 1);
     const second = begin('songs.json', '--out', 'a');
-    assert.equal(await second.ended, 1);
+    await until('the second one to be refused', () => second.exitCode === 1);
     assert.match(second.said, /Another program is working in this folder/);
     assert.equal(gpu.runs.length, 1);
     first.kill('SIGKILL');
@@ -528,7 +602,7 @@ describe('a run that was stopped', { skip }, () => {
 
 describe('the money of a run', { skip }, () => {
   /** With this price a song costs 2 cents at the fake GPU. */
-  const PRICE = { GPU_USD_PER_HOUR: '72' };
+  const PRICE = { GPU_USD_PER_HOUR: '72', LIMITS: 'off' }; // what a server does without does not hold here
 
   it('is said before the start, and has a limit that ends the run and not a song', async () => {
     const { gpu, convert, run } = await world({ songs: ['one', 'two', 'three', 'four', 'five'], env: PRICE });
@@ -573,7 +647,7 @@ describe('the money of a run', { skip }, () => {
     set({ TRANSCRIBER: 'mock' });
     assert.equal((await convert('songs.json', '--out', 'c', '--limit', '0')).code, 0);
     assert.equal(gpu.runs.length, 3);
-    set({ LLM_PROVIDER: 'auto', ANTHROPIC_API_KEY: KEY, ANTHROPIC_BASE_URL: gpu.url });
+    set({ LLM_PROVIDER: 'auto', ANTHROPIC_API_KEY: KEY });
     const polished = await convert('--notes', 'a', '--out', 'd', '--limit', '0', '--codegen', 'm2s+polish');
     assert.equal(polished.code, 1);
     assert.match(polished.said, /up to \$0\.02 for each song/);
@@ -582,13 +656,14 @@ describe('the money of a run', { skip }, () => {
 
 describe('the notes of an earlier run', { skip }, () => {
   it('are taken as they are: nobody listens, and only the writing is new', async () => {
-    const { gpu, dir, list, convert, run } = await world();
+    const { gpu, dir, list, set, convert, run } = await world();
     list([
       { id: 'one', file: 'one.wav', length: 4, tempo: 90 },
       { id: 'two', file: 'two.wav', length: 4 },
     ]);
     await convert('songs.json', '--out', 'a');
     for (const id of ['one', 'two']) writeFileSync(join(dir, `${id}.wav`), 'gone');
+    set({ TRANSCRIBER: 'mock' });
     const { code, said } = await convert('--notes', 'a', '--out', 'b', '--codegen', 'm2s+polish');
     assert.equal(code, 0, said);
     const [a, b] = [run('a'), run('b')];
@@ -735,6 +810,7 @@ describe('two runs next to each other', () => {
       ['notes written', '48', '48.3', '1', '1', '1'],
       'less, the same, more',
     );
+    assert.deepEqual(lineOf(text, 'letters '), ['letters', '300', '293.3', '1', '2', '0']);
     assert.deepEqual(
       lineOf(text, 's writing').slice(-3),
       ['0', '3', '0'],

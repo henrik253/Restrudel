@@ -1,7 +1,8 @@
 // report.mjs — a run (run.mjs) in words, and two runs next to each other, song by song.
 //
-// Nothing here says whether the music is good. When there is a grade for a song, it becomes a number in its row and
-// one more line in NUMBERS: then the report shows it, and the comparison counts for how many songs it is higher.
+// Nothing here says whether the music is good. When there is a grade for a song, it becomes a number of its row (rowOf
+// in run.mjs) and one more line in NUMBERS: then the report shows it, and the comparison counts for how many songs it
+// is higher.
 import { isDeepStrictEqual } from 'node:util';
 
 import { CODEGEN } from './protocol.mjs';

@@ -225,7 +225,8 @@ export function holdAi(app) {
 /**
  * An endpoint of RunPod in this process. `runs` are the snippets it was sent, in order; each has the
  * `endpoint` and the `input` of the request. What it answers about one stands in `status`: a test writes
- * 'IN_PROGRESS', 'COMPLETED' or an HTTP error like 503 into it. New ones begin with `gpu.begins`.
+ * 'IN_PROGRESS', 'COMPLETED' or an HTTP error like 503 into it. New ones begin with `gpu.begins`. While `gpu.taking` is a
+ * promise, a snippet has arrived and nobody knows its id yet.
  */
 export async function fakeRunpod({ output }) {
   const gpu = { runs: [], cancelled: [], begins: 'COMPLETED', asked: 0 };
@@ -239,7 +240,9 @@ export async function fakeRunpod({ output }) {
     };
     if (verb === 'run') {
       gpu.runs.push({ endpoint, input: JSON.parse(Buffer.concat(chunks)).input, status: gpu.begins, asked: 0 });
-      return send(200, { id: String(gpu.runs.length - 1), status: 'IN_QUEUE' });
+      const id = String(gpu.runs.length - 1);
+      await gpu.taking;
+      return send(200, { id, status: 'IN_QUEUE' });
     }
     if (verb === 'cancel') return send(200, gpu.cancelled.push(Number(id)));
     const run = gpu.runs[id];
